@@ -1,17 +1,26 @@
 /*
 CURRENT GRAMMAR:
+Written in EBNF and regex (between '\' slashes)
 
-ident -> identifiers excluding exact keyword match
+ident       = \[a-zA-Z_][a-zA-Z_0-9]*\  .
+expr        = item , { arg_list } | pi_type | sigma_type .
+item        = ident | "(" , expr , ")" .
+arg_list    = "(" , expr , { "," , expr } , ")" .
 
-expr -> ident | expr (arg_list) | DepType
+sigma_type  = "Pi" , "(" , sigma_args , ")" .
+sigma_args  = [ ident , ":" , ] expr , "," , expr .
+
+pi_type     = "Pi" , "(" , sigma_args , ")" .
+pi_arg      = [ ident , ":" , ] expr .
+pi_args     = pi_arg , "," , pi_arg , { "," , pi_arg }
 
 DepType -> Fun(pi_arg_list) | Pair(sigma_arg_list) | Tuple(pi_arg_list)
 
 arg_list -> expr [, arg_list]
 
-pi_arg_list -> [ident :] expr, [ident :] expr [, type_arg_list]
+pi_arg_list -> [ident :] expr, [ident :] expr [, pi_arg_list]
 
-sigma_args -> [ident :] expr, expr
+sigma_arg_list -> [ident :] expr, expr
 
 full_arg_list -> ident : expr [, full_arg_list]
 
@@ -133,6 +142,10 @@ pub enum Expr {
 
 type MyExtra<'a> = extra::Full<Rich<'a, char>, SimpleState<Interner>, ()>;
 
+// Note that "Type" is allowed at the syntactic level, because 'Type' is a valid value-expression
+// Remember to check for mistakes such as Type(arg1) during semantic pass
+const FORBID_IDENT: [&str; 6] = ["let", "data", "fun", "Fun", "Pair", "match"];
+
 fn ident<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
     let letter = any().filter(|c: &char| c.is_ascii_alphabetic() || *c == '_');
     let digit = any().filter(|c: &char| c.is_ascii_digit());
@@ -140,32 +153,63 @@ fn ident<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
     letter
         .then(letter.or(digit).repeated())
         .to_slice()
-        .map_with(|s: &'src str, e| {
+        .try_map(|s: &str, span| {
+            if FORBID_IDENT.contains(&s) {
+                Err(Rich::custom(span, format!("'{}' is reserved and can't be used as an identifier", s)))
+            }
+            else {
+                Ok(s)
+            }
+        })
+        .try_map_with(|s: &'src str, e| {
             let interner: &mut SimpleState<Interner> = e.state();
             let sym = interner.get_or_intern(s);
-            Expr::Ident(sym)
+            Ok(Expr::Ident(sym))
         })
+}
+
+// To be used only on parsers that output Expr::Ident
+fn to_symbol<'src, P>(parser: P) -> impl Parser<'src, &'src str, Symbol, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Expr, MyExtra<'src>>,
+{
+    parser.try_map(|ident_expr, span| {
+        match ident_expr {
+            Expr::Ident(sym) => Ok(sym),
+            other => Err(Rich::custom(span, format!("expected an identifier, found '{:?}'", other))),
+        }
+    })
+}
+
+// To be used only on parsers that output None/Some(Expr::Ident)
+fn to_option_symbol<'src, P>(parser: P) -> impl Parser<'src, &'src str, Option<Symbol>, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Option<Expr>, MyExtra<'src>>,
+{
+    parser.try_map(|ident_expr, span| {
+        match ident_expr {
+            Some(Expr::Ident(sym)) => Ok(Some(sym)),
+            None => Ok(None),
+            other => Err(Rich::custom(span, format!("expected an identifier, found '{:?}'", other))),
+        }
+    })
 }
 
 fn expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
     recursive(|e| {
 
-        // arg_list -> (L)
-        // L -> expr | expr, L
         let args = arg_list(e.clone())
             .padded()
             .delimited_by(just('('), just(')'));
 
-        // item -> ident | (expr)
         let item = choice((
             ident(),
-                e
+            e
                 .clone()
                 .padded()
-                .delimited_by(just('('), just(')'))
-            )).padded();
+                .delimited_by(just('('), just(')')),
+        )).padded();
 
-        // left fold item with arg_list as operator
         let appl = item.foldl(
             args.repeated(),
             |exp, args| Expr::Application { exp: Box::new(exp), args }
@@ -183,7 +227,31 @@ where
         .clone()
         .padded()
         .separated_by(just(','))
+        .at_least(1)
         .collect()
+}
+
+fn sigma_arg_list<'src, P>(exp: P) -> impl Parser<'src, &'src str, Expr, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Expr, MyExtra<'src>> + Clone
+{
+    let name = to_option_symbol(
+        ident()
+        .padded()
+        .then_ignore(just(':').padded())
+        .or_not()
+    );
+
+    name
+        .then(expr())
+        .then_ignore(just(',').padded())
+        .then(expr())
+        .map(|(first, target)| {
+            Expr::SigmaType { 
+                arg: Box::new(NamedArg { name: first.0, typ: first.1 }),
+                target: Box::new(target)
+            }
+        })
 }
 
 #[cfg(test)]
@@ -237,6 +305,17 @@ mod test {
         assert!(!result.has_errors());
         assert!(result.has_output());
         assert_eq!(result.unwrap(), Expr::Ident(state.get_or_intern(e)));
+    }
+
+    #[test_case("fun_name()"   ; "v1")]
+    #[test_case("fun_name()()" ; "v2")]
+    #[test_case("(fun_name)()" ; "v3")]
+    fn parse_expr_application_0_arg_fails(e: &str) {
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(e, &mut state);
+
+        assert!(result.has_errors());
+        assert!(!result.has_output());
     }
 
     #[test_case("fun_name(arg1,arg2,arg3)"          ; "ver1")]
