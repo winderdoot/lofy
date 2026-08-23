@@ -22,8 +22,11 @@ indices     = [ "[" , [ arg_list ] , "]" ] .
 branches    = "" | data_constr , { "," , data_constr } .
 data_constr = ident , params [, "->" , expr ] .
 
-TODO: Fix decl grammar with new rules in mind.
-Then fix unit test (change Vec def because it's wrong semantically)
+bind_ident  = ident .
+let_bind    = "let" , bind_ident [ , ":" , expr ] , "=" , expr .
+
+
+
 Then do let bindings.
 Then do function declarations.
 
@@ -135,7 +138,11 @@ pub enum Decl {
         makers: Vec<DataMaker>
     },
     FuncDecl,
-    LetDecl
+    LetDecl {
+        name: Symbol,
+        typ: Option<Expr>,
+        def: Expr
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -403,6 +410,26 @@ fn data_decl<'src>() -> impl Parser<'src, &'src str, Decl, MyExtra<'src>>
                 indices: indices.unwrap_or(vec![]),
                 makers
             }
+        })
+}
+
+fn let_bind<'src>() -> impl Parser<'src, &'src str, Decl, MyExtra<'src>>
+{
+    let bind_ident = to_symbol(ident());
+    let exp = expr().boxed();
+
+    just("let")
+        .ignore_then(bind_ident.padded())
+        .then(
+            just(":")
+            .padded()
+            .ignore_then(exp.clone())
+            .or_not()
+        )
+        .then_ignore(just("=").padded())
+        .then(exp.clone())
+        .map(|((name, typ), def)| {
+            Decl::LetDecl { name, typ, def }
         })
 }
 
@@ -880,5 +907,49 @@ use super::*;
             assert_eq!(state.resolve(name), "false");
             assert_matches!(target, None);
         }
+    }
+
+    #[test_case("let x:Nat=zero"     ; "v1")]
+    #[test_case("let x : Nat = zero" ; "v2")]
+    #[test_case("let x: Nat=  zero"  ; "v3")]
+    fn let_bind_simple(input: &str) {
+        let mut state = prepare_state();
+        let result = let_bind().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let Decl::LetDecl { name, typ, def } = result.unwrap() else {
+            panic!("Expected let decl");
+        };
+        assert_eq!(state.resolve(&name), "x");
+        assert_ident(&typ.unwrap(), "Nat", &mut state);
+        assert_ident(&def, "zero", &mut state);
+    }
+
+    #[test]
+    fn let_bind_with_expressions() {
+        let input = "let ident_name: Fun(Nat, String) = fun_name";
+        let mut state = prepare_state();
+        let result = let_bind().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let Decl::LetDecl { name, typ, def } = result.unwrap() else {
+            panic!("Expected let decl");
+        };
+        assert_eq!(state.resolve(&name), "ident_name");
+
+        let Some(Expr::PiType { args, target }) = typ else {
+            panic!("Expected PiType");
+        };
+        assert_eq!(args.len(), 1);
+        let NamedArg { name, typ } = &args[0];
+        assert_matches!(name, None);
+        assert_ident(typ, "Nat", &mut state);
+        assert_ident(&target, "String", &mut state);
+
+        assert_ident(&def, "fun_name", &mut state);
     }
 }   
