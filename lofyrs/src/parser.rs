@@ -3,16 +3,29 @@ CURRENT GRAMMAR:
 Written in EBNF and regex (between '\' slashes)
 
 ident       = \[a-zA-Z_][a-zA-Z_0-9]*\  .
-expr        = item , { arg_list } | pi_type | sigma_type .
+expr        = item , { appl_args } | pi_type | sigma_type .
 item        = ident | "(" , expr , ")" .
-arg_list    = "(" , expr , { "," , expr } , ")" .
+appl_args   = "(" , arg_list , ")" .
+arg_list    = expr , { "," , expr } .
 
-sigma_type  = "Pi" , "(" , sigma_args , ")" .
+sigma_type  = "Pair" , "(" , sigma_args , ")" .
 sigma_args  = [ ident , ":" , ] expr , "," , expr .
 
-pi_type     = "Pi" , "(" , sigma_args , ")" .
+pi_type     = "Pi" , "(" , pi_args , ")" .
 pi_arg      = [ ident , ":" , ] expr .
-pi_args     = pi_arg , "," , pi_arg , { "," , pi_arg }
+pi_args     = pi_arg , "," , pi_arg , { "," , pi_arg } .
+
+data_decl   = "data" , ident , params , indices , "{" , branches , "}" .
+params      = [ "(" , [ full_args ] , ")" ] .
+full_args   = ident , ":" , expr { , "," ident , ":" , expr }.
+indices     = [ "[" , [ arg_list ] , "]" ] .
+branches    = "" | data_constr , { "," , data_constr } .
+data_constr = ident , params [, "->" , expr ] .
+
+TODO: Fix decl grammar with new rules in mind.
+Then fix unit test (change Vec def because it's wrong semantically)
+Then do let bindings.
+Then do function declarations.
 
 DepType -> Fun(pi_arg_list) | Pair(sigma_arg_list) | Tuple(pi_arg_list)
 
@@ -30,6 +43,8 @@ data TypeName[(pi_arg_list)][\[pi_arg_list\]] {
 }
 
 data_constructors -> nic | ident[(pi_arg_list)] -> expr [, data_constructors]
+
+1 + 2 * 3 - (2 * 3 - 2 + 1)
 */
 
 use std::{num::NonZeroU32};
@@ -108,7 +123,7 @@ pub struct Program {
 pub struct DataMaker {
     name: Symbol,
     args: Vec<NamedArg>,
-    target: Expr
+    target: Option<Expr>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -116,7 +131,7 @@ pub enum Decl {
     DataDecl {
         name: Symbol,
         params: Vec<NamedArg>,
-        indices: Vec<NamedArg>,
+        indices: Vec<Expr>,
         makers: Vec<DataMaker>
     },
     FuncDecl,
@@ -196,30 +211,59 @@ where
 }
 
 fn expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
-    recursive(|e| {
+    recursive(|exp| {
 
-        let args = arg_list(e.clone())
+        /* Application */
+        let appl_args = arg_list(exp.clone(), 1)
             .padded()
-            .delimited_by(just('('), just(')'));
+            .delimited_by(just('('), just(')'))
+            .padded();
 
         let item = choice((
             ident(),
-            e
+            exp
                 .clone()
                 .padded()
                 .delimited_by(just('('), just(')')),
         )).padded();
 
         let appl = item.foldl(
-            args.repeated(),
+            appl_args.repeated(),
             |exp, args| Expr::Application { exp: Box::new(exp), args }
         );
 
-        appl.boxed()
+        /* Dependent types */
+        let sigma = just("Pair")
+            .padded()
+            .ignore_then(
+                sigma_arg_list(exp.clone())
+                .delimited_by(just("("), just(")"))
+            );
+
+        let pi = just("Fun")
+            .padded()
+            .ignore_then(
+                pi_arg_list(exp.clone(), 2)
+                .delimited_by(just("("), just(")"))
+                .map(|mut vec| {
+                    let target = vec.pop().unwrap();
+                    Expr::PiType { args: vec, target: Box::new(target.typ) }
+                })
+            );
+
+        choice((appl, sigma, pi))
+        .boxed()
     })
 }
 
-fn arg_list<'src, P>(exp: P) -> impl Parser<'src, &'src str, Vec<Expr>, MyExtra<'src>>
+/*
+TODO:
+Do depdendent types and think how to name functions and organize them so that
+they reflect the written grammar up top. Don't waste too much time, because this is work
+in progress. 
+*/
+
+fn arg_list<'src, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Expr>, MyExtra<'src>>
 where
     P: Parser<'src, &'src str, Expr, MyExtra<'src>> + Clone
 {
@@ -227,7 +271,7 @@ where
         .clone()
         .padded()
         .separated_by(just(','))
-        .at_least(1)
+        .at_least(min_size)
         .collect()
 }
 
@@ -243,9 +287,9 @@ where
     );
 
     name
-        .then(expr())
+        .then(exp.clone())
         .then_ignore(just(',').padded())
-        .then(expr())
+        .then(exp.clone())
         .map(|(first, target)| {
             Expr::SigmaType { 
                 arg: Box::new(NamedArg { name: first.0, typ: first.1 }),
@@ -254,9 +298,119 @@ where
         })
 }
 
+fn full_arg_list<'src, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<NamedArg>, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Expr, MyExtra<'src>> + Clone
+{
+    let named_arg = to_symbol(
+        ident()
+        .padded()
+        .then_ignore(just(':').padded())
+        )
+        .then(exp.clone())
+        .map(|(first, second)| {
+            NamedArg { name: Some(first), typ: second }
+        });
+        
+    named_arg
+        .separated_by(just(","))
+        .at_least(min_size)
+        .collect::<Vec<_>>()
+}
+
+fn pi_arg_list<'src, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<NamedArg>, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Expr, MyExtra<'src>> + Clone
+{
+    let named_arg = to_option_symbol(
+        ident()
+        .padded()
+        .then_ignore(just(':').padded())
+        .or_not()
+        )
+        .then(exp.clone())
+        .map(|(first, second)| {
+            NamedArg { name: first, typ: second }
+        });
+        
+    named_arg
+        .separated_by(just(","))
+        .at_least(min_size)
+        .collect::<Vec<_>>()
+}
+
+fn data_decl<'src>() -> impl Parser<'src, &'src str, Decl, MyExtra<'src>>
+{
+    let exp = expr().boxed();
+
+    let params = 
+        full_arg_list(exp.clone(), 0)
+        .delimited_by(just("("), just(")"))
+        .padded()
+        .boxed();
+
+    let indices = 
+        arg_list(exp.clone(), 0)
+        .delimited_by(just("["), just("]"))
+        .padded();
+
+    let data_maker =
+        to_symbol(ident().padded())
+        .then(
+            pi_arg_list(exp.clone(), 0)
+            .delimited_by(just("("), just(")"))
+            .padded()
+            .or_not()
+        )
+        .then(
+            just("->")
+            .padded()
+            .ignore_then(exp.clone())
+            .or_not()
+        );
+
+    let branches = 
+        data_maker
+        .separated_by(just(",").padded())
+        .collect::<Vec<_>>();
+
+    just("data")
+        .ignore_then(to_symbol(ident().padded()))
+        .then(params.or_not())
+        .then(indices.or_not())
+        .then(
+            branches
+            .or_not()
+            .padded()
+            .delimited_by(just("{"),just("}"))
+        )
+        .map(|(((name, params), indices), branches)| {
+            let makers = branches
+                .unwrap_or(vec![])
+                .into_iter()
+                .map(|((name, args), target)| {
+                    DataMaker { 
+                        name, 
+                        args: args.unwrap_or(vec![]),
+                        target
+                    }
+                })
+                .collect::<Vec<_>>();
+
+            Decl::DataDecl {
+                name, 
+                params: params.unwrap_or(vec![]),
+                indices: indices.unwrap_or(vec![]),
+                makers
+            }
+        })
+}
+
 #[cfg(test)]
 mod test {
-    use super::*;
+    use std::assert_matches;
+
+use super::*;
     use test_case::test_case;
 
     fn prepare_state() -> SimpleState<Interner> {
@@ -282,7 +436,7 @@ mod test {
 
         assert!(!result.has_errors());
         assert!(result.has_output());
-        matches!(result.unwrap(), Expr::Ident(_));
+        assert_matches!(result.unwrap(), Expr::Ident(_));
     }
 
     #[test_case("  abc123")]
@@ -355,13 +509,15 @@ mod test {
         let output = result.unwrap();
 
         // (fun_name(arg1, arg2)) is the caller
-        let Expr::Application { exp: outer_exp, args: outer_args } = output 
-            else { panic!() };
+        let Expr::Application { exp: outer_exp, args: outer_args } = output else { 
+            panic!();
+        };
         
         {
             // fun_name is the caller
-            let Expr::Application { exp: left_exp, args: left_args } = *outer_exp 
-                else { panic!() };
+            let Expr::Application { exp: left_exp, args: left_args } = *outer_exp     else { 
+                panic!();
+            };
             assert_ident(&left_exp, "fun_name", &mut state);
             assert_ident(&left_args[0], "arg1", &mut state);
             assert_ident(&left_args[1], "arg2", &mut state);
@@ -370,8 +526,9 @@ mod test {
 
         // inner_fun is the caller
         assert_eq!(outer_args.len(), 1);
-        let Expr::Application { exp: right_exp, args: right_args } = &outer_args[0] 
-            else { panic!() };
+        let Expr::Application { exp: right_exp, args: right_args } = &outer_args[0] else { 
+            panic!();
+        };
         
         assert_ident(&right_exp, "inner_fun", &mut state);
         assert_ident(&right_args[0], "arg3", &mut state);
@@ -391,13 +548,15 @@ mod test {
         let output = result.unwrap();
 
         // fun_name(arg1, arg2) is the caller
-        let Expr::Application { exp: outer_exp, args: outer_args } = output 
-            else { panic!() };
+        let Expr::Application { exp: outer_exp, args: outer_args } = output else { 
+            panic!();
+        };
         
         {
             // fun_name is the caller
-            let Expr::Application { exp: left_exp, args: left_args } = *outer_exp 
-                else { panic!() };
+            let Expr::Application { exp: left_exp, args: left_args } = *outer_exp     else { 
+                panic!();
+            };
             assert_ident(&left_exp, "fun_name", &mut state);
             assert_ident(&left_args[0], "arg1", &mut state);
             assert_ident(&left_args[1], "arg2", &mut state);
@@ -406,8 +565,9 @@ mod test {
 
         // inner_fun is the caller
         assert_eq!(outer_args.len(), 1);
-        let Expr::Application { exp: right_exp, args: right_args } = &outer_args[0] 
-            else { panic!() };
+        let Expr::Application { exp: right_exp, args: right_args } = &outer_args[0] else { 
+            panic!();
+        };
         
         assert_ident(&right_exp, "inner_fun", &mut state);
         assert_ident(&right_args[0], "arg3", &mut state);
@@ -426,12 +586,14 @@ mod test {
         assert!(result.has_output());
         let output = result.unwrap();
 
-        let Expr::Application { exp: outer_exp, args: outer_args } = output 
-            else { panic!() };
+        let Expr::Application { exp: outer_exp, args: outer_args } = output else { 
+            panic!();
+        };
         
         {
-            let Expr::Application { exp: inner_exp, args: inner_args } = *outer_exp 
-                else { panic!() };
+            let Expr::Application { exp: inner_exp, args: inner_args } = *outer_exp     else { 
+                panic!();
+            };
             assert_ident(&inner_exp, "fun_name", &mut state);
             assert_ident(&inner_args[0], "arg1", &mut state);
             assert_ident(&inner_args[1], "arg2", &mut state);
@@ -444,7 +606,7 @@ mod test {
 
     #[test]
     fn parse_nested_left_assoc_application() {
-        let input = "((fun_name(arg1, arg2)(arg2)))(arg5)(arg4)";
+        let input = "((fun_name(arg1, arg2)(arg2)))(arg5)  (arg4)";
         let mut state = prepare_state();
         let result = expr().parse_with_state(input, &mut state);
         
@@ -453,31 +615,270 @@ mod test {
         let output = result.unwrap();
 
         // apply (arg4)
-        let Expr::Application { exp: exp4, args: args4 } = output 
-            else { panic!() };
+        let Expr::Application { exp: exp4, args: args4 } = output else { 
+            panic!();
+        };
         assert_eq!(args4.len(), 1);
         assert_ident(&args4[0], "arg4", &mut state);
 
         // apply (arg5)
-        let Expr::Application { exp: exp3, args: args3 } = *exp4 
-            else { panic!() };
+        let Expr::Application { exp: exp3, args: args3 } = *exp4 else { 
+            panic!();
+        };
         assert_eq!(args3.len(), 1);
         assert_ident(&args3[0], "arg5", &mut state);
 
         // apply (arg2)
-        let Expr::Application { exp: exp2, args: args2 } = *exp3 
-            else { panic!() };
+        let Expr::Application { exp: exp2, args: args2 } = *exp3 else { 
+            panic!();
+            ;};
         assert_eq!(args2.len(), 1);
         assert_ident(&args2[0], "arg2", &mut state);
 
         // apply (arg1, arg2) to fun_name
-        let Expr::Application { exp: exp1, args: args1 } = *exp2 
-            else { panic!() };
+        let Expr::Application { exp: exp1, args: args1 } = *exp2 else { 
+            panic!();
+        };
         assert_ident(&exp1, "fun_name", &mut state);
         assert_ident(&args1[0], "arg1", &mut state);
         assert_ident(&args1[1], "arg2", &mut state);
         assert_eq!(args1.len(), 2);
     }
 
-   
-}
+    #[test_case("Pair(n: Nat, Vec(Bool, n))"    ; "v1")]
+    #[test_case("Pair( n : Nat, Vec(Bool, n))"  ; "v2")]
+    #[test_case("Pair(n  :Nat,Vec  ( Bool,n) )" ; "v3")]
+    fn parse_expr_sigma_type_should_return_ok(input: &str) {
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(input, &mut state);
+        
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+        let output = result.unwrap();
+
+        let Expr::SigmaType { arg, target } = output else {
+            panic!("Expected SigmaType");
+        };
+
+        let NamedArg { name, typ } = *arg;
+        assert_eq!(state.resolve(&name.unwrap()), "n");
+        let Expr::Ident(arg_type) = typ else {
+            panic!("Expected ident");
+        };
+        assert_eq!(state.resolve(&arg_type), "Nat");
+
+        let Expr::Application { exp, args } = *target else {
+            panic!("Expected application");
+        };
+        let Expr::Ident(vec) = *exp else {
+            panic!("Expected ident");
+        };
+        let Expr::Ident(bol) = args[0] else {
+            panic!("Expected ident");
+        };
+        let Expr::Ident(n) = args[1] else {
+            panic!("Expected ident");
+        };
+        assert_eq!(state.resolve(&vec), "Vec");
+        assert_eq!(state.resolve(&bol), "Bool");
+        assert_eq!(state.resolve(&n), "n");
+    }
+
+    #[test_case("Fun(E: Type, n: Nat, Vec(E, n))"      ; "v1")]
+    #[test_case("Fun( E:Type,n : Nat, Vec(E, n))"      ; "v2")]
+    #[test_case("Fun( E :Type  ,n  :Nat,Vec  ( E,n) )" ; "v3")]
+    #[test_case("Fun ( E :  Type  ,  n  :  Nat ,  Vec  ( E , n ) )" ; "v4")]
+    fn parse_expr_pi_type_should_return_ok(input: &str) {
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(input, &mut state);
+        
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+        let output = result.unwrap();
+
+        let Expr::PiType { args, target } = output else {
+            panic!("Expected PiType");
+        };
+
+        assert_eq!(args.len(), 2);
+        let named_args = vec![("E", "Type"), ("n", "Nat")];
+        for i in 0..=1 {
+            let NamedArg { name, typ } = &args[i];
+
+            assert_eq!(state.resolve(&name.unwrap()), named_args[i].0);
+            let Expr::Ident(arg_type) = typ else {
+                panic!("Expected ident");
+            };
+            assert_eq!(state.resolve(&arg_type), named_args[i].1);
+        }
+
+        let Expr::Application { exp, args } = *target else {
+            panic!("Expected application");
+        };
+        let Expr::Ident(vec) = *exp else {
+            panic!("Expected ident");
+        };
+        let Expr::Ident(bol) = args[0] else {
+            panic!("Expected ident");
+        };
+        let Expr::Ident(n) = args[1] else {
+            panic!("Expected ident");
+        };
+        assert_eq!(state.resolve(&vec), "Vec");
+        assert_eq!(state.resolve(&bol), "E");
+        assert_eq!(state.resolve(&n), "n");
+    }
+
+    #[test]
+    fn parse_data_decl_vec() {
+        let inputs = vec![
+            "data Vec(E:Type)[Nat] {
+                vnil->Vec(E,zero),
+                vcons(n:Nat,E,Vec(E,n))->Vec(E,S(n))
+            }",
+            "data Vec  (  E : Type ) [ Nat ] {
+                vnil -> Vec ( E, zero ),
+                vcons ( n : Nat , E , Vec( E , n ) ) -> Vec ( E , S ( n ) )
+            }"
+        ];
+        let mut state = prepare_state();
+
+        let outputs = inputs
+            .iter()
+            .map(|i| {
+                let result = data_decl().parse_with_state(i, &mut state);
+
+                println!("\n{}\n", &i[87..90]);
+                println!("{:?}", result);
+
+                assert!(!result.has_errors());
+                assert!(result.has_output());
+                result.unwrap()
+            })
+            .collect::<Vec<_>>();
+        
+        assert_eq!(outputs[0], outputs[1]);
+    
+        let Decl::DataDecl { name, params, indices, makers } = &outputs[0] else {
+            panic!("Expected DataDecl");
+        };
+        assert_eq!(state.resolve(&name), "Vec");
+        assert_eq!(params.len(), 1);
+        {
+            let NamedArg { name, typ } = &params[0];
+            assert_eq!(state.resolve(&name.unwrap()), "E");
+            assert_ident(typ, "Type", &mut state);
+        }
+        assert_eq!(indices.len(), 1);
+        {
+            assert_ident(&indices[0], "Nat", &mut state);
+        }
+        assert_eq!(makers.len(), 2);
+        {
+            let DataMaker { name, args, target } = &makers[0];
+            assert_eq!(state.resolve(&name), "vnil");
+            assert_eq!(args.len(), 0);
+            let Some(Expr:: Application { exp, args }) = target else {
+                panic!("Expected application");
+            };
+            assert_ident(exp, "Vec", &mut state);
+            assert_eq!(args.len(), 2);
+            assert_ident(&args[0], "E", &mut state);
+            assert_ident(&args[1], "zero", &mut state);
+        }
+        {
+            let DataMaker { name, args, target } = &makers[1];
+            assert_eq!(state.resolve(&name), "vcons");
+            assert_eq!(args.len(), 3);
+            {
+                let NamedArg { name, typ } = &args[0];
+                assert_eq!(state.resolve(&name.unwrap()), "n");
+                assert_ident(&typ, "Nat", &mut state);
+            }
+            {
+                let NamedArg { name, typ } = &args[1];
+                assert_matches!(name, None);
+                assert_ident(&typ, "E", &mut state);
+            }
+            {
+                let NamedArg { name, typ } = &args[2];
+                assert_matches!(name, None);
+
+                let Expr::Application { exp, args } = typ else {
+                    panic!("Expected application");
+                };
+                assert_ident(&exp, "Vec", &mut state);
+                assert_eq!(args.len(), 2);
+                assert_ident(&args[0], "E", &mut state);
+                assert_ident(&args[1], "n", &mut state);
+            }
+
+            let Some(Expr:: Application { exp, args }) = target else {
+                panic!("Expected application");
+            };
+            assert_ident(exp, "Vec", &mut state);
+            assert_eq!(args.len(), 2);
+            assert_ident(&args[0], "E", &mut state);
+            {
+                let Expr::Application { exp, args } = &args[1] else {
+                    panic!("Expected application");
+                };
+                assert_ident(&exp, "S", &mut state);
+                assert_eq!(args.len(), 1);
+                assert_ident(&args[0], "n", &mut state);
+            }
+        }
+    }
+
+    #[test_case("data Empty{}"    ; "v1")]
+    #[test_case("data Empty  {}"  ; "v2")]
+    #[test_case("data Empty  {  }"; "v3")]
+    fn parse_data_empty_type(input: &str) {
+        let mut state = prepare_state();
+        let result = data_decl().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+        let Decl::DataDecl { name, params, indices, makers } = result.unwrap() else {
+            panic!();
+        };
+        assert_eq!(state.resolve(&name), "Empty");
+        assert_eq!(params.len(), 0);
+        assert_eq!(params.len(), 0);
+        assert_eq!(indices.len(), 0);
+        assert_eq!(makers.len(), 0);
+    }
+
+    #[test]
+    fn parse_data_bool_type() {
+        /* The returned type from a data maker (Bool) is inferred iff there are no
+           indices. If there are only parameters, they can be inferred, but don't have to be.
+           (Example - List(E) it's convenient to see the returned type)
+         */
+        let input = "data Bool { true , false }";
+        let mut state = prepare_state();
+        let result = data_decl().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+        let Decl::DataDecl { name, params, indices, makers } = result.unwrap() else {
+            panic!();
+        };
+        assert_eq!(state.resolve(&name), "Bool");
+        assert_eq!(params.len(), 0);
+        assert_eq!(indices.len(), 0);
+        assert_eq!(makers.len(), 2);
+
+        {
+            let DataMaker { name, args, target } = &makers[0];
+            assert_eq!(state.resolve(name), "true");
+            assert_matches!(target, None);
+        }
+
+        {
+            let DataMaker { name, args, target } = &makers[1];
+            assert_eq!(state.resolve(name), "false");
+            assert_matches!(target, None);
+        }
+    }
+}   
