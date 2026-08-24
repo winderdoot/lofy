@@ -1,4 +1,6 @@
-# Lofy - small, dependently typed, functional language
+# Lofy - making programming with dependent types Fun!
+
+Lofy is a small, dependently typed, functional programming language inspired by Idris and the Pie language.
 
 ## Git usage
 

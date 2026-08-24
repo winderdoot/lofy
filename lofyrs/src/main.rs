@@ -28,7 +28,7 @@ fn main() -> Result<()> {
 }
 
 fn run_interactive() {
-        let lofy = "\x1b[1;36m
+    let lofy = "\x1b[1;36m
 —————————————————————————
   _            __       
  │ │          ╱ _│      
@@ -63,7 +63,11 @@ fn run_interactive() {
                         }
                     }
                 }
-                let prog = input.chars().take(input.len() - 3).skip(2).collect::<String>();
+                let prog = input
+                    .chars()
+                    .take(input.len() - 3)
+                    .skip(2)
+                    .collect::<String>();
                 execute_prog(prog.trim());
                 input.clear();
             },
