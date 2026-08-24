@@ -25,29 +25,10 @@ data_constr = ident , params [, "->" , expr ] .
 bind_ident  = ident .
 let_bind    = "let" , bind_ident [ , ":" , expr ] , "=" , expr .
 
-
+fun_decl    = "fun" , 
 
 Then do let bindings.
 Then do function declarations.
-
-DepType -> Fun(pi_arg_list) | Pair(sigma_arg_list) | Tuple(pi_arg_list)
-
-arg_list -> expr [, arg_list]
-
-pi_arg_list -> [ident :] expr, [ident :] expr [, pi_arg_list]
-
-sigma_arg_list -> [ident :] expr, expr
-
-full_arg_list -> ident : expr [, full_arg_list]
-
-data_type_decl ->
-data TypeName[(pi_arg_list)][\[pi_arg_list\]] {
-    data_constructors
-}
-
-data_constructors -> nic | ident[(pi_arg_list)] -> expr [, data_constructors]
-
-1 + 2 * 3 - (2 * 3 - 2 + 1)
 */
 
 use std::{num::NonZeroU32};
