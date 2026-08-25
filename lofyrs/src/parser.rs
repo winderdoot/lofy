@@ -2,8 +2,11 @@
 CURRENT GRAMMAR:
 Written in EBNF and regex (between '\' slashes)
 
+num_lit       = \0 | [1-9]+[0-9]*\
 ident         = \[a-zA-Z_][a-zA-Z_0-9]*\  .
-expr          = item , { appl_args } | pi_type | sigma_type | match_expr | lambda_expr | .
+factor        = item , { appl_args } | pi_type | sigma_type | match_expr | lambda_expr | num_lit
+term          = factor { , "*" , factor } .
+expr          = term { , "+" , term } .
 item          = ident | "(" , expr , ")" .
 appl_args     = "(" , arg_list , ")" .
 expr_list     = expr , { "," , expr } .
@@ -41,8 +44,6 @@ lambda_expr  = "|" , full_args , "|" , [ "->" , expr , ] "{" , bracket_expr , "}
 
 TODO:
 Add negative tests.
-Add integer literals.
-Add arithmetic addition and multiplication.
 */
 
 use std::{num::NonZeroU32};
@@ -166,8 +167,20 @@ pub struct MatchBranch {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum BinOp {
+    Add,
+    Mul
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Expr {
+    NumLit(u64),
     Ident(Symbol),
+    BinOp {
+        operation: BinOp,
+        left: Box<Expr>,
+        right: Box<Expr> 
+    },
     Application {
         exp: Box<Expr>,
         args: Vec<Expr>
@@ -246,8 +259,42 @@ where
     })
 }
 
+fn num_lit<'src, P>(exp: P) -> impl Parser<'src, &'src str, Expr, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Expr, MyExtra<'src>> + Clone
+{
+    let non_zero = 
+        any()
+        .filter(|c: &char| {
+            c.to_digit(10).is_some_and(|d| d > 0)
+        });
+    let digit = 
+        any()
+        .filter(|c: &char| c.is_ascii_digit());
+
+    choice((
+        just("0")
+            .to(Expr::NumLit(0)),
+        non_zero
+            .then(digit.repeated().collect::<String>())
+            .try_map(|(a, b), span| {
+                let full_str = format!("{}{}", a, b);
+                match full_str.parse::<u64>() {
+                    Ok(val) => Ok(Expr::NumLit(val)),
+                    Err(_) => Err(Rich::custom(
+                        span, 
+                        format!("Number literals can't exceed {}, found '{}'", u64::MAX, full_str)
+                    ))
+                }
+            })
+    ))
+}
+
 fn expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
     recursive(|exp| {
+
+        /* Number literal */
+        let num = num_lit(exp.clone());
 
         /* Application */
         let appl_args = expr_list(exp.clone(), 1)
@@ -268,7 +315,7 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
             |exp, args| Expr::Application { exp: Box::new(exp), args }
         );
 
-        /* Dependent types */
+        /* Dependent type expressions */
         let sigma = just("Pair")
             .padded()
             .ignore_then(
@@ -287,13 +334,40 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
                 })
             );
 
-        choice((
-            appl, 
-            sigma, 
-            pi, 
-            match_expr(exp.clone()),
-        ))
-        .boxed()
+        let factor = choice((
+                appl, 
+                sigma, 
+                pi, 
+                match_expr(exp.clone()),
+                num
+            ))
+            .boxed();
+
+        /* Multiplication */
+        let mul_op = just('*').to(BinOp::Mul);
+        
+        let term = factor.clone().foldl(
+            mul_op.padded().then(factor).repeated(),
+            |left, (operation, right)| Expr::BinOp {
+                operation,
+                left: Box::new(left),
+                right: Box::new(right),
+            }
+        );
+
+        /* Addition */
+        let add_op = just('+').to(BinOp::Add);
+        
+        let sum = term.clone().foldl(
+            add_op.padded().then(term).repeated(),
+            |left, (operation, right)| Expr::BinOp {
+                operation,
+                left: Box::new(left),
+                right: Box::new(right),
+            }
+        );
+
+        sum.boxed()
     })
 }
 
@@ -607,7 +681,16 @@ use super::*;
             Expr::Ident(symbol) => {
                 assert_eq!(state.resolve(&symbol), string, "Expected identifier '{}'", string)
             },
-            _ => panic!("Expected identifier '{string}'")
+            _ => panic!("Expected identifier '{string}', got {:?}", exp)
+        }
+    }
+
+    fn assert_num(exp: &Expr, expected: u64) {
+        match exp {
+            Expr::NumLit(val) => {
+                assert_eq!(*val, expected, "Expected number {}", expected)
+            },
+            _ => panic!("Expected number '{expected}', got {:?}", exp)
         }
     }
 
@@ -1354,5 +1437,102 @@ use super::*;
             assert_ident(&args[0], "x", &mut state);
             assert_ident(&args[1], "y", &mut state);
         } 
+    }
+
+    #[test]
+    fn parse_simple_addition() {
+        let input = "val + 42";
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(input, &mut state);
+        
+        assert!(!result.has_errors());
+        let output = result.unwrap();
+
+        let Expr::BinOp { operation, left, right } = output else {
+            panic!();
+        };
+        
+        assert_eq!(operation, BinOp::Add);
+        assert_ident(&left, "val", &mut state);
+        assert_num(&right, 42);
+    }
+
+    #[test]
+    fn parse_operator_precedence() {
+        let input = "a + b * 3";
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(input, &mut state);
+        
+        assert!(!result.has_errors());
+        let output = result.unwrap();
+
+        let Expr::BinOp { operation, left, right } = output else {
+            panic!("Expected binary expression");
+        };
+        
+        assert_eq!(operation, BinOp::Add);
+        assert_ident(&left, "a", &mut state);
+
+        let Expr::BinOp { operation, left, right } = *right else {
+            panic!("Expected right side to be a binary expression");
+        };
+        
+        assert_eq!(operation, BinOp::Mul);
+        assert_ident(&left, "b", &mut state);
+        assert_num(&right, 3);
+    }
+
+    #[test]
+    fn parse_parentheses_override_precedence() {
+        let input = "(a + b) * 3";
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(input, &mut state);
+        
+        assert!(!result.has_errors());
+        let output = result.unwrap();
+
+        // Root node must be Multiplication
+        let Expr::BinOp { operation, left, right } = output else {
+            panic!();
+        };
+        
+        assert_eq!(operation, BinOp::Mul);
+        assert_num(&right, 3);
+
+        // Left side must be Addition (from inside the parentheses)
+        let Expr::BinOp { operation, left, right } = *left else {
+            panic!();
+        };
+        
+        assert_eq!(operation, BinOp::Add);
+        assert_ident(&left, "a", &mut state);
+        assert_ident(&right, "b", &mut state);
+    }
+
+    #[test]
+    fn parse_left_associativity() {
+        let input = "1 + 2 + a";
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(input, &mut state);
+        
+        assert!(!result.has_errors());
+        let output = result.unwrap();
+
+        // Root node applies the second '+'
+        let Expr::BinOp { operation, left, right } = output else {
+            panic!();
+        };
+        
+        assert_eq!(operation, BinOp::Add);
+        assert_ident(&right, "a", &mut state);
+
+        // Left side applies the first '+'
+        let Expr::BinOp { operation, left, right } = *left else {
+            panic!();
+        };
+        
+        assert_eq!(operation, BinOp::Add);
+        assert_num(&left, 1);
+        assert_num(&right, 2);
     }
 }
