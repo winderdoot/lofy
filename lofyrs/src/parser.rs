@@ -37,14 +37,16 @@ untyped_args  = [ ident [ , ":" , expr ] ] { , "," , ident [ , ":" , expr ] } .
 match_branch  = ident , [ "(" , untyped_args , ")" ] , "=>" , match_val .
 match_val     = expr | "{" , bracket_expr , "}"
 
-lambda_expr  = "|" , full_args , "|" , "->" , expr , "{" , bracket_expr , "}" .
+lambda_expr  = "|" , full_args , "|" , [ "->" , expr , ] "{" , bracket_expr , "}" .
 
-Then lambdas.
-Then add negative tests.
+TODO:
+Add negative tests.
+Add integer literals.
+Add arithmetic addition and multiplication.
 */
 
 use std::{num::NonZeroU32};
-use chumsky::{Parser, error::Rich, extra::SimpleState, prelude::*};
+use chumsky::{Parser, error::Rich, extra::{Full, SimpleState}, prelude::*};
 use lasso::{Rodeo, Key};
 
 /// Type used to represent an integer id for symbols (strings) in the program
@@ -151,7 +153,7 @@ pub enum Decl {
         name: Symbol,
         args: Vec<FullArg>,
         target: Expr,
-        def: BracketExpr        
+        body: BracketExpr        
     },
     Let(LetDecl)
 }
@@ -160,7 +162,7 @@ pub enum Decl {
 pub struct MatchBranch {
     name: Symbol,
     args: Vec<UntypedArg>,
-    val: BracketExpr
+    body: BracketExpr
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -181,6 +183,11 @@ pub enum Expr {
     Match {
         target: Box<Expr>,
         branches: Vec<MatchBranch>
+    },
+    Lambda {
+        args: Vec<FullArg>,
+        target: Option<Box<Expr>>,
+        body: Box<BracketExpr>
     }
 }
 
@@ -280,7 +287,12 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
                 })
             );
 
-        choice((appl, sigma, pi))
+        choice((
+            appl, 
+            sigma, 
+            pi, 
+            match_expr(exp.clone()),
+        ))
         .boxed()
     })
 }
@@ -428,10 +440,11 @@ fn data_decl<'src>() -> impl Parser<'src, &'src str, Decl, MyExtra<'src>>
         })
 }
 
-fn let_bind<'src>() -> impl Parser<'src, &'src str, LetDecl, MyExtra<'src>>
+fn let_bind<'src, P>(exp: P) -> impl Parser<'src, &'src str, LetDecl, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Expr, MyExtra<'src>> + Clone
 {
     let bind_ident = to_symbol(ident());
-    let exp = expr().boxed();
 
     just("let")
         .ignore_then(bind_ident.padded())
@@ -449,9 +462,11 @@ fn let_bind<'src>() -> impl Parser<'src, &'src str, LetDecl, MyExtra<'src>>
         })
 }
 
-fn bracket_expr<'src>() -> impl Parser<'src, &'src str, BracketExpr, MyExtra<'src>> {
-    let exp = expr().boxed();
-    let pure_stmt = let_bind();
+fn bracket_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, BracketExpr, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Expr, MyExtra<'src>> + Clone
+{
+    let pure_stmt = let_bind(exp.clone());
 
     pure_stmt
         .padded()
@@ -477,9 +492,9 @@ fn fun_decl<'src>() -> impl Parser<'src, &'src str, Decl, MyExtra<'src>> {
         )
         .then_ignore(just("->").padded())
         .then(exp.clone())
-        .then(bracket_expr())
+        .then(bracket_expr(exp.clone()))
         .map(|(((name, args), target), def)| {
-            Decl::Fun { name, args, target, def }
+            Decl::Fun { name, args, target, body: def }
         })
 }
 
@@ -506,9 +521,10 @@ where
         .collect::<Vec<_>>()
 }
 
-fn match_expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
-    let exp = expr().boxed();
-
+fn match_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, Expr, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Expr, MyExtra<'src>> + Clone
+{
     let match_val = choice((
         exp
             .clone()
@@ -516,7 +532,7 @@ fn match_expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
             .map(|val| {
                 BracketExpr { binds: vec![], val }
             }),
-            bracket_expr()
+            bracket_expr(exp.clone())
         ));
 
     let branch =
@@ -534,7 +550,7 @@ fn match_expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
             MatchBranch {
                 name,
                 args: args.unwrap_or(vec![]),
-                val
+                body: val
             }
         });
 
@@ -552,6 +568,25 @@ fn match_expr<'src>() -> impl Parser<'src, &'src str, Expr, MyExtra<'src>> {
                 target: Box::new(target),
                 branches: branches
             }
+        })
+}
+
+fn lambda_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, Expr, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Expr, MyExtra<'src>> + Clone
+{
+    full_arg_list(exp.clone(), 1)
+        .delimited_by(just("|"), just("|"))
+        .then(
+            just("->")
+            .padded()
+            .ignore_then(
+                exp.clone().padded()
+            ).or_not()
+        )
+        .then(bracket_expr(exp.clone()))
+        .map(|((args, target), body)| {
+            Expr::Lambda { args, target: target.map(Box::new), body: Box::new(body) }
         })
 }
 
@@ -1038,7 +1073,7 @@ use super::*;
     #[test_case("let x: Nat=  zero ;"  ; "v3")]
     fn parse_let_bind_simple(input: &str) {
         let mut state = prepare_state();
-        let result = let_bind().parse_with_state(input, &mut state);
+        let result = let_bind(expr().boxed()).parse_with_state(input, &mut state);
 
         assert!(!result.has_errors());
         assert!(result.has_output());
@@ -1053,7 +1088,7 @@ use super::*;
     fn parse_let_bind_with_expressions() {
         let input = "let ident_name: Fun(Nat, String) = fun_name;";
         let mut state = prepare_state();
-        let result = let_bind().parse_with_state(input, &mut state);
+        let result = let_bind(expr().boxed()).parse_with_state(input, &mut state);
 
         assert!(!result.has_errors());
         assert!(result.has_output());
@@ -1092,7 +1127,7 @@ use super::*;
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let Decl::Fun { name, args, target, def } = result.unwrap() else {
+            let Decl::Fun { name, args, target, body: def } = result.unwrap() else {
                 panic!("Expected Fun");
             };
 
@@ -1150,7 +1185,7 @@ use super::*;
 
         for i in inputs {
             let mut state = prepare_state();
-            let result = match_expr().parse_with_state(i, &mut state);
+            let result = match_expr(expr().boxed()).parse_with_state(i, &mut state);
     
             assert!(!result.has_errors());
             assert!(result.has_output());
@@ -1162,7 +1197,7 @@ use super::*;
             assert_eq!(branches.len(), 2);
 
             {
-                let MatchBranch { name, args, val } = &branches[0];
+                let MatchBranch { name, args, body: val } = &branches[0];
                 assert_eq!(state.resolve(&name), "vnil");
                 assert_eq!(args.len(), 0);
                 let BracketExpr { binds, val } = val;
@@ -1171,7 +1206,7 @@ use super::*;
             }
 
             {
-                let MatchBranch { name, args, val } = &branches[1];
+                let MatchBranch { name, args, body: val } = &branches[1];
                 assert_eq!(state.resolve(&name), "vcons");
                 assert_eq!(args.len(), 3);
                 for (a, n) in args.iter().zip(["n", "e", "es"]) {
@@ -1216,7 +1251,7 @@ use super::*;
 
         for i in inputs {
             let mut state = prepare_state();
-            let result = match_expr().parse_with_state(i, &mut state);
+            let result = match_expr(expr().boxed()).parse_with_state(i, &mut state);
     
             assert!(!result.has_errors());
             assert!(result.has_output());
@@ -1228,7 +1263,7 @@ use super::*;
             assert_eq!(branches.len(), 2);
 
             {
-                let MatchBranch { name, args, val } = &branches[0];
+                let MatchBranch { name, args, body: val } = &branches[0];
                 assert_eq!(state.resolve(&name), "vnil");
                 assert_eq!(args.len(), 0);
                 let BracketExpr { binds, val } = val;
@@ -1237,7 +1272,7 @@ use super::*;
             }
 
             {
-                let MatchBranch { name, args, val } = &branches[1];
+                let MatchBranch { name, args, body: val } = &branches[1];
                 assert_eq!(state.resolve(&name), "vcons");
                 assert_eq!(args.len(), 3);
 
@@ -1284,5 +1319,40 @@ use super::*;
                 assert_ident(&args[1], "es", &mut state);
             }
         }
+    }
+
+    #[test]
+    fn parse_lambda_expr() {
+        let inputs = vec![
+            "|x:Nat,y:Nat|->Nat{add(x,y)}",
+            "| x : Nat , y : Nat | -> Nat { add ( x , y ) }",
+            "|x: Nat, y: Nat| -> Nat { add(x, y) }",
+        ];
+
+        for i in inputs {
+            let mut state = prepare_state();
+            let result = lambda_expr(expr().boxed()).parse_with_state(i, &mut state);
+
+            let Expr::Lambda { args, target, body } = result.unwrap() else {
+                panic!();
+            };
+            assert_eq!(args.len(), 2);
+            for (a, n) in args.iter().zip(["x", "y"]) {
+                assert_eq!(state.resolve(&a.name), n);
+                assert_ident(&a.typ, "Nat", &mut state);
+            }
+            let Some(target) = target else {
+                panic!();
+            };
+            assert_ident(&target, "Nat", &mut state);
+            let BracketExpr { binds, val } = *body;
+            assert_eq!(binds.len(), 0);
+            let Expr::Application { exp, args } = val else {
+                panic!();
+            };
+            assert_ident(&exp, "add", &mut state);
+            assert_ident(&args[0], "x", &mut state);
+            assert_ident(&args[1], "y", &mut state);
+        } 
     }
 }
