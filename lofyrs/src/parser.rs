@@ -42,6 +42,9 @@ match_val     = expr | "{" , bracket_expr , "}"
 
 lambda_expr  = "|" , full_args , "|" , [ "->" , expr , ] "{" , bracket_expr , "}" .
 
+decl         = let_bind | data_decl | fun_decl .
+program      = { decl } "main" , "=" , expr , ";" .
+
 TODO:
 Add negative tests.
 */
@@ -116,11 +119,6 @@ pub struct Arg<N = Symbol, T = Expr> {
 pub type FullArg = Arg<Symbol, Expr>;
 pub type AnonArg = Arg<Option<Symbol>, Expr>;
 pub type UntypedArg = Arg<Symbol, Option<Expr>>;
-
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct Program {
-    pub declarations: Vec<Decl>
-}
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct DataMaker {
@@ -201,6 +199,35 @@ pub enum Expr {
         args: Vec<FullArg>,
         target: Option<Box<Expr>>,
         body: Box<BracketExpr>
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Program {
+    declarations: Vec<Decl>,
+    main: Expr
+}
+
+impl Program {
+    pub fn from_source(input: &str, interner: Interner) -> Result<(Self, Interner), String> {
+
+        let mut state = SimpleState::<Interner>::from(interner);
+
+        let res = main_program()
+            .parse_with_state(input, &mut state);
+
+        let error = res
+            .errors()
+            .map(|err| {
+                format!("Error at span {:?}: {}", err.span(), err.reason())
+            })
+            .collect::<Vec<String>>()
+            .join("\n");
+
+        match res.into_result() {
+            Ok(ast) => Ok((ast, state.0)),
+            Err(_) => Err(error)
+        }
     }
 }
 
@@ -661,6 +688,36 @@ where
         .then(bracket_expr(exp.clone()))
         .map(|((args, target), body)| {
             Expr::Lambda { args, target: target.map(Box::new), body: Box::new(body) }
+        })
+}
+
+fn main_program<'src>() -> impl Parser<'src, &'src str, Program, MyExtra<'src>> {
+    let exp = expr().boxed();
+
+    let decl = choice((
+        let_bind(exp.clone())
+            .map(|bind| Decl::Let(bind)),
+        data_decl(),
+        fun_decl()
+    )).boxed();
+
+    let main_expr = 
+        just("main")
+        .ignore_then(
+            just("=")
+            .padded()
+            .ignore_then(exp)
+            .then_ignore(just(";").padded())
+        );
+
+    decl
+        .padded()
+        .repeated()
+        .collect::<Vec<_>>()
+        .then(main_expr)
+        .padded()
+        .map(|(declarations, main)| {
+            Program { declarations, main }
         })
 }
 
@@ -1534,5 +1591,48 @@ use super::*;
         assert_eq!(operation, BinOp::Add);
         assert_num(&left, 1);
         assert_num(&right, 2);
+    }
+
+    #[test]
+    fn parse_main_program() {
+        let input = "
+        let x = 1;
+        fun zero(n: Nat) -> Nat { 0 }
+        main = zero(x);
+        ";
+        let mut state = prepare_state();
+        let result = main_program().parse_with_state(input, &mut state);
+        
+        assert!(!result.has_errors());
+        let output = result.unwrap();
+
+        let Program { declarations, main } = output;
+        assert_eq!(declarations.len(), 2);
+
+        let Decl::Let(bind) = &declarations[0] else {
+            panic!();
+        };
+        assert_eq!(state.resolve(&bind.name), "x");
+        assert_matches!(bind.typ, None);
+        assert_matches!(bind.def, Expr::NumLit(1));
+
+        let Decl::Fun { name, args, target, body } = &declarations[1] else {
+            panic!();
+        };
+        assert_eq!(state.resolve(&name), "zero");
+        assert_eq!(args.len(), 1);
+        assert_eq!(state.resolve(&args[0].name), "n");
+        assert_ident(&args[0].typ, "Nat", &mut state);
+        assert_ident(target, "Nat", &mut state);
+        let BracketExpr { binds, val } = body;
+        assert_eq!(binds.len(), 0);
+        assert_matches!(val, Expr::NumLit(0));
+
+        let Expr::Application { exp, args } = &main else {
+            panic!();
+        };
+        assert_ident(&exp, "zero", &mut state);
+        assert_eq!(args.len(), 1);
+        assert_ident(&args[0], "x", &mut state);
     }
 }

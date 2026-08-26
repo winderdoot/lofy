@@ -3,6 +3,8 @@ use std::io::{self, Write};
 use anyhow::{Context, Result};
 use clap::Parser;
 
+use crate::parser::Program;
+
 mod parser;
 
 /// Lofy language interpreter
@@ -21,13 +23,18 @@ fn main() -> Result<()> {
         Some(file) => {
             run_file(&file)?;
         },
-        None => run_interactive(),
+        None => run_interactive()?
     }
     
     Ok(())
 }
 
-fn run_interactive() {
+fn print_prompt() {
+    print!("\x1b[1;36m>> \x1b[0m");
+    io::stdout().flush().unwrap();
+}
+
+fn run_interactive() -> Result<()> {
     let lofy = "\x1b[1;36m
 —————————————————————————
   _            __       
@@ -40,52 +47,57 @@ fn run_interactive() {
                   │___╱ 
 —————————————————————————";
 
+    // this sets color of '>>' to cyan and then resets the color to make user input default color
     println!("{}", lofy);
-    let mut input = String::new();
-    let mut len = 1;
-    while len != 0 {
-         // this sets color of '>>' to cyan and then resets the color to make user input default color
-        print!("\x1b[1;36m>> \x1b[0m");
-        io::stdout().flush().unwrap();
-        match io::stdin().read_line(&mut input) {
-            Ok(l) => {
-                len = l;
-                if &input[0 .. 2] == ":?" {
-                    let mut end = false;
-                    while !end {
-                        if let Err(err) = io::stdin().read_line(&mut input) {
-                            println!("{}", err);
-                            break;
-                        }
-                        let len = input.len();
-                        if &input[len - 3 .. len] == ":?\n" {
-                            end = true;
-                        }
-                    }
-                }
-                let prog = input
-                    .chars()
-                    .take(input.len() - 3)
-                    .skip(2)
-                    .collect::<String>();
-                execute_prog(prog.trim());
-                input.clear();
-            },
-            Err(err) => {
-                println!("{err}"); 
-                break; 
-            },
+    print_prompt();
+    let mut buffer = String::new();
+    let mut multi_line = false;
+    
+    for res in std::io::stdin().lines() {
+        let line = res?;
+        if line == "exit" {
+            return Ok(());
         }
+
+        match (multi_line, line.as_str()) {
+            (true, ":?") => {
+                multi_line = false;
+                execute_prog(&buffer)?;
+                buffer.clear();
+            },
+            (true, str) => {
+                buffer.push_str(&str);
+                buffer.push('\n');
+            },
+            (false, ":?") => {
+                multi_line = true;
+            },
+            (false, str) => {
+                execute_prog(str)?;
+            }
+        }
+        print_prompt();
     }
+    
+    Ok(())
 }
 
 fn run_file(file: &str) -> Result<()> {
     let src_code = std::fs::read_to_string(file)
         .context(format!("Failed to open '{}'", file))?;
-    execute_prog(&src_code);
-    Ok(())
+    execute_prog(&src_code)
 }
 
-fn execute_prog(prog: &str) {
-    println!("Your program: \n{}", prog);
+fn execute_prog(prog: &str) -> Result<()>{
+    println!("{}\n", prog);
+
+    let interner = parser::Interner::default();
+    let res = Program::from_source(prog, interner);
+
+    match res {
+        Ok((ast, _)) => println!("{:#?}", ast),
+        Err(err) => println!("\x1b[1;31m{}\x1b[0m", err),
+    }
+
+    Ok(())
 }
