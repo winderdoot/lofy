@@ -17,7 +17,7 @@ pub struct Sth;
 pub enum Object {
     Callable(Function),
     Struct(DataObj),
-    Type
+    Type(Type)
 }
 
 #[derive(Clone, Debug)]
@@ -43,7 +43,7 @@ pub struct Function {
 pub struct DataDecl {
     name: String,
     parameters: Vec<String>,
-    indices: Vec<String>,
+    indices_num: usize,
     constructors: HashMap<String, FunctionDef>
 } 
 
@@ -59,6 +59,6 @@ pub struct DataObj {
 #[derive(Clone, Debug)]
 pub struct Type {
     decl: DataDecl,
-    parameters: HashMap<String, Object>,
-    indices: HashMap<String, Object>
+    parameters: Vec<Object>,
+    indices: Vec<Object>
 }
