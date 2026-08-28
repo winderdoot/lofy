@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use crate::commons::symbol::Symbol;
+
 pub trait Interpreter {
     fn interpret(prog: TmpAst) /* -> some_type_? */;
 }
@@ -43,7 +45,7 @@ impl Object {
 
 #[derive(Clone, Debug)]
 pub struct Environment {
-    values: HashMap<String, Object>
+    values: HashMap<Symbol, Object>
 }
 
 impl Environment {
@@ -54,49 +56,49 @@ impl Environment {
 
 // #[derive(Clone, Debug)]
 // pub struct FunctionDef {
-//     name: String,
-//     args: Vec<String>,
+//     name: Symbol,
+//     args: Vec<Symbol>,
 //     body: TmpAst
 // }
 
 // impl FunctionDef {
-//     fn new(name: String, args: Vec<String>, body: TmpAst) -> Self {
+//     fn new(name: Symbol, args: Vec<Symbol>, body: TmpAst) -> Self {
 //         FunctionDef { name, args, body }
 //     }
 // }
 
 #[derive(Clone, Debug)]
 pub struct Function {
-    name: String,
+    name: Symbol,
     body: TmpAst,
-    args: Vec<String>,
+    args: Vec<Symbol>,
     closure: Environment,
 }
 
 impl Function {
-    fn new(name: String, body: TmpAst, args: Vec<String>, closure: Environment) -> Self {
+    fn new(name: Symbol, body: TmpAst, args: Vec<Symbol>, closure: Environment) -> Self {
         Function { name, body, args, closure }
     }
 
-    fn no_env(name: String, body: TmpAst, args: Vec<String>) -> Self {
+    fn no_env(name: Symbol, body: TmpAst, args: Vec<Symbol>) -> Self {
         Function { name, body, args, closure: Environment::new() }
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct DataDecl {
-    name: String,
-    parameters: Vec<String>,
+    name: Symbol,
+    parameters: Vec<Symbol>,
     indices_num: usize,
-    constructors: HashMap<String, Function>
+    constructors: HashMap<Symbol, Function>
 } 
 
 impl DataDecl {
     fn new(
-        name: String, 
-        parameters: Vec<String>, 
+        name: Symbol, 
+        parameters: Vec<Symbol>, 
         indices_num: usize, 
-        constructors: HashMap<String, Function>
+        constructors: HashMap<Symbol, Function>
     ) -> Self {
         DataDecl { name, parameters, indices_num, constructors }
     }
@@ -105,19 +107,19 @@ impl DataDecl {
 #[derive(Clone, Debug)]
 pub struct DataObj {
     decl: DataDecl,
-    constructor: String,
-    values: HashMap<String, Object>,
-    parameters: HashMap<String, Object>,
-    indices: HashMap<String, Object>
+    constructor: Symbol,
+    values: HashMap<Symbol, Object>,
+    parameters: HashMap<Symbol, Object>,
+    indices: HashMap<Symbol, Object>
 }
 
 impl DataObj {
     fn new(
         decl: DataDecl, 
-        constructor: String, 
-        values: HashMap<String, Object>,
-        parameters: HashMap<String, Object>,
-        indices: HashMap<String, Object>
+        constructor: Symbol, 
+        values: HashMap<Symbol, Object>,
+        parameters: HashMap<Symbol, Object>,
+        indices: HashMap<Symbol, Object>
     ) -> Self {
         DataObj { decl, constructor, values, parameters, indices }
     }

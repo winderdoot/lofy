@@ -53,12 +53,9 @@ use core::fmt;
 use std::{num::NonZeroU32};
 use chumsky::{Parser, error::Rich, extra::{Full, SimpleState}, input::MapExtra, prelude::*, span::Span};
 use lasso::{Rodeo, Key};
+use crate::commons::{symbol::Symbol};
 
 mod errors;
-
-/// Type used to represent an integer id for symbols (strings) in the program
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
-pub struct Symbol(NonZeroU32);
 
 unsafe impl Key for Symbol {
     fn into_usize(self) -> usize {
