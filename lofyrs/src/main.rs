@@ -3,9 +3,10 @@ use std::io::{self, Write};
 use anyhow::{Context, Result};
 use clap::Parser;
 
-use crate::parser::Program;
+use crate::{commons::symbol::{self, Symbol}, parser::Program};
 
 mod parser;
+mod commons;
 
 /// Lofy language interpreter
 #[derive(Parser, Debug)]
