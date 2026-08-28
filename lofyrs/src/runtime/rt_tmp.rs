@@ -52,33 +52,34 @@ impl Environment {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct FunctionDef {
-    name: String,
-    args: Vec<String>,
-    body: TmpAst
-}
+// #[derive(Clone, Debug)]
+// pub struct FunctionDef {
+//     name: String,
+//     args: Vec<String>,
+//     body: TmpAst
+// }
 
-impl FunctionDef {
-    fn new(name: String, args: Vec<String>, body: TmpAst) -> Self {
-        FunctionDef { name, args, body }
-    }
-}
+// impl FunctionDef {
+//     fn new(name: String, args: Vec<String>, body: TmpAst) -> Self {
+//         FunctionDef { name, args, body }
+//     }
+// }
 
 #[derive(Clone, Debug)]
 pub struct Function {
+    name: String,
     body: TmpAst,
     args: Vec<String>,
     closure: Environment,
 }
 
 impl Function {
-    fn new(body: TmpAst, args: Vec<String>, closure: Environment) -> Self {
-        Function { body, args, closure }
+    fn new(name: String, body: TmpAst, args: Vec<String>, closure: Environment) -> Self {
+        Function { name, body, args, closure }
     }
 
-    fn no_env(body: TmpAst, args: Vec<String>) -> Self {
-        Function { body, args, closure: Environment::new() }
+    fn no_env(name: String, body: TmpAst, args: Vec<String>) -> Self {
+        Function { name, body, args, closure: Environment::new() }
     }
 }
 
@@ -87,7 +88,7 @@ pub struct DataDecl {
     name: String,
     parameters: Vec<String>,
     indices_num: usize,
-    constructors: HashMap<String, FunctionDef>
+    constructors: HashMap<String, Function>
 } 
 
 impl DataDecl {
@@ -95,7 +96,7 @@ impl DataDecl {
         name: String, 
         parameters: Vec<String>, 
         indices_num: usize, 
-        constructors: HashMap<String, FunctionDef>
+        constructors: HashMap<String, Function>
     ) -> Self {
         DataDecl { name, parameters, indices_num, constructors }
     }
