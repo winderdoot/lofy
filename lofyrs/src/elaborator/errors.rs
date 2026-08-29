@@ -1,7 +1,7 @@
 use chumsky::span::{SimpleSpan, Span};
 use thiserror::Error;
 
-use crate::common::*;
+use crate::common::interner::Symbol;
 
 #[derive(Error, Debug)]
 pub enum SemanticError {
