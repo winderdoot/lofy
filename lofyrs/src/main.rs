@@ -3,10 +3,10 @@ use std::io::{self, Write};
 use anyhow::{Context, Result};
 use clap::Parser;
 
-use crate::{commons::symbol::{self, Symbol}, parser::Program};
+use crate::{common::*, parser::ast::Program};
 
 mod parser;
-mod commons;
+mod common;
 
 /// Lofy language interpreter
 #[derive(Parser, Debug)]
@@ -92,7 +92,7 @@ fn run_file(file: &str) -> Result<()> {
 fn execute_prog(prog: &str) -> Result<()>{
     println!("{}\n", prog);
 
-    let interner = parser::Interner::default();
+    let interner = Interner::default();
     let res = Program::from_source(prog, interner);
 
     match res {
