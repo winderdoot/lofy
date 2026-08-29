@@ -35,6 +35,22 @@ pub struct LetDecl {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct DataDecl {
+    pub name: Spanned<Symbol>,
+    pub params: Vec<Spanned<FullArg>>,
+    pub indices: Vec<Spanned<Expr>>,
+    pub makers: Vec<Spanned<DataMaker>>
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct FunDecl {
+    pub name: Spanned<Symbol>,
+    pub args: Vec<Spanned<FullArg>>,
+    pub target: Spanned<Expr>,
+    pub body: Spanned<BracketExpr>
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct BracketExpr {
     pub binds: Vec<Spanned<LetDecl>>,
     pub val: Spanned<Expr>
@@ -42,18 +58,8 @@ pub struct BracketExpr {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Decl {
-    Data {
-        name: Spanned<Symbol>,
-        params: Vec<Spanned<FullArg>>,
-        indices: Vec<Spanned<Expr>>,
-        makers: Vec<Spanned<DataMaker>>
-    },
-    Fun {
-        name: Spanned<Symbol>,
-        args: Vec<Spanned<FullArg>>,
-        target: Spanned<Expr>,
-        body: Spanned<BracketExpr>
-    },
+    Data(DataDecl),
+    Fun(FunDecl),
     Let(LetDecl)
 }
 
@@ -109,6 +115,13 @@ where
     Spanned {
         inner,
         span: extra.span()
+    }
+}
+
+pub fn with_span<T>(inner: T, span: &SimpleSpan) -> Spanned<T> {
+    Spanned {
+        inner,
+        span: span.clone()
     }
 }
 

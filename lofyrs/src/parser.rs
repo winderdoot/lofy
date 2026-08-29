@@ -400,12 +400,14 @@ fn data_decl<'src>() -> impl Parser<'src, &'src str, Spanned<Decl>, MyExtra<'src
                 })
                 .collect::<Vec<_>>();
 
-            Decl::Data {
-                name, 
-                params: params.unwrap_or(vec![]),
-                indices: indices.unwrap_or(vec![]),
-                makers
-            }
+            Decl::Data(
+                DataDecl {
+                    name, 
+                    params: params.unwrap_or(vec![]),
+                    indices: indices.unwrap_or(vec![]),
+                    makers
+                }
+            )
         })
         .map_with(spanned)
 }
@@ -465,7 +467,7 @@ fn fun_decl<'src>() -> impl Parser<'src, &'src str, Spanned<Decl>, MyExtra<'src>
         .then(exp.clone())
         .then(bracket_expr(exp.clone()))
         .map(|(((name, args), target), def)| {
-            Decl::Fun { name, args, target, body: def }
+            Decl::Fun(FunDecl { name, args, target, body: def })
         })
         .map_with(spanned)
 }
@@ -592,8 +594,7 @@ fn main_program<'src>() -> impl Parser<'src, &'src str, Spanned<Program>, MyExtr
 #[cfg(test)]
 mod test {
     use std::assert_matches;
-
-use super::*;
+    use super::*;
     use test_case::test_case;
 
     fn prepare_state() -> SimpleState<Interner> {
@@ -946,7 +947,7 @@ use super::*;
                 assert!(!result.has_errors());
                 assert!(result.has_output());
 
-                let Decl::Data { name, params, indices, makers } = &result.unwrap().inner else {
+                let Decl::Data(DataDecl { name, params, indices, makers }) = &result.unwrap().inner else {
                     panic!("Expected DataDecl");
                 };
                 assert_eq!(state.resolve(&name), "Vec");
@@ -1027,7 +1028,7 @@ use super::*;
 
         assert!(!result.has_errors());
         assert!(result.has_output());
-        let Decl::Data { name, params, indices, makers } = result.unwrap().inner else {
+        let Decl::Data(DataDecl { name, params, indices, makers }) = result.unwrap().inner else {
             panic!();
         };
         assert_eq!(state.resolve(&name), "Empty");
@@ -1049,7 +1050,7 @@ use super::*;
 
         assert!(!result.has_errors());
         assert!(result.has_output());
-        let Decl::Data { name, params, indices, makers } = result.unwrap().inner else {
+        let Decl::Data(DataDecl { name, params, indices, makers }) = result.unwrap().inner else {
             panic!();
         };
         assert_eq!(state.resolve(&name), "Bool");
@@ -1131,7 +1132,7 @@ use super::*;
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let Decl::Fun { name, args, target, body: def } = result.unwrap().inner else {
+            let Decl::Fun(FunDecl { name, args, target, body: def }) = result.unwrap().inner else {
                 panic!("Expected Fun");
             };
 
@@ -1480,7 +1481,7 @@ use super::*;
         assert_matches!(bind.typ, None);
         assert_matches!(bind.def.inner, Expr::NumLit(1));
 
-        let Decl::Fun { name, args, target, body } = &declarations[1].inner else {
+        let Decl::Fun(FunDecl { name, args, target, body }) = &declarations[1].inner else {
             panic!();
         };
         assert_eq!(state.resolve(&name), "zero");

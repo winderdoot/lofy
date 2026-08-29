@@ -1,3 +1,5 @@
+pub mod graph;
+
 use std::num::NonZeroU32;
 use lasso::{Rodeo, Key};
 
