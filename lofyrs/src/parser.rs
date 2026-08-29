@@ -55,7 +55,7 @@ pub mod ast;
 use chumsky::{Parser, error::Rich, extra::{SimpleState}, prelude::*, span::Span};
 
 use ast::*;
-use crate::common::*;
+use crate::common::interner::{Interner, Symbol};
 
 type MyExtra<'a> = extra::Full<Rich<'a, char>, SimpleState<Interner>, ()>;
 
