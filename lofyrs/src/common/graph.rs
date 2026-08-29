@@ -28,7 +28,20 @@ where
     }
 
     pub fn has_vertex(&self, v: &T) -> bool {
-        self.forward.contains_key(v) | self.backward.contains_key(v)
+        self.forward.contains_key(v)
+    }
+
+    pub fn remove_vertex(&mut self, v: &T) {
+        self.forward.remove(v);
+        self.backward.remove(v);
+        
+        for (_, outs) in &mut self.forward {
+            outs.retain(|x| -> bool { x != v });
+        }
+
+        for (_, ins) in &mut self.backward {
+            ins.retain(|x| -> bool { x != v });
+        }
     }
 
     pub fn add_edge(&mut self, from: T, to: T) {
@@ -76,7 +89,7 @@ where
     }
 
     // probably change the string to some normal Error type
-    pub fn sort_topologically(mut self) -> Result<Vec<T>, String> {
+    pub fn sort_topologically(mut self) -> Option<Vec<T>> {
         let mut result = Vec::new();
         let mut no_in_edges = Vec::new();
 
@@ -99,17 +112,54 @@ where
 
         for (_, out) in &self.forward {
             if !out.is_empty() {
-                return Err("Err".to_string())
+                return None
             }
         }
 
         for (_, in_edges) in &self.backward {
             if !in_edges.is_empty() {
-                return Err("Err".to_string())
+                return None
             }
         }
 
-        Ok(result)
+        Some(result)
+    }
+
+    // created vertex is identified by the name of 'staying'
+    pub fn merge_vertices(&mut self, staying: &T, deleted: &T) -> Result<(), ()> {
+        // move out edges of 'deleted' to 'staying'
+        let forwards = self.forward[deleted].clone();
+        let Some(outs_of_s) = self.forward.get_mut(staying) else {
+            return Err(())
+        };
+        let mut need_staying = Vec::new();
+        for u in forwards {
+            if !outs_of_s.contains(&u) && !(u == *staying) {
+                outs_of_s.push(u.clone());
+                need_staying.push(u);
+            }
+        }
+
+        for u in need_staying {
+            self.backward.get_mut(&u).unwrap().push(staying.clone());
+        }
+
+        let mut add_to_staying = Vec::new();
+        // change edges that ends in 'deleted' to end in 'staying'
+        for (u, outs) in &mut self.forward {
+            if u != staying && outs.contains(deleted) {
+                outs.push(staying.clone());
+                add_to_staying.push(u.clone());
+            }
+        }
+
+        for u in add_to_staying {
+            self.backward.get_mut(staying).unwrap().push(u);
+        }
+
+        self.remove_vertex(deleted);        
+
+        Ok(())
     }
 }
 
@@ -189,21 +239,7 @@ mod test {
         assert_eq!(g.in_deg(&0), 0);
     }
 
-    #[test]
-    fn graph_sort_topologically_path() {
-        let mut g = Graph::<u32>::default();        
-        g.add_edge(0, 1);
-        g.add_edge(1, 2);
-        g.add_edge(2, 3);
-        g.add_edge(3, 4);
-        let g_clone = g.clone();
-        let Ok(res) = g.sort_topologically() else {
-            panic!("Should sort");
-        };
-
-        assert!(is_topological_graph_u32(g_clone, res));
-    }
-
+    // helper function
     fn is_topological_graph_u32(graph: Graph<u32>, sorted: Vec<u32>) -> bool {
         let mut visited = HashMap::new();
         for v in sorted {
@@ -216,6 +252,21 @@ mod test {
         }
         
         true
+    }
+    
+    #[test]
+    fn graph_sort_topologically_path() {
+        let mut g = Graph::<u32>::default();        
+        g.add_edge(0, 1);
+        g.add_edge(1, 2);
+        g.add_edge(2, 3);
+        g.add_edge(3, 4);
+        let g_clone = g.clone();
+        let Some(res) = g.sort_topologically() else {
+            panic!("Should sort");
+        };
+
+        assert!(is_topological_graph_u32(g_clone, res));
     }
 
     #[test]
@@ -231,7 +282,7 @@ mod test {
         g.add_edge(11, 10);
         g.add_edge(3, 10);
         let g_clone = g.clone();
-                let Ok(res) = g.sort_topologically() else {
+        let Some(res) = g.sort_topologically() else {
             panic!("Should sort");
         };
 
@@ -246,8 +297,57 @@ mod test {
         g.add_edge(2, 3);
         g.add_edge(3, 4);
         g.add_edge(4, 0);
-        if let Ok(_) = g.sort_topologically() {
+        if let Some(_) = g.sort_topologically() {
             panic!("This should not sort")
         }
+    }
+
+    #[test]
+    fn graph_merge_vertices() {
+        let mut g = Graph::<u32>::default();
+        g.add_edge(1, 2);
+        g.add_edge(2, 3);
+        g.add_edge(2, 5);
+        g.add_edge(3, 2);
+        g.add_edge(3, 4);
+        g.add_edge(3, 5);
+        g.add_edge(4, 5);
+        g.add_edge(6, 2);
+        g.add_edge(7, 2);
+        g.add_edge(8, 3);
+        if let Err(_) = g.merge_vertices(&2, &3) {
+            panic!("This should work")
+        }
+        assert!(!g.has_vertex(&3));
+        
+        g.forward.get_mut(&1).unwrap().sort();
+        g.forward.get_mut(&2).unwrap().sort();
+        g.forward.get_mut(&4).unwrap().sort();
+        g.forward.get_mut(&5).unwrap().sort();
+        g.forward.get_mut(&6).unwrap().sort();
+        g.forward.get_mut(&7).unwrap().sort();
+        g.forward.get_mut(&8).unwrap().sort();
+        assert_eq!(g.forward[&1], vec![2]);
+        assert_eq!(g.forward[&2], vec![4, 5]);
+        assert_eq!(g.forward[&4], vec![5]);
+        assert_eq!(g.forward[&5], vec![]);
+        assert_eq!(g.forward[&6], vec![2]);
+        assert_eq!(g.forward[&7], vec![2]);
+        assert_eq!(g.forward[&8], vec![2]);
+
+        g.backward.get_mut(&1).unwrap().sort();
+        g.backward.get_mut(&2).unwrap().sort();
+        g.backward.get_mut(&4).unwrap().sort();
+        g.backward.get_mut(&5).unwrap().sort();
+        g.backward.get_mut(&6).unwrap().sort();
+        g.backward.get_mut(&7).unwrap().sort();
+        g.backward.get_mut(&8).unwrap().sort();
+        assert_eq!(g.backward[&1], vec![]);
+        assert_eq!(g.backward[&2], vec![1, 6, 7, 8]);
+        assert_eq!(g.backward[&4], vec![2]);
+        assert_eq!(g.backward[&5], vec![2, 4]);
+        assert_eq!(g.backward[&6], vec![]);
+        assert_eq!(g.backward[&7], vec![]);
+        assert_eq!(g.backward[&8], vec![]);
     }
 }
