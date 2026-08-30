@@ -192,7 +192,6 @@ struct SymbolTable<'a> {
 
 /// Helper struct that holds all context used while building the raw symbol table
 struct SymbolTableCtx<'a> {
-    data_decls: Vec<Symbol>,
     def_table: HashMap<Symbol, Spanned<Definition<'a>>>,
     graph: Graph<Symbol>,
     locals: Vec<Symbol>,
@@ -202,7 +201,6 @@ struct SymbolTableCtx<'a> {
 impl<'a> SymbolTableCtx<'a> {
     fn new() -> Self {
         Self {
-            data_decls: Vec::<Symbol>::new(),
             def_table: HashMap::<Symbol, Spanned<Definition>>::new(),
             graph: Graph::<Symbol>::new(),
             locals: Vec::<Symbol>::new(),
@@ -218,6 +216,8 @@ impl<'a> SymbolTableCtx<'a> {
         else {
             self.def_table.insert(name.clone(), def);
         }
+        /* Also mark this symbol as a vertex in the graph */
+        self.graph.add_vertex(name.clone());
     }
 
     fn process_data_decl(&mut self, decl: &'a DataDecl, span: SimpleSpan) {
@@ -225,7 +225,6 @@ impl<'a> SymbolTableCtx<'a> {
         let new_def = with_span(Definition::Data(decl), &span);
 
         self.try_insert_symbol(&name.inner, new_def);
-        self.data_decls.push(name.inner.clone());
 
         let mut dependencies = vec![];
 
@@ -279,19 +278,109 @@ impl<'a> SymbolTableCtx<'a> {
     }
 
     fn process_fun_decl(&mut self, decl: &'a FunDecl, span: SimpleSpan) {
+        let FunDecl { name, args, target, body } = decl;
+        let new_def = with_span(Definition::Fun(&decl), &span);
+
+        self.try_insert_symbol(name, new_def);
+
+        let mut dependencies = vec![];
+        let prev_locals = self.locals.len();
+
+        args
+            .iter()
+            .map(|a| &a.inner)
+            .for_each(|a| {
+                self.locals.push(a.name.inner);
+                dependencies.append(&mut collect_symbols(&a.typ.inner, &mut self.locals));
+            });
         
+        dependencies.append(&mut collect_symbols(&target.inner, &mut self.locals));
+        
+        let BracketExpr { binds, val } = &body.inner;
+        binds
+            .iter()
+            .map(|b| &b.inner)
+            .for_each(|b| {
+                let LetDecl { name, typ, def } = b;
+                if let Some(typ) = typ {
+                    dependencies.append(&mut collect_symbols(&typ.inner, &mut self.locals));
+                }
+                dependencies.append(&mut collect_symbols(&def.inner, &mut self.locals));
+                self.locals.push(name.inner);
+            });
+        dependencies.append(&mut collect_symbols(&val.inner, &mut self.locals));
+
+        self.locals.truncate(prev_locals);
+
+        /* Functions are allowed to refer to themselves. Do not treat it as a cycle */
+        dependencies.retain(|s| *s != name.inner);
+        dependencies
+            .iter()
+            .dedup()
+            .for_each(|s| {
+                self.graph.add_edge(name.inner, *s);
+            });
     }
 
     fn process_let_decl(&mut self, decl: &'a LetDecl, span: SimpleSpan) {
-        
+        let LetDecl { name, typ, def } = decl;
+        let new_def = with_span(Definition::Let(decl), &span);
+
+        let mut dependencies = vec![];
+        let prev_locals = self.locals.len();
+
+        /* First collect dependencies */
+        if let Some(typ) = typ {
+            dependencies.append(&mut collect_symbols(&typ.inner, &mut self.locals));
+        }
+        dependencies.append(&mut collect_symbols(&def.inner, &mut self.locals));
+
+        /* Top level let declarations cannot shadow other symbols. */
+        self.try_insert_symbol(&name.inner, new_def);
+
+        self.locals.truncate(prev_locals);
+
+        /* If global let references itself we will get an error while sorting graph. */
+        dependencies
+            .iter()
+            .dedup()
+            .for_each(|s| {
+                self.graph.add_edge(name.inner, *s);
+            });
+    }
+
+    fn connect_data_makers(&mut self) {
+        /* Go through all defined data types and connect their vertices to their makers. */
+        self.def_table
+            .iter()
+            .filter_map(|(sym, def)| {
+                match def.inner {
+                    Definition::Data(data_decl) => Some((sym, data_decl)),
+                    _ => None
+                }
+            })
+            .for_each(|(sym, decl)| {
+                let DataDecl { name, params, indices, makers } = decl;
+                makers
+                    .iter()
+                    .map(|m| &m.inner)
+                    .for_each(|m| {
+                        self.graph.merge_vertices(sym, &m.name.inner);
+                    });
+            });
     }
 }
+
+/* TODO: from_program() should take into account already existing 
+   and analyzed symbols that were written in previous runs. We could push them to locals
+   as that would effectively disable dependencies to them in the new table. */
 
 impl<'a> SymbolTable<'a> {   
     // Creates a symbol table. Does not check for advanced semantic errors.
     // Only checks for name collisions and undefined names.
     fn from_program(p: &'a Program) -> Result<Self, Vec<SemanticError>> {
         let mut ctx = SymbolTableCtx::new();
+        let mut order = Vec::<Symbol>::new();
 
         p.declarations
             .iter()
@@ -304,15 +393,85 @@ impl<'a> SymbolTable<'a> {
                 }
             });
 
-        /* Go through all defined data makers and connect their vertices to their types. */
+        ctx.connect_data_makers();
+        match ctx.graph.sort_topologically() {
+            Ok(out) => order = out.into_iter().rev().collect::<Vec<_>>(),
+            Err(cycle) => {
+                let spans = cycle
+                    .iter()
+                    .map(|sym| ctx.def_table[sym].span)
+                    .collect::<Vec<_>>();
 
-        /* Sort graph */
+                ctx.errors.push(SemanticError::CyclicDependency { symbols: cycle, spans });
+            },
+        }
 
-        /* Reverse order */
+        if ctx.errors.len() > 0 {
+            Err(ctx.errors)
+        }
+        else {
+            Ok(SymbolTable {
+                definitions: ctx.def_table,
+                order,
+            })
+        }
+    }
+}
 
-        /* Return if no errors */
+mod test_symbol_table {
+    use super::*;
+    use crate::common::interner::Interner;
 
-        todo!()
+    #[test]
+    fn symbol_table_from_program_order_contains_all_top_levels() {
+        let input = "
+        data Bool { true, false }
+        data Nat {
+            Z,
+            S(n: Nat)
+        }
+        let ZERO = Z;
+        let zero = 0;
+        let one = S(ZERO);
+        fun add(n: Nat, m: Nat) -> Nat {
+            match n {
+                Z => m,
+                S(n) => S(add(n, m))
+            }
+        }
+        data List(E: Type) {
+            nil,
+            cons(e: E, es: List(E)) -> List(E)
+        }
+        let test_list = cons(Nat, 1, cons(Nat, 2, cons(Nat, 3, nil)));
+        fun llen(E: Type, l: List(E)) -> Nat {
+            match l {
+                nil => ZERO,
+                cons(E: Type, e: E, es: List(E)) => {
+                    add(llen(E, es), 1)
+                }
+            }
+        }
+        let main = llen(Nat, test_list);
+        main
+        ";
+        let interner = Interner::default();
+        let (ast, mut interner) = Program::from_source(input, interner).expect("Expected Ok");
+        let Ok(table) = SymbolTable::from_program(&ast) else {
+            panic!();
+        };
+
+        let ordered_syms = table.order
+            .into_iter()
+            .map(|s| interner.resolve(&s).to_string())
+            .collect::<Vec<_>>();
+
+        let syms = ["Bool", "Nat", "ZERO", "zero", "one", "add", "List", "test_list", "llen", "main"];
+        syms
+            .iter()
+            .for_each(|s| {
+                assert!(ordered_syms.contains(&s.to_string()))
+            });
     }
 }
 

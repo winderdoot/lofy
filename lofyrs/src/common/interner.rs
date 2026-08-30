@@ -1,4 +1,4 @@
-use std::num::NonZeroU32;
+use std::{ffi::os_str::Display, num::NonZeroU32};
 use lasso::{Rodeo, Key};
 
 /// Type used to represent an integer id for symbols (strings) in the program
@@ -16,6 +16,12 @@ unsafe impl Key for Symbol {
             .and_then(|val| val.checked_add(1))
             .and_then(NonZeroU32::new)
             .map(Self)
+    }
+}
+
+impl std::fmt::Display for Symbol {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
     }
 }
 
