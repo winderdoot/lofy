@@ -8,7 +8,8 @@ use crate::parser::ast::*;
 use crate::common::{interner::Symbol, graph::*};
 use crate::parser::ast::{with_span, Program};
 
-use chumsky::span::{Spanned};
+use chumsky::span::{SimpleSpan, Spanned};
+use itertools::Itertools;
 
 enum Action<'a> {
     PushLocal(Symbol),
@@ -22,13 +23,6 @@ struct SymbolCollector<'a> {
 }
 
 impl<'a> SymbolCollector<'a> {
-    fn new() -> Self {
-        Self {
-            symbols: Vec::new(),
-            stack: Vec::new(),
-        }
-    }
-
     fn process_bracket_expr(&mut self, expr: &'a BracketExpr, locals: &mut Vec<Symbol>) {
         let BracketExpr { binds, val } = expr;
         self.stack.push(Action::TruncLocals(locals.len()));
@@ -131,24 +125,26 @@ impl<'a> SymbolCollector<'a> {
             }
         }
     }
-
-    /// Locals is unchanged by the time the function returns
-    fn from_expr(mut self, expr: &'a Expr, locals: &mut Vec<Symbol>) -> Vec<Symbol> {
-        self.stack.push(Action::ProcessExpr(expr));
-
-        while let Some(exp) = self.stack.pop() {
-            match exp {
-                Action::PushLocal(symbol) => locals.push(symbol),
-                Action::ProcessExpr(exp) => self.process_expr(exp, locals),
-                Action::TruncLocals(new_size) => locals.truncate(new_size),
-            }
-        }
-            
-        self.symbols
-    }
 }
 
-mod test {
+/// Locals is unchanged by the time the function returns
+pub fn collect_symbols<'a>(expr: &'a Expr, locals: &mut Vec<Symbol>) -> Vec<Symbol> {
+    let mut collector = SymbolCollector { symbols: Vec::new(), stack: Vec::new() };
+
+    collector.stack.push(Action::ProcessExpr(expr));
+
+    while let Some(exp) = collector.stack.pop() {
+        match exp {
+            Action::PushLocal(symbol) => locals.push(symbol),
+            Action::ProcessExpr(exp) => collector.process_expr(exp, locals),
+            Action::TruncLocals(new_size) => locals.truncate(new_size),
+        }
+    }
+        
+    collector.symbols
+}
+
+mod test_collection {
     use super::*;
     use crate::common::interner::Interner;
 
@@ -163,12 +159,11 @@ mod test {
         }";
         let interner = Interner::default();
         let (ast, mut interner) = Program::from_source(input, interner).expect("Expected Ok");
-        let collector = SymbolCollector::new();
 
         let expr = ast.main.unwrap();
         let mut locals = vec![];
-        let symbols = collector
-            .from_expr(&expr, &mut locals)
+        let symbols = 
+            collect_symbols(&expr, &mut locals)
             .into_iter()
             .map(|s| interner.resolve(&s).to_string())
             .collect::<Vec<_>>()
@@ -190,68 +185,132 @@ enum Definition<'a> {
 struct SymbolTable<'a> {
     /* Raw symbol definitions from parser ast */
     definitions: HashMap<Symbol, Spanned<Definition<'a>>>,
-    /* Symbol dependency graph */
-    dependencies: Graph<Symbol>
+    /* Reversed topological order of symbol dependencies.
+       Symbols should be analyzed in this order. */
+    order: Vec<Symbol>
 }
 
-impl<'a> SymbolTable<'a> {
-    fn try_insert_symbol<'b>(table: &mut HashMap::<Symbol, Spanned<Definition<'b>>>, name: &Symbol, def: Spanned<Definition<'b>>) -> Vec<SemanticError> {
-        let mut errors = vec![];
+/// Helper struct that holds all context used while building the raw symbol table
+struct SymbolTableCtx<'a> {
+    data_decls: Vec<Symbol>,
+    def_table: HashMap<Symbol, Spanned<Definition<'a>>>,
+    graph: Graph<Symbol>,
+    locals: Vec<Symbol>,
+    errors: Vec<SemanticError>
+}
 
-        /* Check for name collision */
-        if let Some(previous) = table.get(name) {
-            errors.push(SemanticError::NameCollision { symbol: name.clone(), first_use: previous.span, second_use: def.span });
+impl<'a> SymbolTableCtx<'a> {
+    fn new() -> Self {
+        Self {
+            data_decls: Vec::<Symbol>::new(),
+            def_table: HashMap::<Symbol, Spanned<Definition>>::new(),
+            graph: Graph::<Symbol>::new(),
+            locals: Vec::<Symbol>::new(),
+            errors: vec![]
         }
-        else {
-            table.insert(name.clone(), def);
-        }
-
-        errors
     }
 
+    fn try_insert_symbol(&mut self, name: &Symbol, def: Spanned<Definition<'a>>) {
+        /* Check for name collision */
+        if let Some(previous) = self.def_table.get(name) {
+            self.errors.push(SemanticError::NameCollision { symbol: name.clone(), first_use: previous.span, second_use: def.span });
+        }
+        else {
+            self.def_table.insert(name.clone(), def);
+        }
+    }
+
+    fn process_data_decl(&mut self, decl: &'a DataDecl, span: SimpleSpan) {
+        let DataDecl { name, params, indices, makers } = decl;
+        let new_def = with_span(Definition::Data(decl), &span);
+
+        self.try_insert_symbol(&name.inner, new_def);
+        self.data_decls.push(name.inner.clone());
+
+        let mut dependencies = vec![];
+
+        let prev_locals = self.locals.len();
+        params
+            .iter()
+            .map(|p| &p.inner)
+            .for_each(|p| {
+                self.locals.push(p.name.inner);
+                dependencies.append(&mut collect_symbols(&p.typ.inner, &mut self.locals));
+            });
+        indices
+            .iter()
+            .map(|i| &i.inner)
+            .for_each(|i| {
+                dependencies.append(&mut collect_symbols(&i, &mut self.locals));
+            });
+        makers
+            .iter()
+            .map(|m| &m.inner)
+            .for_each(|m| {
+                let prev_locals = self.locals.len();
+                let DataMaker { name: _, args, target } = m;
+                args
+                    .iter()
+                    .map(|a| &a.inner)
+                    .for_each(|a| {
+                        if let Some(name) = a.name {
+                            self.locals.push(name.inner);
+                        }
+                        dependencies.append(&mut collect_symbols(&a.typ.inner, &mut self.locals));
+                    });
+                /* The returned type from the maker could technically contain new symbols.
+                    Even if it's generally foolish. */
+                if let Some(target) = target {
+                    dependencies.append(&mut collect_symbols(target, &mut self.locals));
+                }
+
+                self.locals.truncate(prev_locals);
+            });
+        self.locals.truncate(prev_locals);
+        
+        /* Types are allowed to refer to themselves. Do not treat it as a cycle */
+        dependencies.retain(|s| *s != name.inner);
+        dependencies
+            .iter()
+            .dedup()
+            .for_each(|s| {
+                self.graph.add_edge(name.inner, *s);
+            });
+    }
+
+    fn process_fun_decl(&mut self, decl: &'a FunDecl, span: SimpleSpan) {
+        
+    }
+
+    fn process_let_decl(&mut self, decl: &'a LetDecl, span: SimpleSpan) {
+        
+    }
+}
+
+impl<'a> SymbolTable<'a> {   
     // Creates a symbol table. Does not check for advanced semantic errors.
     // Only checks for name collisions and undefined names.
-    fn from_program(p: &Program) -> Result<Self, Vec<SemanticError>> {
-        let mut data_decls = Vec::<Symbol>::new();
-        let mut def_table = HashMap::<Symbol, Spanned<Definition>>::new();
-        let mut g = Graph::<Symbol>::new();
-        let mut locals = Vec::<Symbol>::new();
-        let mut errors = vec![];
+    fn from_program(p: &'a Program) -> Result<Self, Vec<SemanticError>> {
+        let mut ctx = SymbolTableCtx::new();
 
         p.declarations
             .iter()
             .map(|d| (&d.inner, d.span))
             .for_each(|(decl, span)| {
                 match decl {
-                    Decl::Data(data_decl) => {
-                        let DataDecl { name, params, indices, makers } = data_decl;
-                        let new_def = with_span(Definition::Data(data_decl), &span);
-
-                        errors.push(Self::try_insert_symbol(&mut def_table, &name.inner, new_def));
-                        data_decls.push(name.inner.clone());
-
-                        // let prev_locals = locals.len();
-                        // params
-                        //     .iter()
-                        //     .map(|p| p.inner)
-                        //     .for_each(|p| {
-                        //         // locals.push(value);
-
-                        //         errors.push(Self::try_insert_symbol(&mut def_table, &p.typ., def))
-                        //     });
-
-                    /* TODO:
-                       Go over params, indices and makers to mark all dependencies to top level structures.
-                        */
-                    },
-                    Decl::Fun(fun_decl) => todo!(),
-                    Decl::Let(let_decl) => todo!(),
+                    Decl::Data(data_decl) => ctx.process_data_decl(data_decl, span),
+                    Decl::Fun(fun_decl) => ctx.process_fun_decl(fun_decl, span),
+                    Decl::Let(let_decl) => ctx.process_let_decl(let_decl, span),
                 }
             });
 
-        /* Make sure that all dependencies that are mentioned actually exist in the definition map. Throw errors otherwise */
+        /* Go through all defined data makers and connect their vertices to their types. */
 
         /* Sort graph */
+
+        /* Reverse order */
+
+        /* Return if no errors */
 
         todo!()
     }
