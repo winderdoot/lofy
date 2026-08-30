@@ -32,16 +32,27 @@ where
     }
 
     pub fn remove_vertex(&mut self, v: &T) {
-        self.forward.remove(v);
-        self.backward.remove(v);
-        
-        for (_, outs) in &mut self.forward {
-            outs.retain(|x| -> bool { x != v });
+        /* This allows us to unwrap and use [] indexing */
+        if !self.has_vertex(v) {
+            return;
         }
 
-        for (_, ins) in &mut self.backward {
-            ins.retain(|x| -> bool { x != v });
+        for u in &self.forward[v] {
+            self.backward
+                .get_mut(&u)
+                .unwrap()
+                .retain(|x| x != v);
         }
+
+        for u in &self.backward[v] {
+            self.forward
+                .get_mut(&u)
+                .unwrap()
+                .retain(|x| x != v);
+        }
+        
+        self.forward.remove(v);
+        self.backward.remove(v);
     }
 
     pub fn add_edge(&mut self, from: T, to: T) {
@@ -125,41 +136,43 @@ where
         Some(result)
     }
 
-    // created vertex is identified by the name of 'staying'
-    pub fn merge_vertices(&mut self, staying: &T, deleted: &T) -> Result<(), ()> {
-        // move out edges of 'deleted' to 'staying'
-        let forwards = self.forward[deleted].clone();
-        let Some(outs_of_s) = self.forward.get_mut(staying) else {
-            return Err(())
-        };
-        let mut need_staying = Vec::new();
-        for u in forwards {
-            if !outs_of_s.contains(&u) && !(u == *staying) {
-                outs_of_s.push(u.clone());
-                need_staying.push(u);
+    pub fn merge_vertices(&mut self, staying: &T, deleted: &T) {
+        /* This allows us to work on non existing vertices
+           Also allows unwraps. */
+        self.add_vertex(staying.clone());
+        self.add_vertex(deleted.clone());
+
+        // copy out edges of 'deleted' to 'staying'
+        let [s_out, d_out] = self.forward
+            .get_disjoint_mut([staying, deleted])
+            .map(|o| o.unwrap());
+
+        for x in d_out {
+            if !s_out.contains(x) && x != staying {
+                s_out.push(x.clone());
+                self.backward
+                    .get_mut(x)
+                    .unwrap()
+                    .push(staying.clone());
             }
         }
 
-        for u in need_staying {
-            self.backward.get_mut(&u).unwrap().push(staying.clone());
-        }
+        // copy in edges of 'deleted' to 'staying'
+        let [s_in, d_in] = self.backward
+            .get_disjoint_mut([staying, deleted])
+            .map(|o| o.unwrap());
 
-        let mut add_to_staying = Vec::new();
-        // change edges that ends in 'deleted' to end in 'staying'
-        for (u, outs) in &mut self.forward {
-            if u != staying && outs.contains(deleted) {
-                outs.push(staying.clone());
-                add_to_staying.push(u.clone());
+        for x in d_in {
+            if !s_in.contains(x) && x != staying {
+                s_in.push(x.clone());
+                self.forward
+                    .get_mut(x)
+                    .unwrap()
+                    .push(staying.clone());
             }
-        }
-
-        for u in add_to_staying {
-            self.backward.get_mut(staying).unwrap().push(u);
         }
 
         self.remove_vertex(deleted);        
-
-        Ok(())
     }
 }
 
@@ -315,9 +328,7 @@ mod test {
         g.add_edge(6, 2);
         g.add_edge(7, 2);
         g.add_edge(8, 3);
-        if let Err(_) = g.merge_vertices(&2, &3) {
-            panic!("This should work")
-        }
+        g.merge_vertices(&2, &3);
         assert!(!g.has_vertex(&3));
         
         g.forward.get_mut(&1).unwrap().sort();
