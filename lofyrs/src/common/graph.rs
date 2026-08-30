@@ -2,6 +2,8 @@ use std::collections::{HashMap};
 use std::fmt::Debug;
 use std::hash::Hash;
 
+use itertools::Itertools;
+
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Graph<T>
 where
@@ -99,10 +101,12 @@ where
             .unwrap_or(0)
     }
 
-    // probably change the string to some normal Error type
-    pub fn sort_topologically(mut self) -> Option<Vec<T>> {
+    /// Returns Ok(Vec<T>) if order found
+    /// otherwise Err(Vec<T>) with a cycle
+    pub fn sort_topologically(mut self) -> Result<Vec<T>, Vec<T>> {
         let mut result = Vec::new();
         let mut no_in_edges = Vec::new();
+        let n = self.forward.keys().len();
 
         for (v, in_edges) in &self.backward {
             if in_edges.is_empty() {
@@ -110,30 +114,29 @@ where
             }
         }
 
-        while !no_in_edges.is_empty() {
-            let v = no_in_edges.pop().unwrap();
-            for u in self.forward[&v].clone() {
+        while let Some(v) = no_in_edges.pop() {
+            for u in &self.forward[&v].clone() {
                 self.remove_edge(&v, &u);
                 if self.backward[&u].is_empty() {
-                    no_in_edges.push(u);
+                    no_in_edges.push(u.clone());
                 }
             }
             result.push(v);
         }
-
-        for (_, out) in &self.forward {
-            if !out.is_empty() {
-                return None
+        
+        if result.len() != n {
+            /* Cycle exists in current graph */
+            let start = self.forward.keys().next().unwrap();
+            let mut x = self.forward[start].first().unwrap();
+            let mut cycle = vec![start.clone()];
+            while x != start {
+                cycle.push(x.clone());
+                x = self.forward[x].first().unwrap();
             }
+            return Err(cycle);
         }
 
-        for (_, in_edges) in &self.backward {
-            if !in_edges.is_empty() {
-                return None
-            }
-        }
-
-        Some(result)
+        Ok(result)
     }
 
     pub fn merge_vertices(&mut self, staying: &T, deleted: &T) {
@@ -275,7 +278,7 @@ mod test {
         g.add_edge(2, 3);
         g.add_edge(3, 4);
         let g_clone = g.clone();
-        let Some(res) = g.sort_topologically() else {
+        let Ok(res) = g.sort_topologically() else {
             panic!("Should sort");
         };
 
@@ -295,7 +298,7 @@ mod test {
         g.add_edge(11, 10);
         g.add_edge(3, 10);
         let g_clone = g.clone();
-        let Some(res) = g.sort_topologically() else {
+        let Ok(res) = g.sort_topologically() else {
             panic!("Should sort");
         };
 
@@ -303,15 +306,22 @@ mod test {
     }
 
     #[test]
-    fn graph_sort_topologically_fail_cycle() {
+    fn graph_sort_topologically_returns_cycle() {
         let mut g = Graph::<u32>::default();
         g.add_edge(0, 1);
         g.add_edge(1, 2);
         g.add_edge(2, 3);
         g.add_edge(3, 4);
         g.add_edge(4, 0);
-        if let Some(_) = g.sort_topologically() {
+        let Err(cycle) = g.sort_topologically() else {
             panic!("This should not sort")
+        };
+
+        let n = 5;
+        let start = cycle.iter().position(|x| *x == 0).unwrap();
+        for i in 0..n {
+            let ind = (start + i) % n;
+            assert_eq!(cycle[ind], i as u32);
         }
     }
 
