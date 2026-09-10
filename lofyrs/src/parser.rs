@@ -7,7 +7,8 @@ ident         = \[a-zA-Z_][a-zA-Z_0-9]*\  .
 factor        = item , { appl_args } | pi_type | sigma_type | match_expr | lambda_expr | num_lit
 term          = factor { , "*" , factor } .
 expr          = term { , "+" , term } .
-item          = ident | "(" , expr , ")" .
+item          = ident | "(" , expr , ")" | pair .
+pair          = "(" , expr , "," , expr , ")"
 appl_args     = "(" , arg_list , ")" .
 expr_list     = expr , { "," , expr } .
 
@@ -160,7 +161,8 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
             exp
                 .clone()
                 .padded()
-                .delimited_by(just('('), just(')'))
+                .delimited_by(just('('), just(')')),
+            pair_expr(exp.clone())
         ))
         .padded();
 
@@ -252,6 +254,20 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
 
         sum.boxed()
     })
+}
+
+fn pair_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
+where
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+{
+    exp
+        .clone()
+        .then_ignore(just(",").padded())
+        .then(exp.clone())
+        .padded()
+        .delimited_by(just("("), just(")"))
+        .map(|(fst, snd)| Expr::Pair { fst: Box::new(fst), snd: Box::new(snd) })
+        .map_with(spanned)
 }
 
 fn expr_list<'src, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<Expr>>, MyExtra<'src>>
@@ -689,6 +705,155 @@ mod test {
             }
             _ => panic!("Expected application expression")
         };
+    }
+
+    #[test]
+    fn parse_pair_with_application_v1() {
+        let e = "fun_name  ((arg1, arg2) , arg3)";
+
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(e, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let Expr::Application { exp, args } = result.unwrap().inner else {
+            panic!();
+        };
+        assert_ident(&exp.inner, "fun_name", &mut state);
+        assert_eq!(args.len(), 2);
+        let Expr::Pair { fst, snd } = &args[0].inner else {
+            panic!();
+        };
+        assert_ident(fst.as_ref(), "arg1", &mut state);
+        assert_ident(snd.as_ref(), "arg2", &mut state);
+        assert_ident(&args[1].inner, "arg3", &mut state);
+    }
+
+    #[test]
+    fn parse_pair_with_application_v2() {
+        let e = "fun_name  ((arg1, arg2))";
+
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(e, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let Expr::Application { exp, args } = result.unwrap().inner else {
+            panic!();
+        };
+        assert_ident(&exp.inner, "fun_name", &mut state);
+        assert_eq!(args.len(), 1);
+        let Expr::Pair { fst, snd } = &args[0].inner else {
+            panic!();
+        };
+        assert_ident(fst.as_ref(), "arg1", &mut state);
+        assert_ident(snd.as_ref(), "arg2", &mut state);
+    }
+
+    #[test]
+    fn parse_pair_with_application_v3() {
+        let e = "(a, b)  (c, d)";
+
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(e, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let Expr::Application { exp, args } = result.unwrap().inner else {
+            panic!();
+        };
+        {
+            let Expr::Pair { fst, snd } = exp.inner else {
+                panic!();
+            };
+            assert_ident(&fst.inner, "a", &mut state);
+            assert_ident(&snd.inner, "b", &mut state);
+        }
+        assert_eq!(args.len(), 2);
+        assert_ident(&args[0].inner, "c", &mut state);
+        assert_ident(&args[1].inner, "d", &mut state);
+    }
+
+    #[test]
+    fn parse_pair_with_application_v4_should_fail() {
+        let e = "(a, b, c)(a)";
+
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(e, &mut state);
+
+        assert!(result.has_errors());
+        assert!(!result.has_output());
+    }
+
+    #[test]
+    fn parse_pair_with_application_v5() {
+        let e = "(a, b)(c, d)(e, f, g)";
+
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(e, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let Expr::Application { exp, args } = result.unwrap().inner else {
+            panic!();
+        };
+        {
+            let Expr::Application { exp, args } = exp.inner else {
+                panic!();
+            };
+            let Expr::Pair { fst, snd } = exp.inner else {
+                panic!();
+            };
+            assert_ident(&fst.inner, "a", &mut state);
+            assert_ident(&snd.inner, "b", &mut state);
+
+            assert_eq!(args.len(), 2);
+            assert_ident(&args[0].inner, "c", &mut state);
+            assert_ident(&args[1].inner, "d", &mut state);
+        }
+        assert_eq!(args.len(), 3);
+        assert_ident(&args[0].inner, "e", &mut state);
+        assert_ident(&args[1].inner, "f", &mut state);
+        assert_ident(&args[2].inner, "g", &mut state);
+    }
+
+    #[test]
+    fn parse_pair_with_application_v6() {
+        let e = "(a, b)((c, d)(e, f))";
+
+        let mut state = prepare_state();
+        let result = expr().parse_with_state(e, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let Expr::Application { exp, args } = result.unwrap().inner else {
+            panic!();
+        };
+        {
+            assert_eq!(args.len(), 1);
+            let Expr::Application { exp, args } = &args[0].inner else {
+                panic!();
+            };
+            let Expr::Pair { fst, snd } = &exp.inner else {
+                panic!();
+            };
+            assert_ident(&fst.inner, "c", &mut state);
+            assert_ident(&snd.inner, "d", &mut state);
+
+            assert_eq!(args.len(), 2);
+            assert_ident(&args[0].inner, "e", &mut state);
+            assert_ident(&args[1].inner, "f", &mut state);
+        }
+        let Expr::Pair { fst, snd } = &exp.inner else {
+            panic!();
+        };
+        assert_ident(&fst.inner, "a", &mut state);
+        assert_ident(&snd.inner, "b", &mut state);
     }
 
     #[test]

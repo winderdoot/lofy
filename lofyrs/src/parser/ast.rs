@@ -105,6 +105,10 @@ pub enum Expr {
         args: Vec<Spanned<FullArg>>,
         target: Option<Box<Spanned<Expr>>>,
         body: Box<Spanned<BracketExpr>>
+    },
+    Pair {
+        fst: Box<Spanned<Expr>>,
+        snd: Box<Spanned<Expr>>
     }
 }
 
