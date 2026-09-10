@@ -122,6 +122,10 @@ impl<'a> SymbolCollector<'a> {
             Expr::Lambda { args, target, body } => {
                 self.process_lambda(args, target.as_ref().map(|t| &t.inner), body, locals)
             }
+            Expr::Pair { fst, snd } => {
+                self.stack.push(Action::ProcessExpr(snd));
+                self.stack.push(Action::ProcessExpr(fst));
+            },
         }
     }
 }
@@ -151,7 +155,7 @@ mod test_collection {
     fn symbol_collector_from_expr() {
         let input = "match add1(0) {
             Zero => {
-                let x : Natty = global(add2(2));
+                let x : Natty = global((add2(2), some_sym));
                 z * x + 2
             },
             Succ(n: Type) => Fun(y: Nat, Vec(n, y))
@@ -168,7 +172,7 @@ mod test_collection {
             .collect::<Vec<_>>()
             .join(" ");
 
-        assert_eq!(symbols, "Succ Zero add1 global add2 Natty z Type Nat Vec");
+        assert_eq!(symbols, "Succ Zero add1 global add2 some_sym Natty z Type Nat Vec");
     }
 }
 
