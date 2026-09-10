@@ -8,6 +8,7 @@ use crate::{common::interner::Interner, parser::ast::Program};
 mod parser;
 mod common;
 mod elaborator;
+mod runtime;
 
 /// Lofy language interpreter
 #[derive(Parser, Debug)]
