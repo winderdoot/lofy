@@ -1,0 +1,471 @@
+use std::collections::HashMap;
+use std::hash::Hash;
+
+use crate::elaborator::errors::SemanticError;
+use crate::parser::ast::*;
+use crate::common::{interner::Symbol, graph::*};
+use crate::parser::ast::{with_span, Program};
+
+use chumsky::span::{SimpleSpan, Spanned};
+use itertools::Itertools;
+
+enum Action<'a> {
+    PushLocal(Symbol),
+    ProcessExpr(&'a Expr),
+    TruncLocals(usize)
+}
+
+/// Helper struct used to find all symbols used in an expression.
+struct SymbolCollector<'a> {
+    symbols: Vec<Symbol>,
+    stack: Vec<Action<'a>>
+}
+
+impl<'a> SymbolCollector<'a> {
+    fn process_bracket_expr(&mut self, expr: &'a BracketExpr, locals: &mut Vec<Symbol>) {
+        let BracketExpr { binds, val } = expr;
+        self.stack.push(Action::TruncLocals(locals.len()));
+        self.stack.push(Action::ProcessExpr(&val.inner));
+        binds
+            .iter()
+            .rev()
+            .for_each(|bind| {
+                let LetDecl { name, typ, def } = &bind.inner;
+                self.stack.push(Action::PushLocal(name.inner));
+                if let Some(typ) = typ {
+                    self.stack.push(Action::ProcessExpr(typ));
+                }
+                self.stack.push(Action::ProcessExpr(def));
+            });
+    }
+
+    fn process_match(&mut self, target: &'a Expr, branches: &'a Vec<Spanned<MatchBranch>>, locals: &mut Vec<Symbol>) {
+        branches
+            .iter()
+            .rev()
+            .for_each(|b| {
+                let MatchBranch { name, args, body } = &b.inner;
+                /* Do not shadow constructor names with locals. Immediately mark dependency. */
+                self.symbols.push(name.inner);
+                self.stack.push(Action::TruncLocals(locals.len()));
+                self.process_bracket_expr(&body.inner, locals);
+                args
+                    .iter()
+                    .rev()
+                    .for_each(|arg| {
+                        if let Some(typ) = &arg.inner.typ {
+                            self.stack.push(Action::ProcessExpr(&typ.inner))
+                        }
+                        self.stack.push(Action::PushLocal(arg.inner.name.inner))
+                    });
+            });
+        self.stack.push(Action::ProcessExpr(target));
+    }
+
+    fn process_lambda(&mut self, args: &'a Vec<Spanned<FullArg>>, target: Option<&'a Expr>, body: &'a BracketExpr, locals: &mut Vec<Symbol>) {
+        self.stack.push(Action::TruncLocals(locals.len()));
+        self.process_bracket_expr(body, locals);
+        if let Some(target) = target {
+            self.stack.push(Action::ProcessExpr(target))
+        }
+        args
+            .iter()
+            .rev()
+            .for_each(|arg| {
+                self.stack.push(Action::ProcessExpr(&arg.typ));
+                self.stack.push(Action::PushLocal(arg.name.inner));
+            });
+    }
+
+    fn process_expr(&mut self, exp: &'a Expr, locals: &mut Vec<Symbol>) {
+        match exp {
+            Expr::NumLit(_) => {},
+            Expr::Ident(symbol) => {
+                if !locals.contains(symbol) {
+                    self.symbols.push(symbol.clone());
+                }
+            },
+            Expr::BinOp { operation: _, left, right } => {
+                self.stack.push(Action::ProcessExpr(left));
+                self.stack.push(Action::ProcessExpr(right));
+            },
+            Expr::Application { exp, args } => {
+                args
+                    .iter()
+                    .rev()
+                    .for_each(|arg| self.stack.push(Action::ProcessExpr(&arg.inner)));
+
+                self.stack.push(Action::ProcessExpr(exp));
+            },
+            Expr::PiType { args, target } => {
+                self.stack.push(Action::TruncLocals(locals.len()));
+                self.stack.push(Action::ProcessExpr(target));
+                args
+                    .iter()
+                    .rev()
+                    .for_each(|arg| {
+                        self.stack.push(Action::ProcessExpr(&arg.inner.typ));
+                        if let Some(symbol) = arg.inner.name {
+                            self.stack.push(Action::PushLocal(symbol.inner))
+                        }
+                    });
+            },
+            Expr::SigmaType { arg, target } => {
+                self.stack.push(Action::TruncLocals(locals.len()));
+                self.stack.push(Action::ProcessExpr(target));
+                self.stack.push(Action::ProcessExpr(&arg.typ));
+                if let Some(symbol) = arg.inner.name {
+                    self.stack.push(Action::PushLocal(symbol.inner));
+                }
+            },
+            Expr::Match { target, branches } => self.process_match(target, branches, locals),
+            Expr::Lambda { args, target, body } => {
+                self.process_lambda(args, target.as_ref().map(|t| &t.inner), body, locals)
+            }
+        }
+    }
+}
+
+/// Locals is unchanged by the time the function returns
+pub fn collect_symbols<'a>(expr: &'a Expr, locals: &mut Vec<Symbol>) -> Vec<Symbol> {
+    let mut collector = SymbolCollector { symbols: Vec::new(), stack: Vec::new() };
+
+    collector.stack.push(Action::ProcessExpr(expr));
+
+    while let Some(exp) = collector.stack.pop() {
+        match exp {
+            Action::PushLocal(symbol) => locals.push(symbol),
+            Action::ProcessExpr(exp) => collector.process_expr(exp, locals),
+            Action::TruncLocals(new_size) => locals.truncate(new_size),
+        }
+    }
+        
+    collector.symbols
+}
+
+mod test_collection {
+    use super::*;
+    use crate::common::interner::Interner;
+
+    #[test]
+    fn symbol_collector_from_expr() {
+        let input = "match add1(0) {
+            Zero => {
+                let x : Natty = global(add2(2));
+                z * x + 2
+            },
+            Succ(n: Type) => Fun(y: Nat, Vec(n, y))
+        }";
+        let interner = Interner::default();
+        let (ast, mut interner) = Program::from_source(input, interner).expect("Expected Ok");
+
+        let expr = ast.main.unwrap();
+        let mut locals = vec![];
+        let symbols = 
+            collect_symbols(&expr, &mut locals)
+            .into_iter()
+            .map(|s| interner.resolve(&s).to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert_eq!(symbols, "Succ Zero add1 global add2 Natty z Type Nat Vec");
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+/// Top level AST nodes
+enum Definition<'a> {
+    Let(&'a LetDecl),
+    Fun(&'a FunDecl),
+    Data(&'a DataDecl)
+}
+
+/// Top level symbol table used to find definition dependency order
+struct SymbolTable<'a> {
+    /* Raw symbol definitions from parser ast */
+    definitions: HashMap<Symbol, Spanned<Definition<'a>>>,
+    /* Reversed topological order of symbol dependencies.
+       Symbols should be analyzed in this order. */
+    order: Vec<Symbol>
+}
+
+/// Helper struct that holds all context used while building the raw symbol table
+struct SymbolTableCtx<'a> {
+    def_table: HashMap<Symbol, Spanned<Definition<'a>>>,
+    graph: Graph<Symbol>,
+    locals: Vec<Symbol>,
+    errors: Vec<SemanticError>
+}
+
+impl<'a> SymbolTableCtx<'a> {
+    fn new() -> Self {
+        Self {
+            def_table: HashMap::<Symbol, Spanned<Definition>>::new(),
+            graph: Graph::<Symbol>::new(),
+            locals: Vec::<Symbol>::new(),
+            errors: vec![]
+        }
+    }
+
+    fn try_insert_symbol(&mut self, name: &Symbol, def: Spanned<Definition<'a>>) {
+        /* Check for name collision */
+        if let Some(previous) = self.def_table.get(name) {
+            self.errors.push(SemanticError::NameCollision { symbol: name.clone(), first_use: previous.span, second_use: def.span });
+        }
+        else {
+            self.def_table.insert(name.clone(), def);
+        }
+        /* Also mark this symbol as a vertex in the graph */
+        self.graph.add_vertex(name.clone());
+    }
+
+    fn process_data_decl(&mut self, decl: &'a DataDecl, span: SimpleSpan) {
+        let DataDecl { name, params, indices, makers } = decl;
+        let new_def = with_span(Definition::Data(decl), &span);
+
+        self.try_insert_symbol(&name.inner, new_def);
+
+        let mut dependencies = vec![];
+
+        let prev_locals = self.locals.len();
+        params
+            .iter()
+            .map(|p| &p.inner)
+            .for_each(|p| {
+                self.locals.push(p.name.inner);
+                dependencies.append(&mut collect_symbols(&p.typ.inner, &mut self.locals));
+            });
+        indices
+            .iter()
+            .map(|i| &i.inner)
+            .for_each(|i| {
+                dependencies.append(&mut collect_symbols(&i, &mut self.locals));
+            });
+        makers
+            .iter()
+            .map(|m| &m.inner)
+            .for_each(|m| {
+                let prev_locals = self.locals.len();
+                let DataMaker { name: _, args, target } = m;
+                args
+                    .iter()
+                    .map(|a| &a.inner)
+                    .for_each(|a| {
+                        if let Some(name) = a.name {
+                            self.locals.push(name.inner);
+                        }
+                        dependencies.append(&mut collect_symbols(&a.typ.inner, &mut self.locals));
+                    });
+                /* The returned type from the maker could technically contain new symbols.
+                    Even if it's generally foolish. */
+                if let Some(target) = target {
+                    dependencies.append(&mut collect_symbols(target, &mut self.locals));
+                }
+
+                self.locals.truncate(prev_locals);
+            });
+        self.locals.truncate(prev_locals);
+        
+        /* Types are allowed to refer to themselves. Do not treat it as a cycle */
+        dependencies.retain(|s| *s != name.inner);
+        dependencies
+            .iter()
+            .dedup()
+            .for_each(|s| {
+                self.graph.add_edge(name.inner, *s);
+            });
+    }
+
+    fn process_fun_decl(&mut self, decl: &'a FunDecl, span: SimpleSpan) {
+        let FunDecl { name, args, target, body } = decl;
+        let new_def = with_span(Definition::Fun(&decl), &span);
+
+        self.try_insert_symbol(name, new_def);
+
+        let mut dependencies = vec![];
+        let prev_locals = self.locals.len();
+
+        args
+            .iter()
+            .map(|a| &a.inner)
+            .for_each(|a| {
+                self.locals.push(a.name.inner);
+                dependencies.append(&mut collect_symbols(&a.typ.inner, &mut self.locals));
+            });
+        
+        dependencies.append(&mut collect_symbols(&target.inner, &mut self.locals));
+        
+        let BracketExpr { binds, val } = &body.inner;
+        binds
+            .iter()
+            .map(|b| &b.inner)
+            .for_each(|b| {
+                let LetDecl { name, typ, def } = b;
+                if let Some(typ) = typ {
+                    dependencies.append(&mut collect_symbols(&typ.inner, &mut self.locals));
+                }
+                dependencies.append(&mut collect_symbols(&def.inner, &mut self.locals));
+                self.locals.push(name.inner);
+            });
+        dependencies.append(&mut collect_symbols(&val.inner, &mut self.locals));
+
+        self.locals.truncate(prev_locals);
+
+        /* Functions are allowed to refer to themselves. Do not treat it as a cycle */
+        dependencies.retain(|s| *s != name.inner);
+        dependencies
+            .iter()
+            .dedup()
+            .for_each(|s| {
+                self.graph.add_edge(name.inner, *s);
+            });
+    }
+
+    fn process_let_decl(&mut self, decl: &'a LetDecl, span: SimpleSpan) {
+        let LetDecl { name, typ, def } = decl;
+        let new_def = with_span(Definition::Let(decl), &span);
+
+        let mut dependencies = vec![];
+        let prev_locals = self.locals.len();
+
+        /* First collect dependencies */
+        if let Some(typ) = typ {
+            dependencies.append(&mut collect_symbols(&typ.inner, &mut self.locals));
+        }
+        dependencies.append(&mut collect_symbols(&def.inner, &mut self.locals));
+
+        /* Top level let declarations cannot shadow other symbols. */
+        self.try_insert_symbol(&name.inner, new_def);
+
+        self.locals.truncate(prev_locals);
+
+        /* If global let references itself we will get an error while sorting graph. */
+        dependencies
+            .iter()
+            .dedup()
+            .for_each(|s| {
+                self.graph.add_edge(name.inner, *s);
+            });
+    }
+
+    fn connect_data_makers(&mut self) {
+        /* Go through all defined data types and connect their vertices to their makers. */
+        self.def_table
+            .iter()
+            .filter_map(|(sym, def)| {
+                match def.inner {
+                    Definition::Data(data_decl) => Some((sym, data_decl)),
+                    _ => None
+                }
+            })
+            .for_each(|(sym, decl)| {
+                let DataDecl { name, params, indices, makers } = decl;
+                makers
+                    .iter()
+                    .map(|m| &m.inner)
+                    .for_each(|m| {
+                        self.graph.merge_vertices(sym, &m.name.inner);
+                    });
+            });
+    }
+}
+
+impl<'a> SymbolTable<'a> {   
+    // Creates a symbol table. Does not check for advanced semantic errors.
+    // Only checks for name collisions and undefined names.
+    fn from_program(p: &'a Program) -> Result<Self, Vec<SemanticError>> {
+        let mut ctx = SymbolTableCtx::new();
+        let mut order = Vec::<Symbol>::new();
+
+        p.declarations
+            .iter()
+            .map(|d| (&d.inner, d.span))
+            .for_each(|(decl, span)| {
+                match decl {
+                    Decl::Data(data_decl) => ctx.process_data_decl(data_decl, span),
+                    Decl::Fun(fun_decl) => ctx.process_fun_decl(fun_decl, span),
+                    Decl::Let(let_decl) => ctx.process_let_decl(let_decl, span),
+                }
+            });
+
+        ctx.connect_data_makers();
+        match ctx.graph.sort_topologically() {
+            Ok(out) => order = out.into_iter().rev().collect::<Vec<_>>(),
+            Err(cycle) => {
+                let spans = cycle
+                    .iter()
+                    .map(|sym| ctx.def_table[sym].span)
+                    .collect::<Vec<_>>();
+
+                ctx.errors.push(SemanticError::CyclicDependency { symbols: cycle, spans });
+            },
+        }
+
+        if ctx.errors.len() > 0 {
+            Err(ctx.errors)
+        }
+        else {
+            Ok(SymbolTable {
+                definitions: ctx.def_table,
+                order,
+            })
+        }
+    }
+}
+
+mod test_symbol_table {
+    use super::*;
+    use crate::common::interner::Interner;
+
+    #[test]
+    fn symbol_table_from_program_order_contains_all_top_levels() {
+        let input = "
+        data Bool { true, false }
+        data Nat {
+            Z,
+            S(n: Nat)
+        }
+        let ZERO = Z;
+        let zero = 0;
+        let one = S(ZERO);
+        fun add(n: Nat, m: Nat) -> Nat {
+            match n {
+                Z => m,
+                S(n) => S(add(n, m))
+            }
+        }
+        data List(E: Type) {
+            nil,
+            cons(e: E, es: List(E)) -> List(E)
+        }
+        let test_list = cons(Nat, 1, cons(Nat, 2, cons(Nat, 3, nil)));
+        fun llen(E: Type, l: List(E)) -> Nat {
+            match l {
+                nil => ZERO,
+                cons(E: Type, e: E, es: List(E)) => {
+                    add(llen(E, es), 1)
+                }
+            }
+        }
+        let main = llen(Nat, test_list);
+        main
+        ";
+        let interner = Interner::default();
+        let (ast, mut interner) = Program::from_source(input, interner).expect("Expected Ok");
+        let Ok(table) = SymbolTable::from_program(&ast) else {
+            panic!();
+        };
+
+        let ordered_syms = table.order
+            .into_iter()
+            .map(|s| interner.resolve(&s).to_string())
+            .collect::<Vec<_>>();
+
+        let syms = ["Bool", "Nat", "ZERO", "zero", "one", "add", "List", "test_list", "llen", "main"];
+        syms
+            .iter()
+            .for_each(|s| {
+                assert!(ordered_syms.contains(&s.to_string()))
+            });
+    }
+}
