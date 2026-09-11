@@ -1,4 +1,5 @@
 pub mod errors;
 pub mod core_ast;
-mod symbol_order;
+pub mod context;
 
+mod symbol_order;

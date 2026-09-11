@@ -8,8 +8,10 @@ use crate::common::interner::Symbol;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CoreExpr {
     Ident(Symbol),
+    // PiType {
+    //     args:
+    // }
     /*
-    PiType
     App,
     Lambda
     SigType,
