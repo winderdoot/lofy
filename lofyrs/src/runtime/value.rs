@@ -15,7 +15,11 @@
 
 */
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+use std::rc::Rc;
+
+use crate::{elaborator::core_ast::CoreExpr, runtime::{closure::Closure, env::Env}};
+
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Val {
     /*
     PiType,
@@ -27,6 +31,8 @@ pub enum Val {
     Neut,
     Universe,
     */
+    Lambda(Closure),
+    Universe
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -40,13 +46,22 @@ pub enum Neut {
     */
 }
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 /// Used to wrap a neutral 'value' in type information so that
 /// a neutral expression can be reconstructed from the neutral 'value'.
 pub struct Typed {
-    typ: Val,
-    val: Val   
+    pub typ: Val,
+    pub val: Val
 }
+
+// #[derive(Clone, PartialEq, Eq, Hash, Debug)]
+// /// Used to wrap a neutral 'value' in type information so that
+// /// a neutral expression can be reconstructed from the neutral 'value'.
+// pub struct Typed {
+//     typ: Val,
+//     val: Val   
+// }
+
 
 impl Typed {
     pub fn new(typ: Val, val: Val) -> Self {
@@ -54,5 +69,15 @@ impl Typed {
             typ,
             val,
         }
+    }
+}
+
+pub trait Eval {
+    fn eval(self, env: Rc<Env>) -> Val;
+}
+
+impl Eval for CoreExpr {
+    fn eval(self, env: Rc<Env>) -> Val {
+        todo!()
     }
 }
