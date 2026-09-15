@@ -218,7 +218,7 @@ impl<'a> SymbolTableCtx<'a> {
     fn try_insert_symbol(&mut self, name: &Symbol, def: Spanned<Definition<'a>>) {
         /* Check for name collision */
         if let Some(previous) = self.def_table.get(name) {
-            self.errors.push(SemanticError::NameCollision { symbol: name.clone(), first_use: previous.span, second_use: def.span });
+            self.errors.push(SemanticError::NameCollision { symbol: name.clone(), first_use: Some(previous.span), second_use: Some(def.span) });
         }
         else {
             self.def_table.insert(name.clone(), def);
@@ -381,7 +381,7 @@ impl<'a> SymbolTableCtx<'a> {
 impl<'a> SymbolTable<'a> {   
     // Creates a symbol table. Does not check for advanced semantic errors.
     // Only checks for name collisions and undefined names.
-    fn from_program(p: &'a Program) -> Result<Self, Vec<SemanticError>> {
+    pub fn from_program(p: &'a Program) -> Result<Self, Vec<SemanticError>> {
         let mut ctx = SymbolTableCtx::new();
         let mut order = Vec::<Symbol>::new();
         let mut expressions = Vec::<Spanned<&Expr>>::new();

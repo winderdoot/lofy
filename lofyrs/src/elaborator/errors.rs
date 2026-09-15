@@ -5,11 +5,11 @@ use crate::common::interner::Symbol;
 
 #[derive(Error, Debug)]
 pub enum SemanticError {
-    #[error("Symbol '{symbol}' already referenced")]
+    #[error("Symbol '{symbol}' already defined")]
     NameCollision {
         symbol: Symbol,
-        first_use: SimpleSpan,
-        second_use: SimpleSpan
+        first_use: Option<SimpleSpan>,
+        second_use: Option<SimpleSpan>
     },
     #[error("Symbol '{symbol}' is not defined")]
     UndefinedSymbol {
@@ -24,7 +24,7 @@ pub enum SemanticError {
 }
 
 #[derive(Error, Debug)]
-pub enum TypeError {
+pub enum ElaborationError {
     #[error("{}", .0)]
     Semantic(#[from] SemanticError)
 }
