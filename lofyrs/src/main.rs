@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use anyhow::{Context, Result};
 use clap::Parser;
 
-use crate::{common::interner::Interner, parser::ast::Program};
+use crate::{common::interner::Interner, elaborator::context::Ctx, parser::ast::Program};
 
 mod parser;
 mod common;
@@ -55,7 +55,9 @@ fn run_interactive() -> Result<()> {
     print_prompt();
     let mut buffer = String::new();
     let mut multi_line = false;
-    
+
+    let mut ctx = Ctx::default();
+
     for res in std::io::stdin().lines() {
         let line = res?;
         if line == "exit" {
@@ -65,7 +67,7 @@ fn run_interactive() -> Result<()> {
         match (multi_line, line.as_str()) {
             (true, ":?") => {
                 multi_line = false;
-                execute_prog(&buffer)?;
+                execute_prog(&buffer, &mut ctx)?;
                 buffer.clear();
             },
             (true, str) => {
@@ -76,7 +78,7 @@ fn run_interactive() -> Result<()> {
                 multi_line = true;
             },
             (false, str) => {
-                execute_prog(str)?;
+                execute_prog(str, &mut ctx)?;
             }
         }
         print_prompt();
@@ -88,19 +90,24 @@ fn run_interactive() -> Result<()> {
 fn run_file(file: &str) -> Result<()> {
     let src_code = std::fs::read_to_string(file)
         .context(format!("Failed to open '{}'", file))?;
-    execute_prog(&src_code)
+    let mut ctx = Ctx::default();
+    execute_prog(&src_code, &mut ctx)
 }
 
-fn execute_prog(prog: &str) -> Result<()>{
+fn execute_prog(prog: &str, ctx: &mut Ctx) -> Result<()>{
     println!("{}\n", prog);
 
     let interner = Interner::default();
     let res = Program::from_source(prog, interner);
+    let (ast, interner) = match res {
+        Ok(res) => res,
+        Err(err) => {
+            println!("\x1b[1;31m{}\x1b[0m", err);
+            return Ok(());
+        }
+    };
 
-    match res {
-        Ok((ast, interner)) => println!("{:#?}", ast),
-        Err(err) => println!("\x1b[1;31m{}\x1b[0m", err),
-    }
+    ctx.parse_program(ast);
 
     Ok(())
 }

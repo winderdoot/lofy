@@ -17,22 +17,21 @@
 
 use std::{fmt::Display, rc::Rc};
 
-use crate::{elaborator::core_ast::CoreExpr, runtime::{closure::Closure}};
+use crate::{elaborator::{context::Typed, core_ast::CoreExpr}, runtime::closure::Closure};
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub enum Val {
-    /*
     PiType,
     Lambda,
     SigType,
     Pair,
     Constr,
     TConstr,
-    Neut,
+    Neut {
+        typ: Rc<Val>,
+        neut: Neut
+    },
     Universe,
-    */
-    Lambda(Closure),
-    Universe
 }
 
 impl Display for Val {
@@ -44,6 +43,11 @@ impl Display for Val {
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 /// A wrapper around a neutral expression that makes it act as a value.
 pub enum Neut {
+    Ident(usize),
+    App {
+        fun: Rc<Neut>,
+        args: Rc<[TypedVal]>
+    }
     /*
     Ident(NeutIdent),
     App(NeutApp),
@@ -52,38 +56,15 @@ pub enum Neut {
     */
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
-/// Used to wrap a neutral 'value' in type information so that
-/// a neutral expression can be reconstructed from the neutral 'value'.
-pub struct Typed {
-    pub typ: Val,
-    pub val: Val
-}
+type TypedVal = Typed<Val>;
 
-// #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-// /// Used to wrap a neutral 'value' in type information so that
-// /// a neutral expression can be reconstructed from the neutral 'value'.
-// pub struct Typed {
-//     typ: Val,
-//     val: Val   
-// }
-
-
-impl Typed {
-    pub fn new(typ: Val, val: Val) -> Self {
-        Self {
-            typ,
-            val,
-        }
-    }
-}
 
 pub trait Eval {
-    fn eval(self, env: &Vec<Val>) -> Val;
+    fn eval(self, env: &[Val]) -> Val;
 }
 
 impl Eval for CoreExpr {
-    fn eval(self, env: &Vec<Val>) -> Val {
+    fn eval(self, env: &[Val]) -> Val {
         todo!()
     }
 }
