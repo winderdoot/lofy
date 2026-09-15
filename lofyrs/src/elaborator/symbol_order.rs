@@ -163,7 +163,9 @@ mod test_collection {
         let interner = Interner::default();
         let (ast, mut interner) = Program::from_source(input, interner).expect("Expected Ok");
 
-        let expr = ast.main.unwrap();
+        let Decl::Expr(expr) = &ast.declarations[0].inner else {
+            panic!();
+        };
         let mut locals = vec![];
         let symbols = 
             collect_symbols(&expr, &mut locals)
@@ -178,19 +180,21 @@ mod test_collection {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 /// Top level AST nodes
-enum Definition<'a> {
+pub enum Definition<'a> {
     Let(&'a LetDecl),
     Fun(&'a FunDecl),
     Data(&'a DataDecl)
 }
 
 /// Top level symbol table used to find definition dependency order
-struct SymbolTable<'a> {
+pub struct SymbolTable<'a> {
     /* Raw symbol definitions from parser ast */
-    definitions: HashMap<Symbol, Spanned<Definition<'a>>>,
+    pub definitions: HashMap<Symbol, Spanned<Definition<'a>>>,
     /* Reversed topological order of symbol dependencies.
        Symbols should be analyzed in this order. */
-    order: Vec<Symbol>
+    pub order: Vec<Symbol>,
+    /* List of expressions to be evaluated after all definitions are checked */
+    pub expressions: Vec<Spanned<&'a Expr>>
 }
 
 /// Helper struct that holds all context used while building the raw symbol table
@@ -380,6 +384,7 @@ impl<'a> SymbolTable<'a> {
     fn from_program(p: &'a Program) -> Result<Self, Vec<SemanticError>> {
         let mut ctx = SymbolTableCtx::new();
         let mut order = Vec::<Symbol>::new();
+        let mut expressions = Vec::<Spanned<&Expr>>::new();
 
         p.declarations
             .iter()
@@ -389,6 +394,7 @@ impl<'a> SymbolTable<'a> {
                     Decl::Data(data_decl) => ctx.process_data_decl(data_decl, span),
                     Decl::Fun(fun_decl) => ctx.process_fun_decl(fun_decl, span),
                     Decl::Let(let_decl) => ctx.process_let_decl(let_decl, span),
+                    Decl::Expr(expr) => expressions.push(Spanned { inner: expr, span }),
                 }
             });
 
@@ -412,6 +418,7 @@ impl<'a> SymbolTable<'a> {
             Ok(SymbolTable {
                 definitions: ctx.def_table,
                 order,
+                expressions
             })
         }
     }

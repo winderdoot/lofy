@@ -60,7 +60,8 @@ pub struct BracketExpr {
 pub enum Decl {
     Data(DataDecl),
     Fun(FunDecl),
-    Let(LetDecl)
+    Let(LetDecl),
+    Expr(Expr)
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -133,7 +134,6 @@ pub fn with_span<T>(inner: T, span: &SimpleSpan) -> Spanned<T> {
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Program {
     pub declarations: Vec<Spanned<Decl>>,
-    pub main: Option<Spanned<Expr>>
 }
 
 use crate::parser::main_program;

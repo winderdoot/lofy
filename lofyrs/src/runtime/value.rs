@@ -15,9 +15,9 @@
 
 */
 
-use std::rc::Rc;
+use std::{fmt::Display, rc::Rc};
 
-use crate::{elaborator::core_ast::CoreExpr, runtime::{closure::Closure, env::Env}};
+use crate::{elaborator::core_ast::CoreExpr, runtime::{closure::Closure}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Val {
@@ -33,6 +33,12 @@ pub enum Val {
     */
     Lambda(Closure),
     Universe
+}
+
+impl Display for Val {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        todo!()
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -73,11 +79,11 @@ impl Typed {
 }
 
 pub trait Eval {
-    fn eval(self, env: Rc<Env>) -> Val;
+    fn eval(self, env: &Vec<Val>) -> Val;
 }
 
 impl Eval for CoreExpr {
-    fn eval(self, env: Rc<Env>) -> Val {
+    fn eval(self, env: &Vec<Val>) -> Val {
         todo!()
     }
 }
