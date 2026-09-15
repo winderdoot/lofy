@@ -98,7 +98,7 @@ fn execute_prog(prog: &str) -> Result<()>{
     let res = Program::from_source(prog, interner);
 
     match res {
-        Ok((ast, _)) => println!("{:#?}", ast),
+        Ok((ast, interner)) => println!("{:#?}", ast),
         Err(err) => println!("\x1b[1;31m{}\x1b[0m", err),
     }
 

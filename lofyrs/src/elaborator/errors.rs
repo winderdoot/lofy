@@ -22,3 +22,9 @@ pub enum SemanticError {
         spans: Vec<SimpleSpan>
     },
 }
+
+#[derive(Error, Debug)]
+pub enum TypeError {
+    #[error("{}", .0)]
+    Semantic(#[from] SemanticError)
+}

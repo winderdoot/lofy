@@ -43,8 +43,8 @@ match_val     = expr | "{" , bracket_expr , "}"
 
 lambda_expr  = "|" , full_args , "|" , [ "->" , expr , ] "{" , bracket_expr , "}" .
 
-decl         = let_bind | data_decl | fun_decl .
-program      = { decl } [ expr ] .
+decl         = let_bind | data_decl | fun_decl | expr .
+program      = { decl } .
 
 TODO:
 Add negative tests.
@@ -592,17 +592,16 @@ fn main_program<'src>() -> impl Parser<'src, &'src str, Spanned<Program>, MyExtr
         let_bind(exp.clone())
             .map(|bind| Spanned { inner: Decl::Let(bind.inner), span: bind.span }),
         data_decl(),
-        fun_decl()
+        fun_decl(),
+        exp.map(|e| Spanned { inner: Decl::Expr(e.inner), span: e.span })
     )).boxed();
 
     decl
         .padded()
         .repeated()
         .collect::<Vec<_>>()
-        .then(exp.or_not())
-        .padded()
-        .map(|(declarations, main)| {
-            Program { declarations, main }
+        .map(|declarations| {
+            Program { declarations }
         })
         .map_with(spanned)
 }
@@ -1636,8 +1635,8 @@ mod test {
         assert!(!result.has_errors());
         let output = result.unwrap();
 
-        let Program { declarations, main } = output.inner;
-        assert_eq!(declarations.len(), 2);
+        let Program { declarations } = output.inner;
+        assert_eq!(declarations.len(), 3);
 
         let Decl::Let(bind) = &declarations[0].inner else {
             panic!();
@@ -1658,7 +1657,10 @@ mod test {
         assert_eq!(binds.len(), 0);
         assert_matches!(val.inner, Expr::NumLit(0));
 
-        let Expr::Application { exp, args } = main.unwrap().inner else {
+        let Decl::Expr(e) = &declarations[2].inner else {
+            panic!();
+        };
+        let Expr::Application { exp, args } = e else {
             panic!();
         };
         assert_ident(&exp, "zero", &mut state);
