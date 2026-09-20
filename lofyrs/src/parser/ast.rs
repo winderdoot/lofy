@@ -47,7 +47,7 @@ pub struct FunDecl {
     pub name: Spanned<Symbol>,
     pub args: Vec<Spanned<FullArg>>,
     pub target: Spanned<Expr>,
-    pub body: Spanned<BracketExpr>
+    pub body: Spanned<Expr>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -68,7 +68,7 @@ pub enum Decl {
 pub struct MatchBranch {
     pub name: Spanned<Symbol>,
     pub args: Vec<Spanned<UntypedArg>>,
-    pub body: Spanned<BracketExpr>
+    pub body: Spanned<Expr>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -81,6 +81,10 @@ pub enum BinOp {
 pub enum Expr {
     NumLit(u64),
     Ident(Symbol),
+    Let {
+        bind: Box<Spanned<LetDecl>>,
+        exp: Box<Spanned<Expr>>
+    },
     BinOp {
         operation: BinOp,
         left: Box<Spanned<Expr>>,
@@ -105,7 +109,7 @@ pub enum Expr {
     Lambda {
         args: Vec<Spanned<FullArg>>,
         target: Option<Box<Spanned<Expr>>>,
-        body: Box<Spanned<BracketExpr>>
+        body: Box<Spanned<Expr>>
     },
     Pair {
         fst: Box<Spanned<Expr>>,

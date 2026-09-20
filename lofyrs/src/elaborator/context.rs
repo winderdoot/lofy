@@ -139,6 +139,7 @@ impl TypeChecker for Ctx {
                 Ok(TypedExpr::new(val, typ))
             },
             Expr::Ident(symbol) => todo!(),
+            Expr::Let { bind, exp } => todo!(),
             Expr::BinOp { operation, left, right } => todo!(),
             Expr::Application { exp, args } => todo!(),
             Expr::PiType { args, target } => todo!(),
