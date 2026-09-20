@@ -7,13 +7,16 @@ use crate::runtime::{closure::Closure, value::Val};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CoreExpr {
-    Ident(usize),
+    /* De Brujin Index */
+    Ind(usize),
     PiType(PiType),
     App {
         exp: Box<CoreExpr>,
         args: Vec<CoreExpr>
     },
     Lambda(Closure),
+    /* For this closure, the first bound Ind is the recursive call  */
+    RecLambda(Closure),
     SigType,
     Fst,
     Snd,
