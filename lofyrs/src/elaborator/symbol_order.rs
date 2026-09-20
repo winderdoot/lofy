@@ -22,21 +22,16 @@ struct SymbolCollector<'a> {
 }
 
 impl<'a> SymbolCollector<'a> {
-    fn process_bracket_expr(&mut self, expr: &'a BracketExpr, locals: &mut Vec<Symbol>) {
-        let BracketExpr { binds, val } = expr;
+    fn process_let_expr(&mut self, bind: &'a LetDecl, exp: &'a Expr, locals: &mut Vec<Symbol>) {
         self.stack.push(Action::TruncLocals(locals.len()));
-        self.stack.push(Action::ProcessExpr(&val.inner));
-        binds
-            .iter()
-            .rev()
-            .for_each(|bind| {
-                let LetDecl { name, typ, def } = &bind.inner;
-                self.stack.push(Action::PushLocal(name.inner));
-                if let Some(typ) = typ {
-                    self.stack.push(Action::ProcessExpr(typ));
-                }
-                self.stack.push(Action::ProcessExpr(def));
-            });
+        self.stack.push(Action::ProcessExpr(exp));
+
+        let LetDecl { name, typ, def } = bind;
+        self.stack.push(Action::PushLocal(name.inner));
+        if let Some(typ) = typ {
+            self.stack.push(Action::ProcessExpr(typ));
+        }
+        self.stack.push(Action::ProcessExpr(def));
     }
 
     fn process_match(&mut self, target: &'a Expr, branches: &'a Vec<Spanned<MatchBranch>>, locals: &mut Vec<Symbol>) {
@@ -47,8 +42,10 @@ impl<'a> SymbolCollector<'a> {
                 let MatchBranch { name, args, body } = &b.inner;
                 /* Do not shadow constructor names with locals. Immediately mark dependency. */
                 self.symbols.push(name.inner);
+
+                /* The rest happens in reverse order */
                 self.stack.push(Action::TruncLocals(locals.len()));
-                self.process_bracket_expr(&body.inner, locals);
+                self.stack.push(Action::ProcessExpr(body));
                 args
                     .iter()
                     .rev()
@@ -62,9 +59,9 @@ impl<'a> SymbolCollector<'a> {
         self.stack.push(Action::ProcessExpr(target));
     }
 
-    fn process_lambda(&mut self, args: &'a Vec<Spanned<FullArg>>, target: Option<&'a Expr>, body: &'a BracketExpr, locals: &mut Vec<Symbol>) {
+    fn process_lambda(&mut self, args: &'a Vec<Spanned<FullArg>>, target: Option<&'a Expr>, body: &'a Expr, locals: &mut Vec<Symbol>) {
         self.stack.push(Action::TruncLocals(locals.len()));
-        self.process_bracket_expr(body, locals);
+        self.stack.push(Action::ProcessExpr(body));
         if let Some(target) = target {
             self.stack.push(Action::ProcessExpr(target))
         }
@@ -84,6 +81,9 @@ impl<'a> SymbolCollector<'a> {
                 if !locals.contains(symbol) {
                     self.symbols.push(symbol.clone());
                 }
+            },
+            Expr::Let { bind, exp } => {
+                self.process_let_expr(bind, exp, locals);
             },
             Expr::BinOp { operation: _, left, right } => {
                 self.stack.push(Action::ProcessExpr(left));
@@ -302,20 +302,7 @@ impl<'a> SymbolTableCtx<'a> {
             });
         
         dependencies.append(&mut collect_symbols(&target.inner, &mut self.locals));
-        
-        let BracketExpr { binds, val } = &body.inner;
-        binds
-            .iter()
-            .map(|b| &b.inner)
-            .for_each(|b| {
-                let LetDecl { name, typ, def } = b;
-                if let Some(typ) = typ {
-                    dependencies.append(&mut collect_symbols(&typ.inner, &mut self.locals));
-                }
-                dependencies.append(&mut collect_symbols(&def.inner, &mut self.locals));
-                self.locals.push(name.inner);
-            });
-        dependencies.append(&mut collect_symbols(&val.inner, &mut self.locals));
+        dependencies.append(&mut collect_symbols(body, &mut self.locals));
 
         self.locals.truncate(prev_locals);
 

@@ -4,10 +4,10 @@ Written in EBNF and regex (between '\' slashes)
 
 num_lit       = \0 | [1-9]+[0-9]*\
 ident         = \[a-zA-Z_][a-zA-Z_0-9]*\  .
-factor        = item , { appl_args } | pi_type | sigma_type | match_expr | lambda_expr | num_lit
+factor        = item , { appl_args } | pi_type | sigma_type .
 term          = factor { , "*" , factor } .
 expr          = term { , "+" , term } .
-item          = ident | "(" , expr , ")" | pair .
+item          = ident | "(" , expr , ")" | pair | match_expr | lambda_expr | num_lit.
 pair          = "(" , expr , "," , expr , ")"
 appl_args     = "(" , arg_list , ")" .
 expr_list     = expr , { "," , expr } .
@@ -28,13 +28,14 @@ maker_args    = [ anon_arg ] { , "," , anon_arg } .
 data_maker    = ident , maker_args [, "->" , expr ] .
 
 bind_ident    = ident .
+/* let_bind is used to parse both "Let declarations" and "Let expressions"  */
 let_bind      = "let" , bind_ident [ , ":" , expr ] , "=" , expr , ";" .
-pure_stmt     = let_bind .
 
 fun_ident     = ident .
 fun_decl      = "fun" , fun_ident , "(" , full_args , ")" , "->" , expr , "{" , bracket_expr , "}" .
 
-bracket_expr  = { pure_stmt } , expr
+/* bracket_expr in the grammar parses into an Expr::Let which is different from LetDecl */
+bracket_expr  = { let_bind } , expr
 
 match_expr    = "match" , expr , "{ " [ , match_branch { , "," , match_branch } , ] "}" .
 untyped_args  = [ ident [ , ":" , expr ] ] { , "," , ident [ , ":" , expr ] } .
@@ -162,7 +163,10 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
                 .clone()
                 .padded()
                 .delimited_by(just('('), just(')')),
-            pair_expr(exp.clone())
+            pair_expr(exp.clone()),
+            match_expr(exp.clone()),
+            lambda_expr(exp.clone()),
+            num
         ))
         .padded();
 
@@ -208,10 +212,7 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
         let factor = choice((
                 appl, 
                 sigma, 
-                pi, 
-                match_expr(exp.clone()),
-                lambda_expr(exp.clone()),
-                num
+                pi
             ))
             .boxed();
 
@@ -451,21 +452,31 @@ where
         .map_with(spanned)
 }
 
-fn bracket_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<BracketExpr>, MyExtra<'src>>
+/* A bracket expression exists only in the grammar. It parses into a chain of Expr::Let variants  */
+fn bracket_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
 where
     P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
 {
-    let pure_stmt = let_bind(exp.clone());
-
-    pure_stmt
+    let_bind(exp.clone())
         .padded()
         .repeated()
         .collect::<Vec<_>>()
         .then(exp.clone().padded())
         .delimited_by(just("{"), just("}"))
         .padded()
-        .map(|(binds, val)| BracketExpr { binds, val })
-        .map_with(spanned)
+        .map(|(binds, body)| {
+            binds
+                .into_iter()
+                .rev()
+                .map(Box::new)
+                .fold(body, |acc, bind| {
+                    let span = &acc.span.union(bind.span);
+                    with_span(
+                        Expr::Let { bind, exp: Box::new(acc) },
+                        span
+                    )
+                })
+        })
 }
 
 fn fun_decl<'src>() -> impl Parser<'src, &'src str, Spanned<Decl>, MyExtra<'src>> {
@@ -517,13 +528,9 @@ where
     P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
 {
     let match_val = choice((
-        exp
-            .clone()
-            .padded()
-            .map(|val| {
-                BracketExpr { binds: vec![], val }
-            })
-            .map_with(spanned),
+            exp
+                .clone()
+                .padded(),
             bracket_expr(exp.clone())
         ));
 
@@ -1309,17 +1316,28 @@ mod test {
 
             assert_ident(&target, "Nat", &mut state);
 
-            let BracketExpr { binds, val } = def.inner;
-            
-            assert_eq!(binds.len(), 2);
-            for ((b, id), rhs) in binds.iter().zip(["a", "b"]).zip(["n", "m"]) {
-                let LetDecl { name, typ, def } = &b.inner;
-                assert_eq!(state.resolve(&name), id);
-                assert_ident(&def, rhs, &mut state);
+            let Expr::Let { bind, exp } = def.inner else {
+                panic!();
+            };
+
+            {
+                let LetDecl { name, typ, def } = bind.inner;
+                assert_eq!(state.resolve(&name), "a");
+                assert_ident(&def, "n", &mut state);
                 assert_matches!(typ, None);
             }
 
-            let Expr::Application { exp, args } = val.inner else {
+            let Expr::Let { bind, exp } = &**exp else {
+                panic!();
+            };
+            {
+                let LetDecl { name, typ, def } = &bind.inner;
+                assert_eq!(state.resolve(&name), "b");
+                assert_ident(&def, "m", &mut state);
+                assert_matches!(typ, None);
+            }
+
+            let Expr::Application { exp, args } = &exp.inner else {
                 panic!("Expected appl");
             };
             assert_ident(&exp, "add", &mut state);
@@ -1369,8 +1387,6 @@ mod test {
                 let MatchBranch { name, args, body: val } = &branches[0].inner;
                 assert_eq!(state.resolve(&name), "vnil");
                 assert_eq!(args.len(), 0);
-                let BracketExpr { binds, val } = &val.inner;
-                assert_eq!(binds.len(), 0);
                 assert_ident(&val, "zero", &mut state);
             }
 
@@ -1383,8 +1399,6 @@ mod test {
                     assert_eq!(state.resolve(&a.name), n);
                 }
 
-                let BracketExpr { binds, val } = &val.inner;
-                assert_eq!(binds.len(), 0);
                 let Expr::Application { exp, args } = &val.inner else {
                     panic!();
                 };
@@ -1435,8 +1449,6 @@ mod test {
                 let MatchBranch { name, args, body: val } = &branches[0].inner;
                 assert_eq!(state.resolve(&name), "vnil");
                 assert_eq!(args.len(), 0);
-                let BracketExpr { binds, val } = &val.inner;
-                assert_eq!(binds.len(), 0);
                 assert_ident(&val, "zero", &mut state);
             }
 
@@ -1469,8 +1481,6 @@ mod test {
                 assert_ident(&args[0], "E", &mut state);
                 assert_ident(&args[1], "n", &mut state);
 
-                let BracketExpr { binds, val } = &val.inner;
-                assert_eq!(binds.len(), 0);
                 let Expr::Application { exp, args } = &val.inner else {
                     panic!();
                 };
@@ -1514,9 +1524,7 @@ mod test {
                 panic!();
             };
             assert_ident(&target, "Nat", &mut state);
-            let BracketExpr { binds, val } = &body.inner;
-            assert_eq!(binds.len(), 0);
-            let Expr::Application { exp, args } = &val.inner else {
+            let Expr::Application { exp, args } = &body.inner else {
                 panic!();
             };
             assert_ident(&exp, "add", &mut state);
@@ -1653,9 +1661,7 @@ mod test {
         assert_eq!(state.resolve(&args[0].name), "n");
         assert_ident(&args[0].typ, "Nat", &mut state);
         assert_ident(target, "Nat", &mut state);
-        let BracketExpr { binds, val } = &body.inner;
-        assert_eq!(binds.len(), 0);
-        assert_matches!(val.inner, Expr::NumLit(0));
+        assert_matches!(body.inner, Expr::NumLit(0));
 
         let Decl::Expr(e) = &declarations[2].inner else {
             panic!();
