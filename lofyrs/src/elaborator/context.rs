@@ -7,8 +7,10 @@ use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
 use crate::elaborator::core_ast::CoreExpr;
 use crate::elaborator::errors::*;
+use crate::elaborator::read_back::ReadBack;
 use crate::elaborator::symbol_order::SymbolTable;
 use crate::parser::ast::*;
+use crate::runtime::closure::Closure;
 use crate::runtime::value::*;
 use crate::elaborator::symbol_order::*;
 
@@ -194,14 +196,16 @@ impl Ctx {
         }
     }
 
-    pub fn parse_fun_decl(&mut self, decl: &FunDecl, span: SimpleSpan) {
+    pub fn parse_fun_decl(&mut self, decl: &FunDecl, span: SimpleSpan, is_recursive: bool) {
         let FunDecl { name, args, target, body } = decl;
-        self.enter_scope();
+        let prev_env = self.as_env().to_vec();
 
-        args
+        /* Begin new scope and introduce all function arguments, checking their types */
+        self.enter_scope();
+        let arg_types = args
             .iter()
             .map(|s| (&s.inner, s.span))
-            .for_each(|(arg, span)| {
+            .map(|(arg, span)| {
                 let FullArg { name: arg_name, typ: arg_type } = arg;
                 let out_arg_type = match self.check(arg_type, Val::Universe) {
                     Ok(e) => e,
@@ -212,33 +216,67 @@ impl Ctx {
                  * so there's no need to look it up */
                 let env = self.as_env();
                 let arg_typ = out_arg_type.eval(&env);
-                let arg_val = Val::Neut { typ: Rc::new(arg_typ.clone()), neut: Neut::Ident(0) };
-                if let Err(err) = self.define_unique(arg_name.inner, arg_val, arg_typ) {
+                let arg_val = Val::Neut { typ: Rc::new(arg_typ.clone()), neut: Neut::Ind(0) };
+                if let Err(err) = self.define_unique(arg_name.inner, arg_val, arg_typ.clone()) {
                     todo!("Error");
                 }
-            });
-        
+
+                arg_typ
+            })
+            .collect::<Vec<_>>();
+
+        /* Verify that range is a type */
         let out_target = match self.check(target, Val::Universe) {
             Ok(e) => e,
             Err(err) => todo!("Print error"),
         };
+        
+        /* If function is recursive then we need to introduce it's symbol as a neutral Ind.
+         * We do so after the last argument, so that we can evaluate the type of the recusrive function.
+         * This way a recursive lambda can look up the Ind representing itself. */
+        let inner_pitype = Val::PiType(PiType { 
+            domain: Rc::new(arg_types.last().unwrap().clone()),
+            range: Closure::wrap_expr(&prev_env, 1, out_target.clone())
+        });
+        let fun_type = arg_types
+            .into_iter()
+            .rev()
+            .skip(1)
+            .fold(inner_pitype, |acc, typ| {
+                Val::PiType(PiType { 
+                    domain: Rc::new(typ), 
+                    range: Closure::wrap_expr(&prev_env, 1, acc.read_back(&self)) 
+                })
+            });
+        if is_recursive {        
+            let res = self.define_unique(name.inner, Val::Neut { typ: Rc::new(fun_type.clone()), neut: Neut::Ind(0) }, fun_type.clone());
+            if let Err(err) = res {
+                todo!("Report error - this shouldn't happen though")
+            }
+        }
+        /* Now we can check it's body */
+        let target_val = out_target.eval(self.as_env());
+        let body_out = match self.check(body, target_val) {
+            Ok(res) => res,
+            Err(err) => todo!("err"),
+        };
 
-        /* Parse bracket expression (body) as a new scope
-         * with a series of shadowing binds. */
-        // TODO:
-        /* Rework raw ast so that:
-         1 - no more bracket expressions
-         2 - function body is an expression
-         3 - a let expression is an expression
-         4 - a list of let binders inside brackets parse into a let expression
-          */
-
-        // let fun_typ = Val::PiType...
-        // let fun_val = Val::Lambda...
-
+        /* Here we exit the function declaration scope.
+         * fun_typ still uses indices that belong to this scope, but it's built up by
+         * nesting closures that bind to those indices, so the resulting values are meaningfull. */
         self.exit_scope();
-        // self.define_unique(name, fun_val, fun_typ);
 
+        let fun_val =
+        if is_recursive {
+            /* A recursive lambda is meant to be applied with one extra argument that is it's own copy. */
+            Val::RecLambda(Closure::wrap_expr(self.as_env(), args.len() + 1, body_out))
+        } else {
+            Val::Lambda(Closure::wrap_expr(self.as_env(), args.len(), body_out))
+        };
+
+        if let Err(err) = self.define_unique(name.inner, fun_val, fun_type) {
+            todo!("{}", err)
+        }
     }
 
     pub fn parse_program<'a>(&mut self, program: Program) {
@@ -256,7 +294,10 @@ impl Ctx {
                 let def = &symbols.definitions[&s];
                 match def.inner {
                     Definition::Let(let_decl) => self.parse_let_decl(let_decl, def.span, false),
-                    Definition::Fun(fun_decl) => self.parse_fun_decl(fun_decl, def.span),
+                    Definition::Fun(fun_decl) => {
+                        let is_recursive = symbols.recursive.contains(&fun_decl.name);
+                        self.parse_fun_decl(fun_decl, def.span, is_recursive)
+                    },
                     Definition::Data(data_decl) => todo!(),
                 }
             });

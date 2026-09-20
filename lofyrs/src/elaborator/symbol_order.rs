@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use crate::elaborator::errors::SemanticError;
@@ -194,7 +194,9 @@ pub struct SymbolTable<'a> {
        Symbols should be analyzed in this order. */
     pub order: Vec<Symbol>,
     /* List of expressions to be evaluated after all definitions are checked */
-    pub expressions: Vec<Spanned<&'a Expr>>
+    pub expressions: Vec<Spanned<&'a Expr>>,
+    /* Set of recursive functions */
+    pub recursive: HashSet<Symbol>
 }
 
 /// Helper struct that holds all context used while building the raw symbol table
@@ -202,7 +204,8 @@ struct SymbolTableCtx<'a> {
     def_table: HashMap<Symbol, Spanned<Definition<'a>>>,
     graph: Graph<Symbol>,
     locals: Vec<Symbol>,
-    errors: Vec<SemanticError>
+    errors: Vec<SemanticError>,
+    recursive: HashSet<Symbol>
 }
 
 impl<'a> SymbolTableCtx<'a> {
@@ -211,7 +214,8 @@ impl<'a> SymbolTableCtx<'a> {
             def_table: HashMap::<Symbol, Spanned<Definition>>::new(),
             graph: Graph::<Symbol>::new(),
             locals: Vec::<Symbol>::new(),
-            errors: vec![]
+            errors: vec![],
+            recursive: HashSet::default()
         }
     }
 
@@ -306,7 +310,11 @@ impl<'a> SymbolTableCtx<'a> {
 
         self.locals.truncate(prev_locals);
 
-        /* Functions are allowed to refer to themselves. Do not treat it as a cycle */
+        /* Functions are allowed to refer to themselves. Do not treat it as a cycle.
+         * Mark the recursive nature of the function for later use. */
+        if dependencies.contains(&name.inner) {
+            self.recursive.insert(name.inner);
+        }
         dependencies.retain(|s| *s != name.inner);
         dependencies
             .iter()
@@ -405,7 +413,8 @@ impl<'a> SymbolTable<'a> {
             Ok(SymbolTable {
                 definitions: ctx.def_table,
                 order,
-                expressions
+                expressions,
+                recursive: ctx.recursive
             })
         }
     }

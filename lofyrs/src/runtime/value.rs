@@ -19,10 +19,11 @@ use std::{fmt::Display, rc::Rc};
 
 use crate::{elaborator::{context::Typed, core_ast::CoreExpr}, runtime::closure::Closure};
 
-#[derive(Clone, PartialEq, Eq, Debug, Hash)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Val {
-    PiType,
-    Lambda,
+    PiType(PiType),
+    Lambda(Closure),
+    RecLambda(Closure),
     SigType,
     Pair,
     Constr,
@@ -40,24 +41,29 @@ impl Display for Val {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 /// A wrapper around a neutral expression that makes it act as a value.
 pub enum Neut {
-    Ident(usize),
+    Ind(usize),
     App {
         fun: Rc<Neut>,
         args: Rc<[TypedVal]>
+    },
+    Fst {
+        pair: Rc<Neut>
+    },
+    Snd {
+        pair: Rc<Neut>
     }
-    /*
-    Ident(NeutIdent),
-    App(NeutApp),
-    Fst(NeutFst),
-    Snd(NeutSnd),
-    */
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PiType {
+    pub domain: Rc<Val>,
+    pub range: Closure
 }
 
 type TypedVal = Typed<Val>;
-
 
 pub trait Eval {
     fn eval(self, env: &[Val]) -> Val;
