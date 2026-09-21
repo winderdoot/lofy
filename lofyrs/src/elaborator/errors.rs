@@ -1,4 +1,4 @@
-use chumsky::span::{SimpleSpan, Span};
+use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
 use crate::common::interner::Symbol;
