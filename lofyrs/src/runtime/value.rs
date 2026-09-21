@@ -17,12 +17,13 @@
 
 use std::{fmt::Display, rc::Rc};
 
-use crate::{elaborator::{context::Typed, core_ast::CoreExpr}, runtime::closure::Closure};
+use crate::{elaborator::{checker::Typed, context::Env, core_ast::CoreExpr}, runtime::closure::Closure};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Val {
     PiType(PiType),
     Lambda(Closure),
+    /* For this closure, the last bound Ind is the recursive call  */
     RecLambda(Closure),
     SigType,
     Pair,
@@ -63,14 +64,45 @@ pub struct PiType {
     pub range: Closure
 }
 
-type TypedVal = Typed<Val>;
+pub type TypedVal = Typed<Val>;
 
 pub trait Eval {
     fn eval(self, env: &[Val]) -> Val;
 }
 
 impl Eval for CoreExpr {
+    /* Fill out a branch once we decided what the CoreExpression variant looks like.
+     * Type checking/elaboration goes first.  */
     fn eval(self, env: &[Val]) -> Val {
-        todo!()
+        match self {
+            CoreExpr::Ind(i) => env.lookup(i),
+            CoreExpr::PiType(pi_type) => todo!(),
+            CoreExpr::App { exp, args } => {
+                let exp_val = exp.eval(env);
+                let mut arg_vals = args
+                    .into_iter()
+                    .map(|a| a.eval(env))
+                    .collect::<Vec<_>>();
+
+                match exp_val {
+                    Val::Lambda(closure) => closure.apply(&arg_vals),
+                    Val::RecLambda(closure) => {
+                        arg_vals.push(Val::RecLambda(closure.clone()));
+                        closure.apply(&arg_vals)
+                    },
+                    _ => panic!("Value is not callable. Type checker failed."),
+                }
+            }
+            CoreExpr::Lambda { num_args, body } => todo!(),
+            CoreExpr::SigType => todo!(),
+            CoreExpr::Fst => todo!(),
+            CoreExpr::Snd => todo!(),
+            CoreExpr::Pair => todo!(),
+            CoreExpr::Constr => todo!(),
+            CoreExpr::TConstr => todo!(),
+            CoreExpr::Let => todo!(),
+            CoreExpr::Match => todo!(),
+            CoreExpr::Universe => todo!(),
+        }
     }
 }

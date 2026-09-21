@@ -219,7 +219,7 @@ impl<'a> SymbolTableCtx<'a> {
         }
     }
 
-    fn try_insert_symbol(&mut self, name: &Symbol, def: Spanned<Definition<'a>>) {
+    fn try_insert_unique(&mut self, name: &Symbol, def: Spanned<Definition<'a>>) {
         /* Check for name collision */
         if let Some(previous) = self.def_table.get(name) {
             self.errors.push(SemanticError::NameCollision { symbol: name.clone(), first_use: Some(previous.span), second_use: Some(def.span) });
@@ -235,7 +235,7 @@ impl<'a> SymbolTableCtx<'a> {
         let DataDecl { name, params, indices, makers } = decl;
         let new_def = with_span(Definition::Data(decl), &span);
 
-        self.try_insert_symbol(&name.inner, new_def);
+        self.try_insert_unique(&name.inner, new_def);
 
         let mut dependencies = vec![];
 
@@ -292,7 +292,7 @@ impl<'a> SymbolTableCtx<'a> {
         let FunDecl { name, args, target, body } = decl;
         let new_def = with_span(Definition::Fun(&decl), &span);
 
-        self.try_insert_symbol(name, new_def);
+        self.try_insert_unique(name, new_def);
 
         let mut dependencies = vec![];
         let prev_locals = self.locals.len();
@@ -338,7 +338,7 @@ impl<'a> SymbolTableCtx<'a> {
         dependencies.append(&mut collect_symbols(&def.inner, &mut self.locals));
 
         /* Top level let declarations cannot shadow other symbols. */
-        self.try_insert_symbol(&name.inner, new_def);
+        self.try_insert_unique(&name.inner, new_def);
 
         self.locals.truncate(prev_locals);
 

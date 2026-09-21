@@ -14,9 +14,10 @@ pub enum CoreExpr {
         exp: Box<CoreExpr>,
         args: Vec<CoreExpr>
     },
-    Lambda(Closure),
-    /* For this closure, the first bound Ind is the recursive call  */
-    RecLambda(Closure),
+    Lambda {
+        num_args: usize,
+        body: Box<CoreExpr>
+    },
     SigType,
     Fst,
     Snd,

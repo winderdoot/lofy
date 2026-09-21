@@ -28,13 +28,14 @@ maker_args    = [ anon_arg ] { , "," , anon_arg } .
 data_maker    = ident , maker_args [, "->" , expr ] .
 
 bind_ident    = ident .
-/* let_bind is used to parse both "Let declarations" and "Let expressions"  */
+
+// let_bind is used to parse both "Let declarations" and "Let expressions"
 let_bind      = "let" , bind_ident [ , ":" , expr ] , "=" , expr , ";" .
 
 fun_ident     = ident .
 fun_decl      = "fun" , fun_ident , "(" , full_args , ")" , "->" , expr , "{" , bracket_expr , "}" .
 
-/* bracket_expr in the grammar parses into an Expr::Let which is different from LetDecl */
+// bracket_expr in the grammar parses into an Expr::Let which is different from LetDecl
 bracket_expr  = { let_bind } , expr
 
 match_expr    = "match" , expr , "{ " [ , match_branch { , "," , match_branch } , ] "}" .

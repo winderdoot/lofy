@@ -1,7 +1,7 @@
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
-use crate::common::interner::Symbol;
+use crate::{common::interner::Symbol, elaborator::core_ast::CoreExpr};
 
 #[derive(Error, Debug)]
 pub enum SemanticError {
@@ -24,7 +24,21 @@ pub enum SemanticError {
 }
 
 #[derive(Error, Debug)]
+pub enum TypeError {
+    /* This error needs a custom message that cannot be constructed via 'Display' */
+    #[error("Expression 'val' has type 'got', but 'expected' was expected")]
+    MismatchedTypes{
+        span: SimpleSpan,
+        exp: CoreExpr,
+        expected: CoreExpr,
+        got: CoreExpr,
+    }
+}
+
+#[derive(Error, Debug)]
 pub enum ElaborationError {
     #[error("{}", .0)]
-    Semantic(#[from] SemanticError)
+    Semantic(#[from] SemanticError),
+    #[error("{}", .0)]
+    Type(#[from] TypeError)
 }
