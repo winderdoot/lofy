@@ -9,6 +9,7 @@ mod parser;
 mod common;
 mod elaborator;
 mod runtime;
+mod error_reporting;
 
 /// Lofy language interpreter
 #[derive(Parser, Debug)]
@@ -21,7 +22,6 @@ struct Args {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-
     match args.file {
         Some(file) => {
             run_file(&file)?;
