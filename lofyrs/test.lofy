@@ -1,1 +1,15 @@
 data Empty {}
+
+data Vec(E: Type)[n: Nat] {
+    vnil -> Vec(E, Z),
+    vcons(e: E, m: Nat, v: Vec(E, m)) -> Vec(E, n + m)
+}
+
+fun f(n: Nat, m: M, z: Z) -> X(n) {
+    
+    f
+
+    body
+}
+
+Fun(Nat, Fun(M, Fun(Z, X(n))))

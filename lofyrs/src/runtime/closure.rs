@@ -22,7 +22,7 @@ impl Closure {
 
     /// Transform a closure value into a new value using a valid argument list.
     /// This function assumes that the callability has already been type checked.
-    pub fn apply(mut self, args: &[Val]) -> Val {
+    pub fn apply(self, args: &[Val]) -> Val {
         if args.len() == 0 {
             panic!("Missing call argument. Type checker should prevent this");
         }
