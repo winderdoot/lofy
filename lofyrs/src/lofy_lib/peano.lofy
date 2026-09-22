@@ -1,0 +1,18 @@
+data Nat {
+    Z -> Nat,
+    S(n: Nat) -> Nat 
+}
+
+fun add(n: Nat, m: Nat) -> Nat {
+    match n {
+        Z => m,
+        S(k) => S(add(k, m))
+    }
+}
+
+fun mul(n: Nat, m: Nat) -> Nat {
+    match n {
+        Z => Z,
+        S(k) => add(m, mul(k, m))
+    }
+}
