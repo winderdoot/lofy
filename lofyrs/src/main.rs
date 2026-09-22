@@ -10,6 +10,7 @@ mod common;
 mod elaborator;
 mod runtime;
 mod error_reporting;
+mod lofy_lib;
 
 /// Lofy language interpreter
 #[derive(Parser, Debug)]

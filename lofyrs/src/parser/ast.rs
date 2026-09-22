@@ -1,6 +1,6 @@
 use chumsky::{Parser, extra::{SimpleState}, input::MapExtra, prelude::*};
 
-use crate::common::interner::{Interner, Symbol};
+use crate::{common::interner::{Interner, Symbol}};
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Arg<N = Symbol, T = Expr> {

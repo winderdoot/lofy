@@ -36,19 +36,24 @@ impl<'a> ErrorReporter<'a> {
                 self.show_error(&msg, vec![first_use, second_use]);
             },
             SemanticError::UndefinedSymbol { symbol: _, use_at } => {
-                self.show_error(&msg, vec![use_at]);
+                self.show_error(&msg, vec![Some(use_at)]);
             },
             SemanticError::CyclicDependency { symbols: _, spans } => {
-                self.show_error(&msg, spans);
+                self.show_error(&msg, spans.into_iter().map(Option::Some).collect());
             },
         }
     }
 
-    fn show_error(&self, err_msg: &str, spans: Vec<SimpleSpan>) {
+    fn show_error(&self, err_msg: &str, spans: Vec<Option<SimpleSpan>>) {
         let mut colors = ColorGenerator::new();
 
-        let start = spans.iter().map(|x| { x.start }).min().unwrap();
-        let end = spans.iter().map(|x| { x.end }).max().unwrap();
+        let Some(start) = spans.iter().map(|x| x.map(|s| s.start)).min().unwrap() else {
+            return;
+        };
+        let Some(end) = spans.iter().map(|x| x.map(|s| s.end)).max().unwrap() else {
+            return;
+        };
+
 
         let mut report_builder = 
             Report::build(ReportKind::Error, (self.file_name, start..end))
@@ -57,11 +62,14 @@ impl<'a> ErrorReporter<'a> {
         let mut color;
         for span in spans {
             color = colors.next();
-            report_builder = report_builder
-                .with_label(Label::new((self.file_name, span.start .. span.end))
-                                .with_message("Here")
-                                .with_color(color)
-                );
+            if let Some(span) = span {
+                report_builder = report_builder
+                    .with_label(Label::new((self.file_name, span.start .. span.end))
+                                    .with_message("Here")
+                                    .with_color(color)
+                    );
+            }
+
         }
 
         report_builder
