@@ -218,16 +218,10 @@ impl Ctx {
         }
     }
 
-    pub fn parse_program(&mut self, program: Program) {
-        let symbols = match SymbolTable::from_program(&program) {
-            Ok(res) => res,
-            Err(_) => {
-                todo!("Print error")
-            },
-        };
-        
+    pub fn extend_from_symbol_table(&mut self, symbols: &SymbolTable) -> Result<(), ()> {
         symbols
             .order
+            .clone()
             .into_iter()
             .for_each(|s| {
                 let Some(def) = &symbols.definitions.get(&s) else {
@@ -247,6 +241,22 @@ impl Ctx {
                     Definition::Data(data_decl) => todo!(),
                 }
             });
+
+        Ok(())
+    }
+
+    pub fn parse_program(&mut self, program: Program) {
+        let symbols = match SymbolTable::from_program(&program) {
+            Ok(res) => res,
+            Err(_) => {
+                todo!("Print error")
+            },
+        };
+        
+        match self.extend_from_symbol_table(&symbols) {
+            Ok(_) => (),
+            Err(_) => todo!("Error handling"),
+        }
         
         symbols
             .expressions
