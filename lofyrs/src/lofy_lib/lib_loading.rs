@@ -3,7 +3,7 @@
 use anyhow::{Context, Error, Result};
 use chumsky::primitive::todo;
 
-use crate::{common::interner::Interner, elaborator::context::Ctx, parser::ast::Program};
+use crate::{common::interner::Interner, elaborator::{context::Ctx, symbol_order::SymbolTable}, parser::ast::Program};
 
 use thiserror::Error;
 
@@ -22,7 +22,12 @@ pub fn load_lib(path: &str) -> Result<Ctx, ()> {
     let (program, interner) = Program::from_source(&prog, interner).unwrap();
 
     let mut ctx = Ctx::default();
-    ctx.parse_program(program);
-    // TODO: should also type check
+    
+    let Ok(symbols) = SymbolTable::from_program(&program) else {
+        todo!("Handle error");
+    };
+
+    ctx.extend_from_symbol_table(&symbols)?;
+    
     Ok(ctx)
 }
