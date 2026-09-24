@@ -13,11 +13,11 @@ pub enum NonLofyError {
 }
 
 // error handling will be done properly after mergin with error handling branch
-pub fn load_lib(path: &str) -> Result<Ctx, ()> {
+pub fn load_std_lib(path: &str) -> Result<Ctx, ()> {
     let prog = std::fs::read_to_string(path).unwrap();
     
     let interner = Interner::default();
-    let (program, interner) = Program::from_source(&prog, interner).unwrap();
+    let (program, mut interner) = Program::from_source(&prog, interner).unwrap();
 
     let mut ctx = Ctx::default();
     
@@ -26,6 +26,7 @@ pub fn load_lib(path: &str) -> Result<Ctx, ()> {
     };
 
     ctx.extend_from_symbol_table(&symbols)?;
-    
+    ctx.insert_builtins(&mut interner);
+
     Ok(ctx)
 }
