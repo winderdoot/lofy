@@ -23,8 +23,18 @@ pub struct Ctx {
 
 /// Basic context operations and translating de Brujin indices
 impl Ctx {
-    pub fn insert_builtins(&mut self, interner: &Interner) {
-        
+    pub fn insert_builtins(&mut self, interner: &mut Interner) {
+        let nat_name = "Nat".to_string();
+        let add_name = "add".to_string();
+        let mul_name = "mul".to_string();
+
+        let nat = interner.get_or_intern(&nat_name);
+        let add = interner.get_or_intern(&add_name);
+        let mul = interner.get_or_intern(&mul_name);
+
+        self.built_ins.insert(nat_name, nat);
+        self.built_ins.insert(add_name, add);
+        self.built_ins.insert(mul_name, mul);
     }
 
     pub fn builtin_sym(&self, str: &str) -> Symbol {
