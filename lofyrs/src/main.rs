@@ -108,7 +108,7 @@ fn execute_prog(prog: &str, ctx: &mut Ctx) -> Result<()>{
         }
     };
 
-    ctx.parse_program(ast);
+    ctx.run_program(ast);
 
     Ok(())
 }

@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
-
 use crate::common::interner::*;
-use crate::elaborator::{checker::*, errors::*, read_back::{ReadBackNeut, ReadBackVal}, symbol_order::{SymbolTable, *}};
+use crate::elaborator::symbol_order::{Definition, SymbolTable};
+use crate::elaborator::{checker::*, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
 use crate::parser::ast::*;
 use crate::runtime::{closure::Closure, value::*};
 
@@ -36,8 +36,8 @@ impl Ctx {
         self.built_ins.insert(mul_name, mul);
     }
 
-    pub fn builtin_sym(&self, str: &str) -> Symbol {
-        self.built_ins[str]
+    pub fn builtin_sym(&self, str: &str) -> Option<&Symbol> {
+        self.built_ins.get(str)
     }
 
     pub fn len(&self) -> usize {
@@ -149,19 +149,24 @@ impl Ctx {
         self.define_unique(name.inner, fun_val, fun_typ_val)
     }
 
-    pub fn extend_from_symbol_table(&mut self, symbols: &SymbolTable) -> Result<(), ()> {
+    pub fn parse_data_decl(&mut self, decl: &DataDecl, span: SimpleSpan) -> Result<(), ElaborationError> {
+        todo!()
+    }
+
+    pub fn parse_definitions(&mut self, symbols: &SymbolTable) -> Result<(), ElaborationError> {
+        let errors = 
         symbols
             .order
             .clone()
             .into_iter()
-            .for_each(|s| {
+            .filter_map(|s| {
                 let Some(def) = &symbols.definitions.get(&s) else {
-                    /* Symbol present in symbol order is not defined in this program.
-                     * Check if it exists, otherwise throw error. */
+                    /* Symbol is not defined in this program. Lookup in the context */
                     if self.sym_to_ind(s).is_none() {
-                        todo!("Print error with ariadne");
+                        return Some(Err(SemanticError::UndefinedSymbol { symbol: s, use_at: None }.into()))
                     }
-                    return;
+                    /* Symbol is defined elsewhere */
+                    return None;
                 };
                 let res = match def.inner {
                     Definition::Let(let_decl) => self.parse_let_decl(let_decl, def.span),
@@ -172,15 +177,20 @@ impl Ctx {
                     Definition::Data(data_decl) => todo!(),
                 };
 
-                if let Err(err) = res {
-                    todo!("Handle err!")
-                }
-            });
+                Some(res)
+            })
+            .filter_map(|r| r.err())
+            .collect::<Vec<_>>();
 
-        Ok(())
+        if errors.len() > 0 {
+            Err(ElaborationError::Many(errors))
+        }
+        else {
+            Ok(())
+        }
     }
 
-    pub fn parse_program(&mut self, program: Program) {
+    pub fn run_program(&mut self, program: Program) {
         let symbols = match SymbolTable::from_program(&program) {
             Ok(res) => res,
             Err(_) => {
@@ -188,7 +198,7 @@ impl Ctx {
             },
         };
         
-        match self.extend_from_symbol_table(&symbols) {
+        match self.parse_definitions(&symbols) {
             Ok(_) => (),
             Err(_) => todo!("Error handling"),
         }
