@@ -40,5 +40,7 @@ pub enum ElaborationError {
     #[error("{}", .0)]
     Semantic(#[from] SemanticError),
     #[error("{}", .0)]
-    Type(#[from] TypeError)
+    Type(#[from] TypeError),
+    #[error("Found multiple errors")]
+    Many(Vec<ElaborationError>)
 }

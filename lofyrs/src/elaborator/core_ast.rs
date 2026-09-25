@@ -18,6 +18,10 @@ pub enum CoreExpr {
         num_args: usize,
         body: Box<CoreExpr>
     },
+    RecLambda {
+        num_args: usize,
+        body: Box<CoreExpr>
+    },
     SigType,
     Fst,
     Snd,
