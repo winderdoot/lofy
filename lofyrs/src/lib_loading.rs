@@ -25,7 +25,7 @@ pub fn load_std_lib(path: &str) -> Result<Ctx, ()> {
         todo!("Handle error");
     };
 
-    ctx.extend_from_symbol_table(&symbols)?;
+    ctx.parse_definitions(&symbols).expect("Type checking lofylib failed");
     ctx.insert_builtins(&mut interner);
 
     Ok(ctx)

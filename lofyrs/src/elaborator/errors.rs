@@ -14,7 +14,7 @@ pub enum SemanticError {
     #[error("Symbol '{symbol}' is not defined")]
     UndefinedSymbol {
         symbol: Symbol,
-        use_at: SimpleSpan
+        use_at: Option<SimpleSpan>
     },
     #[error("Found cyclic dependency in symbol definitions")]
     CyclicDependency {

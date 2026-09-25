@@ -45,7 +45,7 @@ impl TypeChecker for Ctx {
             },
             Expr::Ident(symbol) => {
                 let Some(ind) = self.sym_to_ind(*symbol) else {
-                    return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: e.span }.into())
+                    return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
                 };
                 let typ_val = self.typ(ind);
                 let typ_out = typ_val.clone().read_back(&self, Val::Universe);
