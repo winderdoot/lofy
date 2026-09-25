@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -62,6 +61,7 @@ impl Ctx {
         }
     }
 
+    /// Define a new symbol in the context, maxing it's current De Brujin Index 0. The index will change as more symbols are introduced. Duplicate symbols will return an Err
     pub fn define_unique(&mut self, sym: Symbol, val: Val, typ: Val) -> Result<(), ElaborationError> {
         let len = self.len();
         if self.map.contains_key(&sym) {
@@ -76,6 +76,7 @@ impl Ctx {
         Ok(())
     }
 
+    /// Define a new symbol in the context, maxing it's current De Brujin Index 0. The index will change as more symbols are introduced
     pub fn define(&mut self, sym: Symbol, val: Val, typ: Val) {
         let len = self.len();
         self.map.entry(sym).or_default().push(len);
@@ -129,103 +130,23 @@ impl Env for &[Val] {
 }
 
 impl Ctx {
-    pub fn parse_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) {
-        let TypedExpr { typ: typ_out, val: def_out  } = match self.synth_let(&decl, span) {
-            Ok(res) => res,
-            Err(err) => {
-                todo!("Handle err")
-            },
-        };
+    pub fn parse_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<(), ElaborationError> {
+        let TypedExpr { typ: typ_out, inner: def_out  } = self.synth_let(&decl, span)?;
         let env = self.as_env();
         let bind_val = def_out.eval(env);
         let bind_typ = typ_out.eval(&env);
 
-        if let Err(err) = self.define_unique(*decl.name, bind_val, bind_typ) {
-            todo!("Handle err")
-        }
+        self.define_unique(*decl.name, bind_val, bind_typ)
     }
 
-    pub fn parse_fun_decl(&mut self, decl: &FunDecl, span: SimpleSpan, is_recursive: bool) {
+    pub fn parse_fun_decl(&mut self, decl: &FunDecl, span: SimpleSpan, is_recursive: bool) -> Result<(), ElaborationError> {
         let FunDecl { name, args, target, body } = decl;
-        let prev_env = self.as_env().to_vec();
+        let TypedExpr { typ: fun_typ, inner } = self.synth_fun(Some(**name), args, Some(target), body, is_recursive)?;
 
-        /* Begin new scope and introduce all function arguments, checking their types */
-        self.enter_scope();
-        let arg_types = args
-            .iter()
-            .map(|s| (&s.inner, s.span))
-            .map(|(arg, span)| {
-                let FullArg { name: arg_name, typ: arg_type } = arg;
-                let out_arg_type = match self.check(arg_type, Val::Universe) {
-                    Ok(e) => e,
-                    Err(err) => todo!("Print error"),
-                };
-                /* Neutral binder values contain the de Brujin index. 
-                 * After introducing a new binder to the context, it's de brujin index is always 0,
-                 * so there's no need to look it up */
-                let env = self.as_env();
-                let arg_typ = out_arg_type.eval(&env);
-                let arg_val = Val::Neut { typ: Rc::new(arg_typ.clone()), neut: Neut::Ind(0) };
-                if let Err(err) = self.define_unique(arg_name.inner, arg_val, arg_typ.clone()) {
-                    todo!("Error");
-                }
+        let fun_val = inner.eval(self.as_env());
+        let fun_typ_val = fun_typ.eval(self.as_env());
 
-                arg_typ
-            })
-            .collect::<Vec<_>>();
-
-        /* Verify that range is a type */
-        let out_target = match self.check(target, Val::Universe) {
-            Ok(e) => e,
-            Err(err) => todo!("Print error"),
-        };
-        
-        /* If function is recursive then we need to introduce it's symbol as a neutral Ind.
-         * We do so after the last argument, so that we can evaluate the type of the recusrive function.
-         * This way a recursive lambda can look up the Ind representing itself. */
-        let inner_pitype = Val::PiType(PiType { 
-            domain: Rc::new(arg_types.last().unwrap().clone()),
-            range: Closure::wrap_expr(&prev_env, 1, out_target.clone())
-        });
-        let fun_type = arg_types
-            .into_iter()
-            .rev()
-            .skip(1)
-            .fold(inner_pitype, |acc, typ| {
-                Val::PiType(PiType { 
-                    domain: Rc::new(typ), 
-                    range: Closure::wrap_expr(&prev_env, 1, acc.read_back(self, Val::Universe)) 
-                })
-            });
-        if is_recursive {        
-            let res = self.define_unique(name.inner, Val::Neut { typ: Rc::new(fun_type.clone()), neut: Neut::Ind(0) }, fun_type.clone());
-            if let Err(err) = res {
-                todo!("Report error - this shouldn't happen though")
-            }
-        }
-        /* Now we can check it's body */
-        let target_val = out_target.eval(self.as_env());
-        let body_out = match self.check(body, target_val) {
-            Ok(res) => res,
-            Err(err) => todo!("err"),
-        };
-
-        /* Here we exit the function declaration scope.
-         * fun_typ still uses indices that belong to this scope, but it's built up by
-         * nesting closures that bind to those indices, so the resulting values are meaningfull. */
-        self.exit_scope();
-
-        let fun_val =
-        if is_recursive {
-            /* A recursive lambda is meant to be applied with one extra argument that is it's own copy. */
-            Val::RecLambda(Closure::wrap_expr(self.as_env(), args.len() + 1, body_out))
-        } else {
-            Val::Lambda(Closure::wrap_expr(self.as_env(), args.len(), body_out))
-        };
-
-        if let Err(err) = self.define_unique(name.inner, fun_val, fun_type) {
-            todo!("{}", err)
-        }
+        self.define_unique(name.inner, fun_val, fun_typ_val)
     }
 
     pub fn extend_from_symbol_table(&mut self, symbols: &SymbolTable) -> Result<(), ()> {
@@ -242,13 +163,17 @@ impl Ctx {
                     }
                     return;
                 };
-                match def.inner {
+                let res = match def.inner {
                     Definition::Let(let_decl) => self.parse_let_decl(let_decl, def.span),
                     Definition::Fun(fun_decl) => {
                         let is_recursive = symbols.recursive.contains(&fun_decl.name);
                         self.parse_fun_decl(fun_decl, def.span, is_recursive)
                     },
                     Definition::Data(data_decl) => todo!(),
+                };
+
+                if let Err(err) = res {
+                    todo!("Handle err!")
                 }
             });
 
@@ -277,7 +202,7 @@ impl Ctx {
                 let cloned = Spanned { inner: e.inner.clone(), span: e.span };
 
                 match self.synth(&cloned) {
-                    Ok(TypedExpr { typ, val: exp }) => {
+                    Ok(TypedExpr { typ, inner: exp }) => {
                         println!("Type: {}", typ.eval(&env));
                         println!("Normal form: {}", exp.eval(&env));
                     },

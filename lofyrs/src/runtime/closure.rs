@@ -46,17 +46,19 @@ impl Closure {
                 }
             )
         }
-        /* Too many arguments - assert that applying `arg_num` arguments
-         * returns a Val::Lambda and apply the rest to it. */
+        /* Too many arguments - disallow application.
+         * This is to enforce using regular nested application in a situation like this:
+         * fun f(x: X, y: Y) -> Fun(Z, W) {
+         *     |z: Z| { x + y + z }
+         * }
+         * // Correct usage
+         * f(x1, y1)(z1)
+         * f(x1)(y1)(z1)
+         * // Incorrect usage
+         * f(x1, y1, z1)
+         */
         else {
-            let mut env = self.env.to_vec();
-            env.extend_from_slice(&args[..self.arg_num]);
-
-            let partial = self.body.eval(env.as_slice());
-            let Val::Lambda(inner_clos) = partial else {
-                panic!("Expression is not callable. Type checker should prevent this")
-            };
-            inner_clos.apply(&args[self.arg_num..])
+            panic!("Tried to apply closure with too many arguments!")
         }
     }
 }

@@ -1,6 +1,6 @@
 data Nat {
-    Z -> Nat,
-    S(n: Nat) -> Nat 
+    Z,
+    S(n: Nat)
 }
 
 fun add(n: Nat, m: Nat) -> Nat {

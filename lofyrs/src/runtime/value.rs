@@ -94,6 +94,7 @@ impl Eval for CoreExpr {
                 }
             }
             CoreExpr::Lambda { num_args, body } => todo!(),
+            CoreExpr::RecLambda { num_args, body } => todo!(),
             CoreExpr::SigType => todo!(),
             CoreExpr::Fst => todo!(),
             CoreExpr::Snd => todo!(),
