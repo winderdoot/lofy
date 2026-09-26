@@ -7,13 +7,8 @@ use crate::runtime::{closure::Closure, value::ValKind};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CoreExpr {
-    /* Global symbol such as a type constructor */
-    Global {
-        id: usize,
-        typ: Box<CoreExpr>,
-    },
-    /* De Brujin Index that is backed up
-     * by a value in the environment */
+    /* De Brujin Index that is backed up by a value in the environment.
+     * Represents both global and local bindings. */
     Ind(usize),
     PiType(PiType),
     App {

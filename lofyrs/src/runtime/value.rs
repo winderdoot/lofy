@@ -1,6 +1,6 @@
 use std::{fmt::Display, rc::Rc};
 
-use crate::{elaborator::{checker::Typed, context::Env, core_ast::CoreExpr}, runtime::closure::Closure};
+use crate::{elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, globals::GlobalId}, runtime::closure::Closure};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ValKind {
@@ -77,8 +77,10 @@ impl Display for ValKind {
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// A wrapper around a neutral expression that makes it act as a value.
 pub enum NeutKind {
-    /* Global neutral such as a user defined type */
-    Global(usize),
+    /* Global neutral such as a user defined type. 
+     * This kind must be distinct from De Brujin Indices, because
+     * no further backing value/type can be stored for this neutral. */
+    Global(GlobalId),
     /* Local binder with a De Brujin Index that
      * isn't backed up by a value in the environment yet */
     Ind(usize),
@@ -138,9 +140,6 @@ impl Eval for CoreExpr {
     fn eval(&self, env: &[Val]) -> Val {
         match self {
             CoreExpr::Ind(i) => env.lookup(*i),
-            CoreExpr::Global { id, typ } => {
-                Val::neut(typ.eval(env), Neut::global(*id))
-            },
             CoreExpr::PiType(pi_type) => todo!(),
             CoreExpr::App { exp, args } => {
                 let exp_val = exp.eval(env);

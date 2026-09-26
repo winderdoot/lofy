@@ -39,15 +39,45 @@ pub enum SemanticError {
 pub enum TypeError {
     /* This error needs a custom message that cannot be constructed via 'Display' */
     #[error("Expression has type 'got', when 'expected' was expected")]
-    MismatchedTypes {
+    ExpectedExpr {
         span: SimpleSpan,
         expected: CoreExpr,
         got: CoreExpr,
     },
-    #[error("Expression has type 'got', when 'Pair' was expected")]
-    ExpectedPair {
+    #[error("Expression has type 'got', when 'expected' was expected")]
+    ExpectedStr {
         span: SimpleSpan,
+        expected: String,
         got: CoreExpr,
+    },
+    #[error("Data type has indices that need to be provided. Can't deduce the type returned by this data constructor.")]
+    DataMakerReturnTypeMissing {
+        whole: SimpleSpan,
+        type_constr: SimpleSpan,
+        data_constr: SimpleSpan
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum ValueError {
+    /* This error needs a custom message that cannot be constructed via 'Display' */
+    #[error("Expression has value 'got', when 'expected' was expected")]
+    ExpectedExpr {
+        span: SimpleSpan,
+        expected: CoreExpr,
+        got: CoreExpr,
+    },
+    #[error("Expression has value 'got', when 'expected' was expected")]
+    ExpectedStr {
+        span: SimpleSpan,
+        expected: String,
+        got: CoreExpr,
+    },
+    #[error("Data type has indices that need to be provided. Can't deduce the type returned by this data constructor.")]
+    DataMakerReturnTypeMissing {
+        whole: SimpleSpan,
+        type_constr: SimpleSpan,
+        data_constr: SimpleSpan
     }
 }
 
@@ -57,6 +87,8 @@ pub enum ElaborationError {
     Semantic(#[from] SemanticError),
     #[error("{}", .0)]
     Type(#[from] TypeError),
+    #[error("{}", .0)]
+    Value(#[from] ValueError),
     #[error("Found multiple errors")]
     Many(Vec<ElaborationError>)
 }
