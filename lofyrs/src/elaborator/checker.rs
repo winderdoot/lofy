@@ -5,10 +5,9 @@ use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::elaborator::context::Intrinsic;
 use crate::runtime::closure::Closure;
-use crate::runtime::value::Val::Universe;
 use crate::{common::interner::Symbol};
 use crate::parser::ast::{Expr, LetDecl, FullArg};
-use crate::runtime::value::{Eval, Neut, Val};
+use crate::runtime::value::{Eval, Neut, NeutMaker, Val, ValKind, ValMaker};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
@@ -56,7 +55,7 @@ impl TypeChecker for Ctx {
                     return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
                 };
                 let typ_val = self.typ(ind);
-                let typ_out = typ_val.clone().read_back(&self, Val::Universe);
+                let typ_out = typ_val.clone().read_back(&self, Val::universe());
                 let expr_out = self.val(ind).read_back(&self, typ_val);
                 Ok(TypedExpr::new(typ_out, expr_out))
             },
@@ -110,12 +109,12 @@ impl Ctx {
 
         let out_arg = self.synth(&args[0])?;
         let arg_typ_val = out_arg.typ.clone().eval(self.as_env());
-        let Val::SigType { fst_typ, snd_typ } = arg_typ_val else {
+        let ValKind::SigType { fst_typ, snd_typ } = arg_typ_val.as_ref() else {
             return Err(TypeError::ExpectedPair { span, got: out_arg.typ }.into());
         };
 
         let res_typ = match i {
-            Intrinsic::Fst => fst_typ.read_back(&self, Val::Universe),
+            Intrinsic::Fst => fst_typ.read_back(&self, Val::universe()),
             Intrinsic::Snd => {
                 let snd_val = 1;
                 todo!()
@@ -133,7 +132,7 @@ impl Ctx {
             Err(err) => return Err(err)
         };
         if let Some(typ_hint) = typ_hint {
-            let out_hint = match self.check(&typ_hint, Val::Universe) {
+            let out_hint = match self.check(&typ_hint, Val::universe()) {
                 Ok(ret) => ret,
                 Err(err) => return Err(err)
             };
@@ -147,20 +146,20 @@ impl Ctx {
 
     /// Returns a nested PiType based on a CoreExpr return type
     fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Val], range: &CoreExpr) -> Val {
-        let inner_pitype = Val::PiType { 
-            domain: Rc::new(arg_types.last().unwrap().clone()),
-            range: Closure::wrap_expr(clean_env, 1, range.clone())
-        };
+        let inner_pitype = Val::pi_type( 
+            arg_types.last().unwrap().clone(),
+            Closure::wrap_expr(clean_env, 1, range.clone())
+        );
 
         arg_types
             .into_iter()
             .rev()
             .skip(1)
             .fold(inner_pitype, |acc, typ| {
-                Val::PiType {
-                    domain: Rc::new(typ.clone()),
-                    range: Closure::wrap_expr(clean_env, 1, acc.read_back(self, Val::Universe))
-                }
+                Val::pi_type(
+                    typ.clone(),
+                    Closure::wrap_expr(clean_env, 1, acc.read_back(self, Val::universe()))
+                )
             })
     }
 
@@ -181,13 +180,13 @@ impl Ctx {
         for spanned_arg in args {
             let Spanned { inner: arg, span } = spanned_arg;
             let FullArg { name: arg_name, typ: arg_type } = arg;
-            let out_arg_type = self.check(arg_type, Val::Universe)?;
+            let out_arg_type = self.check(arg_type, Val::universe())?;
 
             /* Neutral binder values contain the de Brujin index. 
              * After introducing a new binder to the context, it's de brujin index is always 0. */
             let env = self.as_env();
             let arg_typ = out_arg_type.eval(&env);
-            let arg_val = Val::Neut { typ: Rc::new(arg_typ.clone()), neut: Neut::Ind(0) };
+            let arg_val = Val::neut(arg_typ.clone(), Neut::ind(0));
             self.define_unique(arg_name.inner, arg_val, arg_typ.clone())?;
 
             arg_types.push(arg_typ);
@@ -195,7 +194,7 @@ impl Ctx {
 
         /* If function provides a return type hint, check that it's a 'Type'. */
         let out_target = target
-            .map(|t| self.check(t, Val::Universe))
+            .map(|t| self.check(t, Val::universe()))
             .transpose()?;
         
         /* If return type is available, then calculate function type as a nested Val::PiType */
@@ -207,7 +206,7 @@ impl Ctx {
         if is_recursive {        
             let name = name.expect("recursive functions must have a name");
             let typ = fun_type.as_ref().expect("recursive functions must have a type");
-            self.define_unique(name, Val::Neut { typ: Rc::new(typ.clone()), neut: Neut::Ind(0) }, typ.clone())?;
+            self.define_unique(name, Val::neut(typ.clone(), Neut::ind(0)), typ.clone())?;
         }
         
         /* If there is a type hint we type check the body against it,
@@ -234,7 +233,7 @@ impl Ctx {
         };
 
         /* If PiType not yet calculated, get it out of the function body */
-        let fun_type = fun_type.unwrap_or(self.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back(&self, Val::Universe);
+        let fun_type = fun_type.unwrap_or(self.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back(&self, Val::universe());
 
         /* Here we exit the function declaration scope.
          * fun_typ still uses indices that belong to this scope, but it's built up by
