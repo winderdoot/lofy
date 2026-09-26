@@ -149,8 +149,7 @@ impl Eval for CoreExpr {
                     .map(|a| a.eval(env))
                     .collect::<Vec<_>>();
 
-                // exp_val.elim_app(arg_vals)
-                todo!()
+                exp_val.elim_app(arg_vals)
             }
             CoreExpr::Lambda { num_args, body } => todo!(),
             CoreExpr::RecLambda { num_args, body } => todo!(),
