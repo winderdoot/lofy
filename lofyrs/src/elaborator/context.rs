@@ -11,7 +11,7 @@ use crate::runtime::{closure::Closure, value::*};
 
 /// Special identifiers which are implemented by the interpreter
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Intrinsic {
+pub enum Eliminator {
     Fst,
     Snd
 }
@@ -20,7 +20,9 @@ pub enum Intrinsic {
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub enum SugarSym {
     Add,
-    Mul
+    Mul,
+    Zero,
+    Succ
 }
 
 impl SugarSym {
@@ -42,7 +44,7 @@ pub struct Ctx {
     map: HashMap<Symbol, Vec<usize>>,
     /* List of symbols present in each scope */
     scope_symbols: Vec<Vec<Symbol>>,
-    sym_to_intrinsic: HashMap<Symbol, Intrinsic>,
+    sym_to_intrinsic: HashMap<Symbol, Eliminator>,
     sugar_to_sym: HashMap<SugarSym, Symbol>,
     /* Counter of global symbols */
     globals: usize
@@ -53,6 +55,8 @@ impl Ctx {
     pub fn insert_builtins(&mut self, interner: &mut Interner) {
         let add = interner.get_or_intern("add");
         let mul = interner.get_or_intern("mul");
+        // let zero = interner.get_or_intern("Z");
+        // let succ = interner.get_or_intern("S");
 
         self.sugar_to_sym.insert(SugarSym::Add, add);
         self.sugar_to_sym.insert(SugarSym::Mul, mul);
@@ -60,11 +64,11 @@ impl Ctx {
         let fst = interner.get_or_intern("fst");
         let snd = interner.get_or_intern("snd");
 
-        self.sym_to_intrinsic.insert(fst, Intrinsic::Fst);
-        self.sym_to_intrinsic.insert(snd, Intrinsic::Snd);
+        self.sym_to_intrinsic.insert(fst, Eliminator::Fst);
+        self.sym_to_intrinsic.insert(snd, Eliminator::Snd);
     }
 
-    pub fn is_intrinsic(&self, sym: &Symbol) -> Option<Intrinsic> {
+    pub fn is_eliminator(&self, sym: &Symbol) -> Option<Eliminator> {
         self.sym_to_intrinsic.get(sym).cloned()
     }
 

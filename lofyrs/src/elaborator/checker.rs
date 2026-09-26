@@ -3,11 +3,11 @@ use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 
-use crate::elaborator::context::Intrinsic;
+use crate::elaborator::context::Eliminator;
 use crate::runtime::closure::Closure;
 use crate::{common::interner::Symbol};
 use crate::parser::ast::{Expr, LetDecl, FullArg};
-use crate::runtime::value::{Eval, Neut, NeutMaker, Val, ValKind, ValMaker};
+use crate::runtime::value::{Elim, Eval, Neut, NeutMaker, Val, ValKind, ValMaker};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
@@ -45,10 +45,12 @@ impl TypeChecker for Ctx {
                 todo!()
             },
             Expr::Ident(symbol) => {
-                /* Check if it's an intrinsic: */
-                if let Some(_) = self.is_intrinsic(symbol) {
+                /* Eliminators without an application are illegal */
+                if let Some(_) = self.is_eliminator(symbol) {
                     return Err(SemanticError::BareEliminator { symbol: symbol.clone(), span: e.span }.into())
                 }
+                /* Check for globals first  */
+                // TODO
 
                 /* Lookup De Brujin Index */
                 let Some(ind) = self.sym_to_ind(*symbol) else {
@@ -79,8 +81,8 @@ impl TypeChecker for Ctx {
             },
             Expr::Application { exp, args } => {
                 /* Special case: check for fst() and snd() */
-                if let Expr::Ident(sym) = &***exp && let Some(intrinsic) = self.is_intrinsic(sym) {
-                    return self.synth_intrinsic_app(*sym, e.span, &intrinsic, &args);
+                if let Expr::Ident(sym) = exp.as_ref().inner && let Some(intrinsic) = self.is_eliminator(&sym) {
+                    return self.synth_eliminator_app(sym, e.span, &intrinsic, &args);
                 }
 
                 todo!()
@@ -97,31 +99,39 @@ impl TypeChecker for Ctx {
 }
 
 impl Ctx {
-    fn synth_intrinsic_app(
+    fn synth_eliminator_app(
         &mut self,
         symbol: Symbol, span: SimpleSpan,
-        i: &Intrinsic, 
+        i: &Eliminator, 
         args: &[Spanned<Expr>]
     ) -> Result<TypedExpr, ElaborationError> {
         if args.len() != 1 {
             return Err(SemanticError::InvalidEliminatorApp { symbol, num_args: 1, found: args.len(), span }.into())
         }
 
-        let out_arg = self.synth(&args[0])?;
-        let arg_typ_val = out_arg.typ.clone().eval(self.as_env());
+        let TypedExpr { typ, inner } = self.synth(&args[0])?;
+        let arg_typ_val = typ.clone().eval(self.as_env());
         let ValKind::SigType { fst_typ, snd_typ } = arg_typ_val.as_ref() else {
-            return Err(TypeError::ExpectedPair { span, got: out_arg.typ }.into());
+            return Err(TypeError::ExpectedPair { span, got: typ.clone() }.into());
         };
 
         let res_typ = match i {
-            Intrinsic::Fst => fst_typ.read_back(&self, Val::universe()),
-            Intrinsic::Snd => {
-                let snd_val = 1;
-                todo!()
+            Eliminator::Fst => fst_typ.read_back(&self, Val::universe()),
+            Eliminator::Snd => {
+                let fst_val = inner
+                    .eval(self.as_env())
+                    .elim_fst();
+                snd_typ
+                    .apply(&[fst_val])
+                    .read_back(&self, Val::universe())
             },
         };
+        let res_inner = match i {
+            Eliminator::Fst => CoreExpr::Fst(Box::new(inner)),
+            Eliminator::Snd => CoreExpr::Snd(Box::new(inner)),
+        };
 
-        todo!()
+        Ok(TypedExpr::new(res_typ, res_inner))
     }
 
     /// Helper function to implement let expressions and let declarations
