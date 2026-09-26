@@ -1,0 +1,32 @@
+data Vec(E: Type)[Nat] {
+    vnil -> Vec(E, Z),
+    vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n))
+}
+
+// Vector concatenation
+fun vcat(
+    E: Type,
+    n: Nat, m: Nat,
+    vn: Vec(E, n), vm: Vec(E, m)
+) -> Vec(E, n + m) {
+    match vn {
+        vnil => vm,
+        // Optionally: 
+        // vcons(e: E, k: Nat, vk: Vec(E, k))
+        vcons(e, k, vk) => {
+            let ind = vcat(E, k, m, vk, vm);
+            vcons(E, e, k, ind)
+        }
+    }
+}
+
+// Make a vector by repeating an element
+fun vrepeat(E: Type, e: E, n: Nat) -> Vec(E, n) {
+    match n {
+        Z => vnil(E),
+        S(k) => {
+            let ind = vrepeat(E, e, k);
+            vcons(E, e, k, ind)
+        }
+    }
+}

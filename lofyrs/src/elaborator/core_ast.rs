@@ -7,7 +7,13 @@ use crate::runtime::{closure::Closure, value::Val};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CoreExpr {
-    /* De Brujin Index */
+    /* Global symbol such as a type constructor */
+    Global {
+        id: usize,
+        typ: Box<CoreExpr>,
+    },
+    /* De Brujin Index that is backed up
+     * by a value in the environment */
     Ind(usize),
     PiType(PiType),
     App {
@@ -18,16 +24,19 @@ pub enum CoreExpr {
         num_args: usize,
         body: Box<CoreExpr>
     },
+    /* Number of arguments includes the
+     * recursive reference to itself */
     RecLambda {
         num_args: usize,
         body: Box<CoreExpr>
     },
     SigType,
-    Fst,
-    Snd,
-    Pair,
-    Constr,
-    TConstr,
+    Fst(Box<CoreExpr>),
+    Snd(Box<CoreExpr>),
+    Pair {
+        fst: Box<CoreExpr>,
+        snd: Box<CoreExpr>
+    },
     Let,
     Match,
     Universe
@@ -38,8 +47,3 @@ pub struct PiType {
     domain: Val,
     range: Closure
 }
-
-/*
-
-
-*/

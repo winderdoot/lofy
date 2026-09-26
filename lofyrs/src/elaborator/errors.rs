@@ -21,16 +21,32 @@ pub enum SemanticError {
         symbols: Vec<Symbol>,
         spans: Vec<SimpleSpan>
     },
+    #[error("{symbol} is an eliminator and cannot be evaluated on it's own")]
+    BareEliminator { 
+        symbol: Symbol,
+        span: SimpleSpan
+    },
+    #[error("{symbol} is an eliminator and must be applied with {num_args} arguments, found: {found}")]
+    InvalidEliminatorApp { 
+        symbol: Symbol,
+        num_args: usize,
+        found: usize,
+        span: SimpleSpan
+    }
 }
 
 #[derive(Error, Debug)]
 pub enum TypeError {
     /* This error needs a custom message that cannot be constructed via 'Display' */
-    #[error("Expression 'val' has type 'got', but 'expected' was expected")]
-    MismatchedTypes{
+    #[error("Expression has type 'got', when 'expected' was expected")]
+    MismatchedTypes {
         span: SimpleSpan,
-        exp: CoreExpr,
         expected: CoreExpr,
+        got: CoreExpr,
+    },
+    #[error("Expression has type 'got', when 'Pair' was expected")]
+    ExpectedPair {
+        span: SimpleSpan,
         got: CoreExpr,
     }
 }
