@@ -1,49 +1,74 @@
-/*  
-- Ctx/Env is a struct containing names, types and values of local symbols.
-    - We could also split it into two structures: Env (names + values) and Ctx (names + types + values).
-    - Symbols that represent variable bindings have the value Val::Neut(Neut).
-
-- Closure struct (used to implement a few things) will have a vector of argument types (CoreExpr) and their names (Symbol).
-    - It will hold an Rc to Ctx that represents the scope of names local to the closure.
-    - Closure::apply will go through a vector of arguments (RawExpr), evaluate each one and append it to it's context and return a Val.
-    - This way the types of the following arguments can depend on the previous ones.
-    - If not all arguments are supplied, then it returns a new closure (wrapped in a Val::Lambda)
-    - Closures will be used to implement Pi/Sigma types. However I am not sure if the multi argument closure fits the use case.
-        - Pi types for example require that we keep type checking every following bind and add it's resulting core expr type to the context.
-          At the end it needs to output the elaborated types.
-        - We might have to make a new method - Closure::check that will do the latter operation.
-
-*/
-
 use std::{fmt::Display, rc::Rc};
 
 use crate::{elaborator::{checker::Typed, context::Env, core_ast::CoreExpr}, runtime::closure::Closure};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Val {
+pub enum ValKind {
     PiType {
-        domain: Rc<Val>,
+        domain: Val,
         range: Closure
     },
     Lambda(Closure),
     /* For this closure, the last bound Ind is the recursive call  */
     RecLambda(Closure),
     SigType {
-        fst_typ: Rc<Val>,
+        fst_typ: Val,
         snd_typ: Closure
     },
     Pair {
-        fst: Rc<Val>,
-        snd: Rc<Val>
+        fst: Val,
+        snd: Val
     },
     Neut {
-        typ: Rc<Val>,
+        typ: Val,
         neut: Neut
     },
     Universe,
 }
 
-impl Display for Val {
+pub type Val = Rc<ValKind>;
+
+pub trait ValMaker {
+    fn pi_type(domain: Val, range: Closure) -> Val;
+    fn lambda(closure: Closure) -> Val;
+    fn rec_lambda(closure: Closure) -> Val;
+    fn sig_type(fst_typ: Val, snd_typ: Closure) -> Val;
+    fn pair(fst: Val, snd: Val) -> Val;
+    fn neut(typ: Val, neut: Neut) -> Val;
+    fn universe() -> Val;
+}
+
+impl ValMaker for Val {
+    fn pi_type(domain: Val, range: Closure) -> Val {
+        Rc::new(ValKind::PiType { domain, range })
+    }
+
+    fn lambda(closure: Closure) -> Val {
+        Rc::new(ValKind::Lambda(closure))
+    }
+
+    fn rec_lambda(closure: Closure) -> Val {
+        Rc::new(ValKind::RecLambda(closure))
+    }
+
+    fn sig_type(fst_typ: Val, snd_typ: Closure) -> Val {
+        Rc::new(ValKind::SigType { fst_typ, snd_typ })
+    }
+
+    fn pair(fst: Val, snd: Val) -> Val {
+        Rc::new(ValKind::Pair { fst, snd })
+    }
+
+    fn neut(typ: Val, neut: Neut) -> Val {
+        Rc::new(ValKind::Neut { typ, neut })
+    }
+
+    fn universe() -> Val {
+        Rc::new(ValKind::Universe)
+    }
+}
+
+impl Display for ValKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         todo!()
     }
@@ -51,37 +76,71 @@ impl Display for Val {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// A wrapper around a neutral expression that makes it act as a value.
-pub enum Neut {
+pub enum NeutKind {
     /* Global neutral such as a user defined type */
     Global(usize),
     /* Local binder with a De Brujin Index that
      * isn't backed up by a value in the environment yet */
     Ind(usize),
     App {
-        fun: Rc<Neut>,
+        fun: Neut,
         args: Rc<[TypedVal]>
     },
     Fst {
-        pair: Rc<Neut>
+        pair: Neut
     },
     Snd {
-        pair: Rc<Neut>
+        pair: Neut
+    }
+}
+
+pub type Neut = Rc<NeutKind>;
+
+pub trait NeutMaker {
+    fn global(id: usize) -> Neut;
+    fn ind(id: usize) -> Neut;
+    fn app(fun: Neut, args: Rc<[TypedVal]>) -> Neut;
+    fn fst(pair: Neut) -> Neut;
+    fn snd(pair: Neut) -> Neut;
+}
+
+impl NeutMaker for Neut {
+    fn global(id: usize) -> Neut {
+        Rc::new(NeutKind::Global(id))
+    }
+
+    fn ind(id: usize) -> Neut {
+        Rc::new(NeutKind::Ind(id))
+    }
+
+    fn app(fun: Neut, args: Rc<[TypedVal]>) -> Neut {
+        Rc::new(NeutKind::App { fun, args })
+    }
+
+    fn fst(pair: Neut) -> Neut {
+        Rc::new(NeutKind::Fst { pair })
+    }
+
+    fn snd(pair: Neut) -> Neut {
+        Rc::new(NeutKind::Snd { pair })
     }
 }
 
 pub type TypedVal = Typed<Val>;
 
 pub trait Eval {
-    fn eval(self, env: &[Val]) -> Val;
+    fn eval(&self, env: &[Val]) -> Val;
 }
 
 impl Eval for CoreExpr {
     /* Fill out a branch once we decided what the CoreExpression variant looks like.
      * Type checking/elaboration goes first.  */
-    fn eval(self, env: &[Val]) -> Val {
+    fn eval(&self, env: &[Val]) -> Val {
         match self {
-            CoreExpr::Ind(i) => env.lookup(i),
-            CoreExpr::Global { id, typ } => Val::Neut { typ: Rc::from(typ.eval(env)), neut: Neut::Global(id) },
+            CoreExpr::Ind(i) => env.lookup(*i),
+            CoreExpr::Global { id, typ } => {
+                Val::neut(typ.eval(env), Neut::global(*id))
+            },
             CoreExpr::PiType(pi_type) => todo!(),
             CoreExpr::App { exp, args } => {
                 let exp_val = exp.eval(env);
@@ -90,7 +149,8 @@ impl Eval for CoreExpr {
                     .map(|a| a.eval(env))
                     .collect::<Vec<_>>();
 
-                exp_val.elim_app(arg_vals)
+                // exp_val.elim_app(arg_vals)
+                todo!()
             }
             CoreExpr::Lambda { num_args, body } => todo!(),
             CoreExpr::RecLambda { num_args, body } => todo!(),
@@ -105,31 +165,39 @@ impl Eval for CoreExpr {
     }
 }
 
-impl Val {
-    pub fn elim_app(self, mut args: Vec<Val>) -> Val {
-        match self {
-            Val::Lambda(closure) => closure.apply(&args),
-            Val::RecLambda(closure) => {
-                args.push(Val::RecLambda(closure.clone()));
+pub trait Elim
+    where Self: Sized
+{
+    fn elim_app(&self, args: Vec<Self>) -> Self;
+    fn elim_fst(&self) -> Self;
+    fn elim_snd(&self) -> Self;
+}
+
+impl Elim for Val {
+    fn elim_app(&self, mut args: Vec<Val>) -> Val {
+        match self.as_ref() {  
+            ValKind::Lambda(closure) => closure.apply(&args),
+            ValKind::RecLambda(closure) => {
+                args.push(Val::rec_lambda(closure.clone()));
                 closure.apply(&args)
             },
-            Val::Neut { typ, neut } => todo!(),
+            ValKind::Neut { typ, neut } => todo!(),
             _ => panic!("Value is not callable. Type checker failed."),
         }
     }
 
-    pub fn elim_fst(self) -> Rc<Val> {
-        match self {
-            Val::Pair { fst, snd } => fst,
-            Val::Neut { typ, neut } => todo!(),
+    fn elim_fst(&self) -> Rc<ValKind> {
+        match self.as_ref() {
+            ValKind::Pair { fst, snd } => todo!(),
+            ValKind::Neut { typ, neut } => todo!(),
             _ => panic!("Value is not a pair. Type checker failed."),
         }
     }
 
-    pub fn elim_snd(self) -> Rc<Val> {
-        match self {
-            Val::Pair { fst, snd } => todo!(),
-            Val::Neut { typ, neut } => todo!(),
+    fn elim_snd(&self) -> Rc<ValKind> {
+        match self.as_ref() {
+            ValKind::Pair { fst, snd } => todo!(),
+            ValKind::Neut { typ, neut } => todo!(),
             _ => panic!("Value is not a pair. Type checker failed."),
         }
     }

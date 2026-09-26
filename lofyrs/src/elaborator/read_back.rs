@@ -1,4 +1,4 @@
-use crate::{elaborator::{context::Ctx, core_ast::CoreExpr}, runtime::value::{Neut, TypedVal, Val}};
+use crate::{elaborator::{context::Ctx, core_ast::CoreExpr}, runtime::value::{Neut, Val}};
 
 pub trait ReadBackVal {
     fn read_back(&self, ctx: &Ctx, t: Val) -> CoreExpr;

@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::{common::interner::Symbol, elaborator::core_ast::CoreExpr, runtime::{errors::RuntimeErr, value::{Eval, Val}}};
+use crate::{common::interner::Symbol, elaborator::core_ast::CoreExpr, runtime::{errors::RuntimeErr, value::{Eval, Val, ValKind}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Closure {
@@ -22,7 +22,7 @@ impl Closure {
 
     /// Transform a closure value into a new value using a valid argument list.
     /// This function assumes that the callability has already been type checked.
-    pub fn apply(self, args: &[Val]) -> Val {
+    pub fn apply(&self, args: &[Val]) -> Val {
         if args.len() == 0 {
             panic!("Missing call argument. Type checker should prevent this");
         }
@@ -38,13 +38,13 @@ impl Closure {
             let mut env = self.env.to_vec();
             env.extend_from_slice(args);
 
-            Val::Lambda(
+            Rc::new(ValKind::Lambda(
                 Closure {
                     env: Rc::from(env),
                     arg_num: self.arg_num - args.len(),
-                    body: self.body
+                    body: self.body.clone()
                 }
-            )
+            ))
         }
         /* Too many arguments - disallow application.
          * This is to enforce using regular nested application in a situation like this:
