@@ -1,13 +1,14 @@
 use std::collections::HashMap;
-use std::ops::Add;
 use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
+use itertools::Itertools;
 use crate::common::interner::*;
+use crate::elaborator::globals::{GlobalCtx, GlobalId};
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
-use crate::elaborator::{checker::*, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
+use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
 use crate::parser::ast::*;
-use crate::runtime::{closure::Closure, value::*};
+use crate::runtime::{value::*};
 
 /// Special identifiers which are implemented by the interpreter
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -44,10 +45,9 @@ pub struct Ctx {
     map: HashMap<Symbol, Vec<usize>>,
     /* List of symbols present in each scope */
     scope_symbols: Vec<Vec<Symbol>>,
-    sym_to_intrinsic: HashMap<Symbol, Eliminator>,
+    sym_to_elim: HashMap<Symbol, Eliminator>,
     sugar_to_sym: HashMap<SugarSym, Symbol>,
-    /* Counter of global symbols */
-    globals: usize
+    pub globals: GlobalCtx
 }
 
 /// Basic context operations and translating de Brujin indices
@@ -55,8 +55,6 @@ impl Ctx {
     pub fn insert_builtins(&mut self, interner: &mut Interner) {
         let add = interner.get_or_intern("add");
         let mul = interner.get_or_intern("mul");
-        // let zero = interner.get_or_intern("Z");
-        // let succ = interner.get_or_intern("S");
 
         self.sugar_to_sym.insert(SugarSym::Add, add);
         self.sugar_to_sym.insert(SugarSym::Mul, mul);
@@ -64,12 +62,12 @@ impl Ctx {
         let fst = interner.get_or_intern("fst");
         let snd = interner.get_or_intern("snd");
 
-        self.sym_to_intrinsic.insert(fst, Eliminator::Fst);
-        self.sym_to_intrinsic.insert(snd, Eliminator::Snd);
+        self.sym_to_elim.insert(fst, Eliminator::Fst);
+        self.sym_to_elim.insert(snd, Eliminator::Snd);
     }
 
     pub fn is_eliminator(&self, sym: &Symbol) -> Option<Eliminator> {
-        self.sym_to_intrinsic.get(sym).cloned()
+        self.sym_to_elim.get(sym).cloned()
     }
 
     pub fn desugar(&self, sugar: &SugarSym) -> Symbol {
@@ -125,12 +123,6 @@ impl Ctx {
         self.types.push(typ);
     }
 
-    /// Define a global symbol and return it's index.
-    /// Global symbols are unsocped and aren't backed by De Brujin Indices.
-    pub fn define_global(&mut self) -> usize {
-        self.globals.add(1)
-    }
-
     pub fn sym_to_ind(&self, sym: Symbol) -> Option<usize> {
         let Some(vec) = self.map.get(&sym) else {
             return None;
@@ -153,7 +145,7 @@ impl Ctx {
         self.vals.as_slice()
     }
 
-    pub fn clone_env(&self) -> Rc<[Val]> {
+    pub fn rc_env(&self) -> Rc<[Val]> {
         Rc::from(self.vals.as_slice())
     }
 }
@@ -188,11 +180,222 @@ impl Ctx {
         self.define_unique(name.inner, fun_val, fun_typ_val)
     }
 
+    fn match_expr_to_data_type(&mut self, target: &Spanned<Expr>, ct_global: GlobalId, params: &[Symbol]) -> Result<CoreExpr, ElaborationError> {
+        let target_out = self.check(&target, Val::universe())?;
+        let target_val = target_out.eval(self.as_env());
+        let target_ret = target_val.read_back(&self, Val::universe());
+
+        /* We have to ensure that:
+         * 1. The expression returned by a DC is a Type
+         * 2. The expressions value is a neutral application of the TC
+         * Note: Ctx::check already ensures that the types of the values
+         * in the application are correct. We still need to check that each 
+         * argument that corresponds to a parameter is excatly the same as
+         * in the declaration of the type. */
+
+        let ValKind::Neut { typ: _, neut } = target_val.as_ref() else {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: "a neutral".to_string(),
+                got: target_ret.clone() 
+            }.into());
+        };
+        let NeutKind::App { fun, args } = neut.as_ref() else {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: "a neutral application".to_string(),
+                got: target_ret.clone() 
+            }.into());
+        };
+        let NeutKind::Global(glob) = fun.as_ref() else {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: format!("global '{}'", ct_global),
+                got: target_ret.clone() 
+            }.into());
+        };
+        if *glob != ct_global {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: format!("global '{}'", ct_global),
+                got: target_ret.clone() 
+            }.into());
+        }
+        if args.len() != params.len() {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: format!("'{}' parameters", params.len()),
+                got: target_ret.clone() 
+            }.into());
+        }
+        
+        let errs = args
+            .iter()
+            .zip(params.iter())
+            .filter_map(|(arg, param)| {
+                let i = self.sym_to_ind(*param).unwrap();
+                let expected = TypedVal::new(self.typ(i), self.val(i));
+                if *arg != expected {
+                    return Some(ValueError::ExpectedStr {
+                        span: target.span,
+                        expected: format!("'{}' parameters", params.len()),
+                        got: target_ret.clone() 
+                    }.into());
+                }
+                None
+            })
+            .collect::<Vec<ElaborationError>>();
+
+        if errs.len() != 0 {
+            Err(ElaborationError::Many(errs))
+        } else {
+            Ok(target_ret)
+        }
+    }
+
     pub fn parse_data_decl(&mut self, decl: &DataDecl, span: SimpleSpan) -> Result<(), ElaborationError> {
         let DataDecl { name, params, indices, makers } = decl;
+        let prev_env = self.as_env().to_vec();
+
+        /* Begin new scope and go over all parameters/indices, checking their types */
+        self.enter_scope();
+
+        let mut arg_types = vec![];
+        let mut param_names = vec![];
+        /* Introduce all parameters and check their types */
+        for spanned_arg in params {
+            let Spanned { inner: arg, span } = spanned_arg;
+            let FullArg { name: arg_name, typ: arg_typ } = arg;
+            let out_arg_type = self.check(arg_typ, Val::universe())?;
+            let arg_typ_val = out_arg_type.eval(self.as_env());
+
+            let arg_val = Val::neut(arg_typ_val.clone(), Neut::ind(0));
+            self.define_unique(arg_name.inner, arg_val, arg_typ_val.clone())?;
+
+            arg_types.push(arg_typ_val);
+            param_names.push(arg_name.inner);
+        }
+        /* Indices are not brought into scope, but still need their types checked */
+        for arg_typ in indices {
+            let out_arg_type = self.check(arg_typ, Val::universe())?;
+            let arg_typ_val = out_arg_type.eval(self.as_env());
+            
+            arg_types.push(arg_typ_val);
+        }
+
+        let tconstr_glob = self.globals.define(**name);
+        let tconstr_typ = self.calc_fun_type(&prev_env, &arg_types, &CoreExpr::Universe);
+        let tconstr_val = Val::neut(tconstr_typ.clone(), Neut::global(tconstr_glob));
+
+        /* Temporarily insert the type constructor into context.
+         * This is so that individual data constructors can make use of
+         * it's type and value. It will be dropped with the declaration scope
+         * and reintroduced later. The data constructors don't mind this as the type and value
+         * will remain consistent with the new definitions that happen at the end of this function. */
+
+        self.define_unique(name.inner, tconstr_val.clone(), tconstr_typ.clone())?;
+
+        /* Save an environment that will be used to define data maker function types.
+         * It contains the De Brujin Index of the data type definition. */
+        let dt_env = self.rc_env();
+
+        /* Save types and values for all data constructors. They will be properly defined,
+         * once we exit the declaration scope. */
+        let mut maker_globs = vec![];
+        let mut maker_types = vec![];
+        let mut maker_vals = vec![];
+        let mut maker_names = vec![];
+
+        for maker in makers {
+            /* Each data constructor has it's own scope for
+             * introducing new binders */
+            self.enter_scope();
+
+            let DataMaker { name: maker_name, args, target } = &**maker;
+            let mut maker_arg_types = vec![];
+
+            /* If an argument is named then we introduce it into scope,
+             * collect the type anyway. */
+            for arg in args {
+                let Spanned { inner, span: _ } = arg;
+                let AnonArg { name, typ } = inner;
+                let out_arg_type = self.check(typ, Val::universe())?;
+                let arg_typ_val = out_arg_type.eval(self.as_env());
+
+                if let Some(name) = name {
+                    let arg_val = Val::neut(arg_typ_val.clone(), Neut::ind(0));
+                    self.define_unique(name.inner, arg_val, arg_typ_val.clone())?;
+                }
+
+                maker_arg_types.push(arg_typ_val);
+            }
+
+            /* If provided, get the returned type of the data constructor */
+            let target = target
+                .as_ref()
+                .map(|target| {
+                    Ok(self.match_expr_to_data_type(&target, tconstr_glob, &param_names)?)
+                })
+                /* If not, get it by taking the value of the type constructor
+                 * and applying a list of it's parameters to itself */
+                .unwrap_or_else(|| {
+                    if indices.len() != 0 {
+                        return Err(TypeError::DataMakerReturnTypeMissing {
+                            whole: span,
+                            type_constr: name.span,
+                            data_constr: maker_name.span 
+                        }.into())
+                    }
+                    
+                    let tc_typed_params = param_names 
+                        .iter()
+                        .map(|name| {
+                            let i = self.sym_to_ind(*name).unwrap();
+                            TypedVal::new(self.typ(i), self.val(i))
+                        })
+                        .collect::<Vec<_>>();
+                    
+                    let target_val = Val::neut(Val::universe(), Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params)));
+                    let target_out = target_val.read_back(&self, Val::universe());
+                    
+                    Ok::<CoreExpr, ElaborationError>(target_out)
+                })?;
+
+            /* Create the type signature of the data constructor, prepending parameters from 
+                * the top of the data type declaration. */
+            let dconstr_glob = self.globals.define(**maker_name);
+            let dconstr_typ = self.calc_fun_type(&dt_env, &maker_arg_types, &target);
+            let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
+
+            /* Save information about each data constructor so that they can be remade after we exit the declaration scope. */
+            maker_globs.push(dconstr_glob);
+            maker_types.push(dconstr_typ);
+            maker_vals.push(dconstr_val);
+            maker_names.push(maker_name);
+                
+            self.exit_scope();
+        }
+
+        self.exit_scope();
+
+        /* Redefine type constructor */
+        self.define_unique(name.inner, tconstr_val, tconstr_typ)?;
+        self.globals.add_type_constructor(tconstr_glob, maker_globs);
         
-        
-        todo!()
+        let errs = maker_names
+            .into_iter()
+            .zip(maker_vals.into_iter())
+            .zip(maker_types.into_iter())
+            .filter_map(|((name, val), typ)| {
+                self.define_unique(**name, val, typ).err()
+            })
+            .collect::<Vec<_>>();
+    
+        if errs.len() != 0 {
+            Err(ElaborationError::Many(errs))
+        } else {
+            Ok(())
+        }
     }
 
     pub fn parse_definitions(&mut self, symbols: &SymbolTable) -> Result<(), ElaborationError> {
@@ -216,7 +419,7 @@ impl Ctx {
                         let is_recursive = symbols.recursive.contains(&fun_decl.name);
                         self.parse_fun_decl(fun_decl, def.span, is_recursive)
                     },
-                    Definition::Data(data_decl) => todo!(),
+                    Definition::Data(data_decl) => self.parse_data_decl(data_decl, def.span),
                 };
 
                 Some(res)
@@ -249,7 +452,7 @@ impl Ctx {
             .expressions
             .into_iter()
             .for_each(|e| {
-                let env = self.clone_env();
+                let env = self.rc_env();
                 /* This is sad. Fix this? (;_;) */
                 let cloned = Spanned { inner: e.inner.clone(), span: e.span };
 
@@ -261,6 +464,8 @@ impl Ctx {
                     Err(err) => todo!("Print error report with ariadne"),
                 }
             })
+
+            
     }
 }
 

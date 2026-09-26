@@ -49,9 +49,7 @@ impl TypeChecker for Ctx {
                 if let Some(_) = self.is_eliminator(symbol) {
                     return Err(SemanticError::BareEliminator { symbol: symbol.clone(), span: e.span }.into())
                 }
-                /* Check for globals first  */
-                // TODO
-
+                
                 /* Lookup De Brujin Index */
                 let Some(ind) = self.sym_to_ind(*symbol) else {
                     return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
@@ -112,7 +110,7 @@ impl Ctx {
         let TypedExpr { typ, inner } = self.synth(&args[0])?;
         let arg_typ_val = typ.clone().eval(self.as_env());
         let ValKind::SigType { fst_typ, snd_typ } = arg_typ_val.as_ref() else {
-            return Err(TypeError::ExpectedPair { span, got: typ.clone() }.into());
+            return Err(TypeError::ExpectedStr { expected: "Pair".to_string(),span, got: typ.clone() }.into());
         };
 
         let res_typ = match i {
@@ -147,15 +145,15 @@ impl Ctx {
                 Err(err) => return Err(err)
             };
             if out_hint != out_typ {
-                return Err(TypeError::MismatchedTypes { span: def.span, expected: out_hint, got: out_typ }.into())
+                return Err(TypeError::ExpectedExpr { span: def.span, expected: out_hint, got: out_typ }.into())
             }
         }
         
         Ok(TypedExpr::new(out_typ, out_exp))
     }
 
-    /// Returns a nested PiType based on a CoreExpr return type
-    fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Val], range: &CoreExpr) -> Val {
+    /// Returns a nested PiType based on a CoreExpr return type (that uses Introduced De Brujin Indices)
+    pub fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Val], range: &CoreExpr) -> Val {
         let inner_pitype = Val::pi_type( 
             arg_types.last().unwrap().clone(),
             Closure::wrap_expr(clean_env, 1, range.clone())
