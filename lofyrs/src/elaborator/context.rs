@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::Add;
 use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
@@ -8,36 +9,67 @@ use crate::elaborator::{checker::*, errors::*, read_back::{ReadBackNeut, ReadBac
 use crate::parser::ast::*;
 use crate::runtime::{closure::Closure, value::*};
 
+/// Special identifiers which are implemented by the interpreter
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Intrinsic {
+    Fst,
+    Snd
+}
+
+// Symbols that are syntax sugar and map onto symbols defined in lofy_lib
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
+pub enum SugarSym {
+    Add,
+    Mul
+}
+
+impl SugarSym {
+    pub fn from_binop(op: BinOp) -> Self {
+        match op {
+            BinOp::Add => Self::Add,
+            BinOp::Mul => Self::Mul,
+        }
+    }
+}
+
 /// Structure that contains type and value information. Used to translate symbols to De Brujin
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
 pub struct Ctx {
+    /* Value/type stacks representing a growing environment*/
     vals: Vec<Val>,
     types: Vec<Val>,
-    /* Symbol -> List of stack depths for each shadowing definitions */
+    /* Symbol -> List of stack depths for each shadowing definition */
     map: HashMap<Symbol, Vec<usize>>,
-    /* List of symbols present in a scope */
+    /* List of symbols present in each scope */
     scope_symbols: Vec<Vec<Symbol>>,
-    built_ins: HashMap<String, Symbol>
+    sym_to_intrinsic: HashMap<Symbol, Intrinsic>,
+    sugar_to_sym: HashMap<SugarSym, Symbol>,
+    /* Counter of global symbols */
+    globals: usize
 }
 
 /// Basic context operations and translating de Brujin indices
 impl Ctx {
     pub fn insert_builtins(&mut self, interner: &mut Interner) {
-        let nat_name = "Nat".to_string();
-        let add_name = "add".to_string();
-        let mul_name = "mul".to_string();
+        let add = interner.get_or_intern("add");
+        let mul = interner.get_or_intern("mul");
 
-        let nat = interner.get_or_intern(&nat_name);
-        let add = interner.get_or_intern(&add_name);
-        let mul = interner.get_or_intern(&mul_name);
+        self.sugar_to_sym.insert(SugarSym::Add, add);
+        self.sugar_to_sym.insert(SugarSym::Mul, mul);
 
-        self.built_ins.insert(nat_name, nat);
-        self.built_ins.insert(add_name, add);
-        self.built_ins.insert(mul_name, mul);
+        let fst = interner.get_or_intern("fst");
+        let snd = interner.get_or_intern("snd");
+
+        self.sym_to_intrinsic.insert(fst, Intrinsic::Fst);
+        self.sym_to_intrinsic.insert(snd, Intrinsic::Snd);
     }
 
-    pub fn builtin_sym(&self, str: &str) -> Option<&Symbol> {
-        self.built_ins.get(str)
+    pub fn is_intrinsic(&self, sym: &Symbol) -> Option<Intrinsic> {
+        self.sym_to_intrinsic.get(sym).cloned()
+    }
+
+    pub fn desugar(&self, sugar: &SugarSym) -> Symbol {
+        self.sugar_to_sym[sugar]
     }
 
     pub fn len(&self) -> usize {
@@ -61,7 +93,9 @@ impl Ctx {
         }
     }
 
-    /// Define a new symbol in the context, maxing it's current De Brujin Index 0. The index will change as more symbols are introduced. Duplicate symbols will return an Err
+    /// Define a new symbol in the current scope, maxing it's current De Brujin Index 0. 
+    /// The index will change as more symbols are introduced.
+    /// If a symbol with this name already exists, return an Err.
     pub fn define_unique(&mut self, sym: Symbol, val: Val, typ: Val) -> Result<(), ElaborationError> {
         let len = self.len();
         if self.map.contains_key(&sym) {
@@ -76,7 +110,7 @@ impl Ctx {
         Ok(())
     }
 
-    /// Define a new symbol in the context, maxing it's current De Brujin Index 0. The index will change as more symbols are introduced
+    /// Define a new symbol in the current scope, maxing it's current De Brujin Index 0. The index will change as more symbols are introduced
     pub fn define(&mut self, sym: Symbol, val: Val, typ: Val) {
         let len = self.len();
         self.map.entry(sym).or_default().push(len);
@@ -85,6 +119,12 @@ impl Ctx {
         }
         self.vals.push(val);
         self.types.push(typ);
+    }
+
+    /// Define a global symbol and return it's index.
+    /// Global symbols are unsocped and aren't backed by De Brujin Indices.
+    pub fn define_global(&mut self) -> usize {
+        self.globals.add(1)
     }
 
     pub fn sym_to_ind(&self, sym: Symbol) -> Option<usize> {
@@ -99,11 +139,6 @@ impl Ctx {
 
     pub fn val(&self, ind: usize) -> Val {
         self.vals[self.len() - ind - 1].clone()
-    }
-
-    pub fn swap_val(&mut self, ind: usize, val: Val) {
-        let len = self.len();
-        self.vals[len - ind - 1] = val;
     }
 
     pub fn typ(&self, ind: usize) -> Val {
@@ -150,6 +185,9 @@ impl Ctx {
     }
 
     pub fn parse_data_decl(&mut self, decl: &DataDecl, span: SimpleSpan) -> Result<(), ElaborationError> {
+        let DataDecl { name, params, indices, makers } = decl;
+        
+        
         todo!()
     }
 

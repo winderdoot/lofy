@@ -21,14 +21,21 @@ use crate::{elaborator::{checker::Typed, context::Env, core_ast::CoreExpr}, runt
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Val {
-    PiType(PiType),
+    PiType {
+        domain: Rc<Val>,
+        range: Closure
+    },
     Lambda(Closure),
     /* For this closure, the last bound Ind is the recursive call  */
     RecLambda(Closure),
-    SigType,
-    Pair,
-    Constr,
-    TConstr,
+    SigType {
+        fst_typ: Rc<Val>,
+        snd_typ: Closure
+    },
+    Pair {
+        fst: Rc<Val>,
+        snd: Rc<Val>
+    },
     Neut {
         typ: Rc<Val>,
         neut: Neut
@@ -45,6 +52,10 @@ impl Display for Val {
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// A wrapper around a neutral expression that makes it act as a value.
 pub enum Neut {
+    /* Global neutral such as a user defined type */
+    Global(usize),
+    /* Local binder with a De Brujin Index that
+     * isn't backed up by a value in the environment yet */
     Ind(usize),
     App {
         fun: Rc<Neut>,
@@ -56,12 +67,6 @@ pub enum Neut {
     Snd {
         pair: Rc<Neut>
     }
-}
-
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct PiType {
-    pub domain: Rc<Val>,
-    pub range: Closure
 }
 
 pub type TypedVal = Typed<Val>;
@@ -76,34 +81,56 @@ impl Eval for CoreExpr {
     fn eval(self, env: &[Val]) -> Val {
         match self {
             CoreExpr::Ind(i) => env.lookup(i),
+            CoreExpr::Global { id, typ } => Val::Neut { typ: Rc::from(typ.eval(env)), neut: Neut::Global(id) },
             CoreExpr::PiType(pi_type) => todo!(),
             CoreExpr::App { exp, args } => {
                 let exp_val = exp.eval(env);
-                let mut arg_vals = args
+                let arg_vals = args
                     .into_iter()
                     .map(|a| a.eval(env))
                     .collect::<Vec<_>>();
 
-                match exp_val {
-                    Val::Lambda(closure) => closure.apply(&arg_vals),
-                    Val::RecLambda(closure) => {
-                        arg_vals.push(Val::RecLambda(closure.clone()));
-                        closure.apply(&arg_vals)
-                    },
-                    _ => panic!("Value is not callable. Type checker failed."),
-                }
+                exp_val.elim_app(arg_vals)
             }
             CoreExpr::Lambda { num_args, body } => todo!(),
             CoreExpr::RecLambda { num_args, body } => todo!(),
             CoreExpr::SigType => todo!(),
-            CoreExpr::Fst => todo!(),
-            CoreExpr::Snd => todo!(),
-            CoreExpr::Pair => todo!(),
-            CoreExpr::Constr => todo!(),
-            CoreExpr::TConstr => todo!(),
+            CoreExpr::Pair { fst, snd } => todo!(),
+            CoreExpr::Fst(core_expr) => todo!(),
+            CoreExpr::Snd(core_expr) => todo!(),
             CoreExpr::Let => todo!(),
             CoreExpr::Match => todo!(),
             CoreExpr::Universe => todo!(),
+        }
+    }
+}
+
+impl Val {
+    pub fn elim_app(self, mut args: Vec<Val>) -> Val {
+        match self {
+            Val::Lambda(closure) => closure.apply(&args),
+            Val::RecLambda(closure) => {
+                args.push(Val::RecLambda(closure.clone()));
+                closure.apply(&args)
+            },
+            Val::Neut { typ, neut } => todo!(),
+            _ => panic!("Value is not callable. Type checker failed."),
+        }
+    }
+
+    pub fn elim_fst(self) -> Rc<Val> {
+        match self {
+            Val::Pair { fst, snd } => fst,
+            Val::Neut { typ, neut } => todo!(),
+            _ => panic!("Value is not a pair. Type checker failed."),
+        }
+    }
+
+    pub fn elim_snd(self) -> Rc<Val> {
+        match self {
+            Val::Pair { fst, snd } => todo!(),
+            Val::Neut { typ, neut } => todo!(),
+            _ => panic!("Value is not a pair. Type checker failed."),
         }
     }
 }

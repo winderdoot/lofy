@@ -3,10 +3,12 @@ use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 
+use crate::elaborator::context::Intrinsic;
 use crate::runtime::closure::Closure;
+use crate::runtime::value::Val::Universe;
 use crate::{common::interner::Symbol};
 use crate::parser::ast::{Expr, LetDecl, FullArg};
-use crate::runtime::value::{Eval, Neut, PiType, Val};
+use crate::runtime::value::{Eval, Neut, Val};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
@@ -44,6 +46,12 @@ impl TypeChecker for Ctx {
                 todo!()
             },
             Expr::Ident(symbol) => {
+                /* Check if it's an intrinsic: */
+                if let Some(_) = self.is_intrinsic(symbol) {
+                    return Err(SemanticError::BareEliminator { symbol: symbol.clone(), span: e.span }.into())
+                }
+
+                /* Lookup De Brujin Index */
                 let Some(ind) = self.sym_to_ind(*symbol) else {
                     return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
                 };
@@ -66,15 +74,21 @@ impl TypeChecker for Ctx {
                 Ok(expr_out)
             },
             Expr::BinOp { operation, left, right } => todo!(),
-            Expr::Application { exp, args } => todo!(),
             Expr::PiType { args, target } => todo!(),
-            Expr::SigmaType { arg, target } => todo!(),
-            Expr::Match { target, branches } => todo!(),
             Expr::Lambda { args, target, body } => {
-                /* TODO: First synthesize lambda. Refactor the fun decl function. Then do T/D Constructors */
                 Ok(self.synth_fun(None, args, target.as_deref(), body, false)?)
             },
+            Expr::Application { exp, args } => {
+                /* Special case: check for fst() and snd() */
+                if let Expr::Ident(sym) = &***exp && let Some(intrinsic) = self.is_intrinsic(sym) {
+                    return self.synth_intrinsic_app(*sym, e.span, &intrinsic, &args);
+                }
+
+                todo!()
+            },
+            Expr::SigmaType { arg, target } => todo!(),
             Expr::Pair { fst, snd } => todo!(),
+            Expr::Match { target, branches } => todo!(),
         }
     }
 
@@ -84,6 +98,33 @@ impl TypeChecker for Ctx {
 }
 
 impl Ctx {
+    fn synth_intrinsic_app(
+        &mut self,
+        symbol: Symbol, span: SimpleSpan,
+        i: &Intrinsic, 
+        args: &[Spanned<Expr>]
+    ) -> Result<TypedExpr, ElaborationError> {
+        if args.len() != 1 {
+            return Err(SemanticError::InvalidEliminatorApp { symbol, num_args: 1, found: args.len(), span }.into())
+        }
+
+        let out_arg = self.synth(&args[0])?;
+        let arg_typ_val = out_arg.typ.clone().eval(self.as_env());
+        let Val::SigType { fst_typ, snd_typ } = arg_typ_val else {
+            return Err(TypeError::ExpectedPair { span, got: out_arg.typ }.into());
+        };
+
+        let res_typ = match i {
+            Intrinsic::Fst => fst_typ.read_back(&self, Val::Universe),
+            Intrinsic::Snd => {
+                let snd_val = 1;
+                todo!()
+            },
+        };
+
+        todo!()
+    }
+
     /// Helper function to implement let expressions and let declarations
     pub fn synth_let(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<TypedExpr, ElaborationError> {
         let LetDecl { name: _, typ: typ_hint, def } = decl;
@@ -97,7 +138,7 @@ impl Ctx {
                 Err(err) => return Err(err)
             };
             if out_hint != out_typ {
-                return Err(TypeError::MismatchedTypes { span, exp: out_exp, expected: out_hint, got: out_typ }.into())
+                return Err(TypeError::MismatchedTypes { span: def.span, expected: out_hint, got: out_typ }.into())
             }
         }
         
@@ -106,20 +147,20 @@ impl Ctx {
 
     /// Returns a nested PiType based on a CoreExpr return type
     fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Val], range: &CoreExpr) -> Val {
-        let inner_pitype = Val::PiType(PiType { 
+        let inner_pitype = Val::PiType { 
             domain: Rc::new(arg_types.last().unwrap().clone()),
             range: Closure::wrap_expr(clean_env, 1, range.clone())
-        });
+        };
 
         arg_types
             .into_iter()
             .rev()
             .skip(1)
             .fold(inner_pitype, |acc, typ| {
-                Val::PiType(PiType {
+                Val::PiType {
                     domain: Rc::new(typ.clone()),
                     range: Closure::wrap_expr(clean_env, 1, acc.read_back(self, Val::Universe))
-                })
+                }
             })
     }
 
