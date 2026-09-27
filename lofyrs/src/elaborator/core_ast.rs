@@ -10,7 +10,10 @@ pub enum CoreExpr {
     /* De Brujin Index that is backed up by a value in the environment.
      * Represents both global and local bindings. */
     Ind(usize),
-    PiType(PiType),
+    PiType {
+        domain: Box<CoreExpr>,
+        range: Box<CoreExpr>
+    },
     App {
         exp: Box<CoreExpr>,
         args: Vec<CoreExpr>
@@ -35,10 +38,4 @@ pub enum CoreExpr {
     Let,
     Match,
     Universe
-}
-
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct PiType {
-    domain: ValKind,
-    range: Closure
 }

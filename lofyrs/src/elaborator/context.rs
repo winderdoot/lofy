@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
@@ -7,7 +8,7 @@ use crate::common::interner::*;
 use crate::elaborator::globals::{GlobalCtx, GlobalId};
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
-use crate::parser::ast::*;
+use crate::parser::{DUMMY, ast::*};
 use crate::runtime::{value::*};
 
 /// Special identifiers which are implemented by the interpreter
@@ -18,7 +19,7 @@ pub enum Eliminator {
 }
 
 /// Structure that contains type and value information. Used to translate symbols to De Brujin
-#[derive(Default, Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Ctx {
     /* Value/type stacks representing a growing environment*/
     vals: Vec<Val>,
@@ -29,6 +30,18 @@ pub struct Ctx {
     scope_symbols: Vec<Vec<Symbol>>,
     sym_to_elim: HashMap<Symbol, Eliminator>,
     pub globals: GlobalCtx
+}
+
+impl Default for Ctx {
+    fn default() -> Self {
+        Self { 
+            vals: Default::default(), 
+            types: Default::default(),
+            map: Default::default(),
+            scope_symbols: Default::default(),
+            sym_to_elim: Default::default(),
+            globals: Default::default() }
+    }
 }
 
 /// Basic context operations and translating de Brujin indices

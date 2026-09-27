@@ -6,7 +6,7 @@ use chumsky::span::{SimpleSpan, Spanned};
 use crate::elaborator::context::{Eliminator};
 use crate::runtime::closure::Closure;
 use crate::{common::interner::Symbol};
-use crate::parser::ast::{BinOp, Expr, FullArg, LetDecl, with_span};
+use crate::parser::ast::{AnonArg, BinOp, Expr, FullArg, LetDecl, with_span};
 use crate::runtime::value::{Elim, Eval, Neut, NeutMaker, Val, ValKind, ValMaker};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
 
@@ -67,7 +67,9 @@ impl TypeChecker for Ctx {
 
                 Ok(expr_out)
             },
-            Expr::PiType { args, target } => todo!(),
+            Expr::PiType { args, target } => {
+                self.synth_pi_type(args, target)
+            },
             Expr::Lambda { args, target, body } => {
                 Ok(self.synth_fun(None, args, target.as_deref(), body, false)?)
             },
@@ -91,6 +93,54 @@ impl TypeChecker for Ctx {
 }
 
 impl Ctx {
+    fn synth_pi_type(
+            &mut self,
+            args: &Vec<Spanned<AnonArg>>,
+            target: &Spanned<Expr>
+        ) -> Result<TypedExpr, ElaborationError> {
+        self.enter_scope();
+
+        let mut arg_types = vec![];
+        for arg in args {
+            let Spanned { inner: arg, span } = arg;
+            let AnonArg { name, typ } = arg;
+            let out_arg_type = self.check(typ, Val::universe())?;
+
+            let env = self.as_env();
+            let arg_typ = out_arg_type.eval(&env);
+            let arg_val = Val::neut(arg_typ.clone(), Neut::ind(0));
+
+            /* TODO:
+            Rethink how symbols are defined and shadowed. Do we want to allow shadowing here?
+            Maybe add a parameter that marks if a symbol can be shadowed in the future. */
+            if let Some(name) = name {
+                self.define_unique(**name, arg_val, arg_typ.clone())?;
+            }
+            
+            arg_types.push(out_arg_type);
+        }
+
+        let range = self.check(target, Val::universe())?;
+        let inner = CoreExpr::PiType {
+            domain: Box::new(arg_types.last().unwrap().clone()),
+            range: Box::new(range)
+        };
+        let pi_type = arg_types
+            .into_iter()
+            .rev()
+            .skip(1)
+            .fold(inner, |acc, item| {
+                CoreExpr::PiType {
+                    domain: Box::new(item),
+                    range: Box::new(acc),
+                }
+            });
+
+        self.exit_scope();
+        
+        Ok(TypedExpr::new(CoreExpr::Universe, pi_type))
+    }
+
     fn synth_eliminator_app(
         &mut self,
         symbol: Symbol, span: SimpleSpan,
