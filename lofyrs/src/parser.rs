@@ -130,21 +130,22 @@ fn num_lit<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
 
     choice((
         just("0")
-            .to(Expr::NumLit(0)),
+            .map_with(|_, e| {
+                Expr::num_lit(0, e.span(), e.state())
+            }),
         non_zero
             .then(digit.repeated().collect::<String>())
-            .try_map(|(a, b), span| {
+            .try_map_with(|(a, b), extra| {
                 let full_str = format!("{}{}", a, b);
                 match full_str.parse::<u64>() {
-                    Ok(val) => Ok(Expr::NumLit(val)),
+                    Ok(val) => Ok(Expr::num_lit(val, extra.span(), extra.state())),
                     Err(_) => Err(Rich::custom(
-                        span, 
+                        extra.span(), 
                         format!("Number literals can't exceed {}, found '{}'", u64::MAX, full_str)
                     ))
                 }
             })
     ))
-    .map_with(spanned)
 }
 
 fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
@@ -222,36 +223,22 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
 
         let mul_op = just('*').to(BinOp::Mul);
         
-        let term = factor.clone().foldl(
+        let term = factor.clone().foldl_with(
             mul_op.padded().then(factor).repeated(),
-            |left, (operation, right)| {
+            |left, (operation, right), extra| {
                 let span = left.span.union(right.span);
-                Spanned {
-                    inner: Expr::BinOp {
-                        operation,
-                        left: Box::new(left),
-                        right: Box::new(right),
-                    },
-                    span
-                }
+                Expr::binop(&operation, left, right, span, extra.state())
             }
         );
 
         /* Addition */
         let add_op = just('+').to(BinOp::Add);
         
-        let sum = term.clone().foldl(
+        let sum = term.clone().foldl_with(
             add_op.padded().then(term).repeated(),
-            |left, (operation, right)| {
+            |left, (operation, right), extra| {
                 let span = left.span.union(right.span);
-                Spanned {
-                    inner: Expr::BinOp {
-                        operation,
-                        left: Box::new(left),
-                        right: Box::new(right),
-                    },
-                    span
-                }
+                Expr::binop(&operation, left, right, span, extra.state())
             }
         );
 

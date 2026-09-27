@@ -3,10 +3,10 @@ use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 
-use crate::elaborator::context::Eliminator;
+use crate::elaborator::context::{Eliminator};
 use crate::runtime::closure::Closure;
 use crate::{common::interner::Symbol};
-use crate::parser::ast::{Expr, LetDecl, FullArg};
+use crate::parser::ast::{BinOp, Expr, FullArg, LetDecl, with_span};
 use crate::runtime::value::{Elim, Eval, Neut, NeutMaker, Val, ValKind, ValMaker};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
 
@@ -39,11 +39,6 @@ pub trait TypeChecker {
 impl TypeChecker for Ctx {
     fn synth(&mut self, e: &Spanned<Expr>) -> Result<TypedExpr, ElaborationError> {
         match &e.inner {
-            Expr::NumLit(n) => {
-                /* We need to store a map between strings (built in symbols such as add/Z/S/mul) and their symbols/indices.
-                 * Also need to add a lofy-lib file with basic definitions */
-                todo!()
-            },
             Expr::Ident(symbol) => {
                 /* Eliminators without an application are illegal */
                 if let Some(_) = self.is_eliminator(symbol) {
@@ -72,7 +67,6 @@ impl TypeChecker for Ctx {
 
                 Ok(expr_out)
             },
-            Expr::BinOp { operation, left, right } => todo!(),
             Expr::PiType { args, target } => todo!(),
             Expr::Lambda { args, target, body } => {
                 Ok(self.synth_fun(None, args, target.as_deref(), body, false)?)

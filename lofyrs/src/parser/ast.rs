@@ -1,6 +1,11 @@
 use chumsky::{Parser, extra::{SimpleState}, input::MapExtra, prelude::*};
 
-use crate::{common::interner::{Interner, Symbol}};
+use crate::{common::interner::{Interner, Symbol}, parser::MyExtra};
+
+pub const ZERO: &str = "Z";
+pub const SUCC: &str = "S";
+pub const ADD: &str = "add";
+pub const MUL: &str = "mul";
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Arg<N = Symbol, T = Expr> {
@@ -79,16 +84,10 @@ pub enum BinOp {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Expr {
-    NumLit(u64),
     Ident(Symbol),
     Let {
         bind: Box<Spanned<LetDecl>>,
         exp: Box<Spanned<Expr>>
-    },
-    BinOp {
-        operation: BinOp,
-        left: Box<Spanned<Expr>>,
-        right: Box<Spanned<Expr>>
     },
     Application {
         exp: Box<Spanned<Expr>>,
@@ -115,6 +114,36 @@ pub enum Expr {
         fst: Box<Spanned<Expr>>,
         snd: Box<Spanned<Expr>>
     }
+}
+
+impl Expr {
+    pub fn num_lit<'a>(n: u64, span: SimpleSpan, state: &mut SimpleState<Interner>) -> Spanned<Expr> {
+        let mut res = with_span(Expr::Ident(state.get_or_intern(ZERO)), &span);
+
+        for _ in 0..n {
+            res = with_span(
+                Expr::Application {
+                    exp: Box::new(with_span(Expr::Ident(state.get_or_intern(SUCC)), &span)),
+                    args: vec![res]
+                },
+                &span
+            )
+        }
+        res
+    }
+
+    pub fn binop(op: &BinOp, left: Spanned<Expr>, right: Spanned<Expr>, span: SimpleSpan, state: &mut SimpleState<Interner>) -> Spanned<Expr> {
+        let op_name = match op {
+            BinOp::Add => state.get_or_intern(ADD),
+            BinOp::Mul => state.get_or_intern(MUL),
+        };
+        let op_expr = Expr::Application { 
+            exp: Box::new(with_span(Expr::Ident(op_name), &span)),
+            args: vec![left, right]
+        };
+        with_span(op_expr, &span)
+    }
+
 }
 
 pub fn spanned<'src, 'b, E, T>(inner: T, extra: &mut MapExtra<'src, 'b, &'src str, E>) -> Spanned<T>
@@ -144,6 +173,8 @@ use crate::parser::main_program;
 
 impl Program {
     pub fn from_source(input: &str, interner: Interner) -> Result<(Self, Interner), String> {
+
+
         let mut state = SimpleState::<Interner>::from(interner);
 
         let res = main_program()

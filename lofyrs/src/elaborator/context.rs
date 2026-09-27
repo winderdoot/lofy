@@ -17,24 +17,6 @@ pub enum Eliminator {
     Snd
 }
 
-// Symbols that are syntax sugar and map onto symbols defined in lofy_lib
-#[derive(Clone, PartialEq, Eq, Debug, Hash)]
-pub enum SugarSym {
-    Add,
-    Mul,
-    Zero,
-    Succ
-}
-
-impl SugarSym {
-    pub fn from_binop(op: BinOp) -> Self {
-        match op {
-            BinOp::Add => Self::Add,
-            BinOp::Mul => Self::Mul,
-        }
-    }
-}
-
 /// Structure that contains type and value information. Used to translate symbols to De Brujin
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
 pub struct Ctx {
@@ -46,19 +28,12 @@ pub struct Ctx {
     /* List of symbols present in each scope */
     scope_symbols: Vec<Vec<Symbol>>,
     sym_to_elim: HashMap<Symbol, Eliminator>,
-    sugar_to_sym: HashMap<SugarSym, Symbol>,
     pub globals: GlobalCtx
 }
 
 /// Basic context operations and translating de Brujin indices
 impl Ctx {
     pub fn insert_builtins(&mut self, interner: &mut Interner) {
-        let add = interner.get_or_intern("add");
-        let mul = interner.get_or_intern("mul");
-
-        self.sugar_to_sym.insert(SugarSym::Add, add);
-        self.sugar_to_sym.insert(SugarSym::Mul, mul);
-
         let fst = interner.get_or_intern("fst");
         let snd = interner.get_or_intern("snd");
 
@@ -68,10 +43,6 @@ impl Ctx {
 
     pub fn is_eliminator(&self, sym: &Symbol) -> Option<Eliminator> {
         self.sym_to_elim.get(sym).cloned()
-    }
-
-    pub fn desugar(&self, sugar: &SugarSym) -> Symbol {
-        self.sugar_to_sym[sugar]
     }
 
     pub fn len(&self) -> usize {

@@ -82,6 +82,15 @@ pub enum ValueError {
 }
 
 #[derive(Error, Debug)]
+pub enum LibError {
+    #[error("Missing reference to library symbol '{sym}'.")]
+    MissingLibSymbol {
+        span: SimpleSpan,
+        sym: Symbol
+    }
+}
+
+#[derive(Error, Debug)]
 pub enum ElaborationError {
     #[error("{}", .0)]
     Semantic(#[from] SemanticError),
@@ -89,6 +98,8 @@ pub enum ElaborationError {
     Type(#[from] TypeError),
     #[error("{}", .0)]
     Value(#[from] ValueError),
+    #[error("{}", .0)]
+    Library(#[from] LibError),
     #[error("Found multiple errors")]
     Many(Vec<ElaborationError>)
 }
