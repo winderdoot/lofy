@@ -17,7 +17,7 @@ enum Action<'a> {
 
 /// Helper struct used to find all symbols used in an expression.
 struct SymbolCollector<'a> {
-    symbols: Vec<Symbol>,
+    symbols: HashSet<Symbol>,
     stack: Vec<Action<'a>>
 }
 
@@ -41,7 +41,7 @@ impl<'a> SymbolCollector<'a> {
             .for_each(|b| {
                 let MatchBranch { name, args, body } = &b.inner;
                 /* Do not shadow constructor names with locals. Immediately mark dependency. */
-                self.symbols.push(name.inner);
+                self.symbols.insert(name.inner);
 
                 /* The rest happens in reverse order */
                 self.stack.push(Action::TruncLocals(locals.len()));
@@ -76,18 +76,13 @@ impl<'a> SymbolCollector<'a> {
 
     fn process_expr(&mut self, exp: &'a Expr, locals: &mut Vec<Symbol>) {
         match exp {
-            Expr::NumLit(_) => {},
             Expr::Ident(symbol) => {
                 if !locals.contains(symbol) {
-                    self.symbols.push(symbol.clone());
+                    self.symbols.insert(symbol.clone());
                 }
             },
             Expr::Let { bind, exp } => {
                 self.process_let_expr(bind, exp, locals);
-            },
-            Expr::BinOp { operation: _, left, right } => {
-                self.stack.push(Action::ProcessExpr(left));
-                self.stack.push(Action::ProcessExpr(right));
             },
             Expr::Application { exp, args } => {
                 args
@@ -132,7 +127,7 @@ impl<'a> SymbolCollector<'a> {
 
 /// Locals is unchanged by the time the function returns
 pub fn collect_symbols<'a>(expr: &'a Expr, locals: &mut Vec<Symbol>) -> Vec<Symbol> {
-    let mut collector = SymbolCollector { symbols: Vec::new(), stack: Vec::new() };
+    let mut collector = SymbolCollector { symbols: HashSet::new(), stack: Vec::new() };
 
     collector.stack.push(Action::ProcessExpr(expr));
 
@@ -143,12 +138,18 @@ pub fn collect_symbols<'a>(expr: &'a Expr, locals: &mut Vec<Symbol>) -> Vec<Symb
             Action::TruncLocals(new_size) => locals.truncate(new_size),
         }
     }
-        
-    collector.symbols
+
+    /* TODO: Change this so that the return type is HashSet */   
+    collector
+        .symbols
+        .into_iter()
+        .collect()
 }
 
 mod test_collection {
-    use super::*;
+    use clap::error::ContextKind::ExpectedNumValues;
+
+use super::*;
     use crate::common::interner::Interner;
 
     #[test]
@@ -171,10 +172,16 @@ mod test_collection {
             collect_symbols(&expr, &mut locals)
             .into_iter()
             .map(|s| interner.resolve(&s).to_string())
-            .collect::<Vec<_>>()
-            .join(" ");
+            .collect::<Vec<_>>();
 
-        assert_eq!(symbols, "Succ Zero add1 global add2 some_sym Natty z Type Nat Vec");
+        let expected = vec!["Succ", "Zero", "add1", "global", "add2", "some_sym", "Natty", "z", "Type", "Nat", "Vec", "Z", "S", "add", "mul"];
+        assert_eq!(symbols.len(), expected.len());
+        
+        expected
+            .into_iter()
+            .for_each(|s| {
+                assert!(symbols.contains(&s.to_string()))
+            })
     }
 }
 

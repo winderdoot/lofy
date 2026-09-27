@@ -18,13 +18,21 @@ mod test {
         }
     }
 
-    fn assert_num(exp: &Expr, expected: u64) {
-        match exp {
-            Expr::NumLit(val) => {
-                assert_eq!(*val, expected, "Expected number {}", expected)
-            },
-            _ => panic!("Expected number '{expected}', got {:?}", exp)
+    fn assert_num(mut exp: &Expr, mut expected: u64, state: &mut SimpleState<Interner>) {
+        while expected != 0 {
+            exp = match exp {
+                Expr::Application { exp, args } => {
+                    assert_ident(exp.as_ref(), SUCC, state);
+                    assert_eq!(args.len(), 1);
+                    &args[0]
+                },
+                _ => panic!()
+            };
+            
+            expected -= 1;
         }
+
+        assert_ident(exp, ZERO, state);
     }
 
     #[test_case("abc123")]
@@ -927,13 +935,13 @@ mod test {
         assert!(!result.has_errors());
         let output = result.unwrap();
 
-        let Expr::BinOp { operation, left, right } = output.inner else {
+        let Expr::Application { exp, args } = output.inner else {
             panic!();
         };
-        
-        assert_eq!(operation, BinOp::Add);
-        assert_ident(&left, "val", &mut state);
-        assert_num(&right, 42);
+        assert_ident(exp.as_ref(), "add", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_ident(&args[0], "val", &mut state);
+        assert_num(&args[1], 42, &mut state);
     }
 
     #[test]
@@ -945,20 +953,20 @@ mod test {
         assert!(!result.has_errors());
         let output = result.unwrap();
 
-        let Expr::BinOp { operation, left, right } = output.inner else {
-            panic!("Expected binary expression");
+        let Expr::Application { exp, args } = output.inner else {
+            panic!();
         };
+        assert_ident(exp.as_ref(), "add", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_ident(&args[0], "a", &mut state);
         
-        assert_eq!(operation, BinOp::Add);
-        assert_ident(&left, "a", &mut state);
-
-        let Expr::BinOp { operation, left, right } = right.inner else {
-            panic!("Expected right side to be a binary expression");
+        let Expr::Application { exp, args } = &*args[1] else {
+            panic!();
         };
-        
-        assert_eq!(operation, BinOp::Mul);
-        assert_ident(&left, "b", &mut state);
-        assert_num(&right, 3);
+        assert_ident(exp.as_ref(), "mul", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_ident(&args[0], "b", &mut state);
+        assert_num(&args[1], 3, &mut state);
     }
 
     #[test]
@@ -970,22 +978,20 @@ mod test {
         assert!(!result.has_errors());
         let output = result.unwrap();
 
-        // Root node must be Multiplication
-        let Expr::BinOp { operation, left, right } = output.inner else {
+        let Expr::Application { exp, args } = output.inner else {
             panic!();
         };
+        assert_ident(exp.as_ref(), "mul", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_num(&args[1], 3, &mut state);
         
-        assert_eq!(operation, BinOp::Mul);
-        assert_num(&right, 3);
-
-        // Left side must be Addition (from inside the parentheses)
-        let Expr::BinOp { operation, left, right } = left.inner else {
+        let Expr::Application { exp, args } = &*args[0] else {
             panic!();
         };
-        
-        assert_eq!(operation, BinOp::Add);
-        assert_ident(&left, "a", &mut state);
-        assert_ident(&right, "b", &mut state);
+        assert_ident(exp.as_ref(), "add", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_ident(&args[0], "a", &mut state);
+        assert_ident(&args[1], "b", &mut state);
     }
 
     #[test]
@@ -998,21 +1004,21 @@ mod test {
         let output = result.unwrap();
 
         // Root node applies the second '+'
-        let Expr::BinOp { operation, left, right } = output.inner else {
+        let Expr::Application { exp, args } = output.inner else {
             panic!();
         };
-        
-        assert_eq!(operation, BinOp::Add);
-        assert_ident(&right, "a", &mut state);
+        assert_ident(exp.as_ref(), "add", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_ident(&args[1], "a", &mut state);
 
-        // Left side applies the first '+'
-        let Expr::BinOp { operation, left, right } = left.inner else {
+        let Expr::Application { exp, args } = &*args[0] else {
             panic!();
         };
-        
-        assert_eq!(operation, BinOp::Add);
-        assert_num(&left, 1);
-        assert_num(&right, 2);
+        assert_ident(exp.as_ref(), "add", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_num(&args[0], 1, &mut state);
+        assert_num(&args[1], 2, &mut state);
+
     }
 
     #[test]
@@ -1036,7 +1042,7 @@ mod test {
         };
         assert_eq!(state.resolve(&bind.name), "x");
         assert_matches!(bind.typ, None);
-        assert_matches!(bind.def.inner, Expr::NumLit(1));
+        assert_num(&bind.def, 1, &mut state);
 
         let Decl::Fun(FunDecl { name, args, target, body }) = &declarations[1].inner else {
             panic!();
@@ -1046,7 +1052,7 @@ mod test {
         assert_eq!(state.resolve(&args[0].name), "n");
         assert_ident(&args[0].typ, "Nat", &mut state);
         assert_ident(target, "Nat", &mut state);
-        assert_matches!(body.inner, Expr::NumLit(0));
+        assert_num(&body.inner, 0, &mut state);
 
         let Decl::Expr(e) = &declarations[2].inner else {
             panic!();
