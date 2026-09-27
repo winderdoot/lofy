@@ -65,7 +65,8 @@ type MyExtra<'a> = extra::Full<Rich<'a, char>, SimpleState<Interner>, ()>;
 
 // Note that "Type" is allowed at the syntactic level, because 'Type' is a valid expression
 // Remember to check for mistakes such as Type(arg1) during semantic pass
-const FORBID_IDENT: [&str; 8] = ["let", "data", "fun", "Fun", "Pair", "match", "fst", "snd"];
+pub const DUMMY: &str = "@";
+const FORBID_IDENT: [&str; 9] = ["let", "data", "fun", "Fun", "Pair", "match", "fst", "snd", DUMMY];
 
 fn ident<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
     let letter = any().filter(|c: &char| c.is_ascii_alphabetic() || *c == '_');

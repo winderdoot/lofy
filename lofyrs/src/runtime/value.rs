@@ -140,7 +140,7 @@ impl Eval for CoreExpr {
     fn eval(&self, env: &[Val]) -> Val {
         match self {
             CoreExpr::Ind(i) => env.lookup(*i),
-            CoreExpr::PiType(pi_type) => todo!(),
+            CoreExpr::PiType { domain, range } => todo!(),
             CoreExpr::App { exp, args } => {
                 let exp_val = exp.eval(env);
                 let arg_vals = args
