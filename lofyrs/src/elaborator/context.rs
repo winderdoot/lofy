@@ -166,7 +166,7 @@ impl Ctx {
     fn match_expr_to_data_type(&mut self, target: &Spanned<Expr>, ct_global: GlobalId, params: &[Symbol]) -> Result<CoreExpr, ElaborationError> {
         let target_out = self.check(&target, Val::universe())?;
         let target_val = target_out.eval(self.as_env());
-        let target_ret = target_val.read_back(&self, Val::universe());
+        let target_ret = target_val.read_back(&self, &Val::universe());
 
         /* We have to ensure that:
          * 1. The expression returned by a DC is a Type
@@ -339,7 +339,7 @@ impl Ctx {
                         .collect::<Vec<_>>();
                     
                     let target_val = Val::neut(Val::universe(), Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params)));
-                    let target_out = target_val.read_back(&self, Val::universe());
+                    let target_out = target_val.read_back(&self, &Val::universe());
                     
                     Ok::<CoreExpr, ElaborationError>(target_out)
                 })?;

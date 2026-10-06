@@ -22,7 +22,7 @@ pub struct GlobalCtx {
     /* Counter of global symbols */
     globals: GlobalId,
     sym_to_global: HashMap<Symbol, GlobalId>,
-    global_to_sym: Vec<Symbol>,
+    pub global_to_sym: Vec<Symbol>,
     type_constructors: HashMap<GlobalId, TypeConstr>,
     data_constructors: HashMap<GlobalId, DataConstr>
 }
