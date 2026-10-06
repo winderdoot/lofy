@@ -3,17 +3,6 @@ data Nat {
     S(n: Nat)
 }
 
-S: Fun(Nat, Neutral reprezentujący Nat)
-Z: Neutral reprezentujący Nat 
-Nat: Universe
-
-Vec: Fun(Type, Fun(Nat, Universe))
-wartość Vec = Neutral reprezentujący vec Ind(1)
-
-fun f(v: Vec(Nat, 5), x: X, v1: Vec(Nat, 5)) -> Y{
-    ...
-}
-
 fun add(n: Nat, m: Nat) -> Nat {
     match n {
         Z => m,

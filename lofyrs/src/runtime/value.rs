@@ -11,14 +11,6 @@ pub enum ValKind {
     Lambda(Closure),
     /* For this closure, the last bound Ind is the recursive call  */
     RecLambda(Closure),
-    SigType {
-        fst_typ: Val,
-        snd_typ: Closure
-    },
-    Pair {
-        fst: Val,
-        snd: Val
-    },
     Neut {
         typ: Val,
         neut: Neut
@@ -32,8 +24,6 @@ pub trait ValMaker {
     fn pi_type(domain: Val, range: Closure) -> Val;
     fn lambda(closure: Closure) -> Val;
     fn rec_lambda(closure: Closure) -> Val;
-    fn sig_type(fst_typ: Val, snd_typ: Closure) -> Val;
-    fn pair(fst: Val, snd: Val) -> Val;
     fn neut(typ: Val, neut: Neut) -> Val;
     fn universe() -> Val;
 }
@@ -49,14 +39,6 @@ impl ValMaker for Val {
 
     fn rec_lambda(closure: Closure) -> Val {
         Rc::new(ValKind::RecLambda(closure))
-    }
-
-    fn sig_type(fst_typ: Val, snd_typ: Closure) -> Val {
-        Rc::new(ValKind::SigType { fst_typ, snd_typ })
-    }
-
-    fn pair(fst: Val, snd: Val) -> Val {
-        Rc::new(ValKind::Pair { fst, snd })
     }
 
     fn neut(typ: Val, neut: Neut) -> Val {
@@ -87,12 +69,6 @@ pub enum NeutKind {
     App {
         fun: Neut,
         args: Rc<[TypedVal]>
-    },
-    Fst {
-        pair: Neut
-    },
-    Snd {
-        pair: Neut
     }
 }
 
@@ -102,8 +78,6 @@ pub trait NeutMaker {
     fn global(id: usize) -> Neut;
     fn ind(id: usize) -> Neut;
     fn app(fun: Neut, args: Rc<[TypedVal]>) -> Neut;
-    fn fst(pair: Neut) -> Neut;
-    fn snd(pair: Neut) -> Neut;
 }
 
 impl NeutMaker for Neut {
@@ -117,14 +91,6 @@ impl NeutMaker for Neut {
 
     fn app(fun: Neut, args: Rc<[TypedVal]>) -> Neut {
         Rc::new(NeutKind::App { fun, args })
-    }
-
-    fn fst(pair: Neut) -> Neut {
-        Rc::new(NeutKind::Fst { pair })
-    }
-
-    fn snd(pair: Neut) -> Neut {
-        Rc::new(NeutKind::Snd { pair })
     }
 }
 
@@ -152,10 +118,6 @@ impl Eval for CoreExpr {
             }
             CoreExpr::Lambda { num_args, body } => todo!(),
             CoreExpr::RecLambda { num_args, body } => todo!(),
-            CoreExpr::SigType => todo!(),
-            CoreExpr::Pair { fst, snd } => todo!(),
-            CoreExpr::Fst(core_expr) => todo!(),
-            CoreExpr::Snd(core_expr) => todo!(),
             CoreExpr::Let => todo!(),
             CoreExpr::Match => todo!(),
             CoreExpr::Universe => todo!(),
@@ -167,8 +129,6 @@ pub trait Elim
     where Self: Sized
 {
     fn elim_app(&self, args: Vec<Self>) -> Self;
-    fn elim_fst(&self) -> Self;
-    fn elim_snd(&self) -> Self;
 }
 
 impl Elim for Val {
@@ -181,22 +141,6 @@ impl Elim for Val {
             },
             ValKind::Neut { typ, neut } => todo!(),
             _ => panic!("Value is not callable. Type checker failed."),
-        }
-    }
-
-    fn elim_fst(&self) -> Rc<ValKind> {
-        match self.as_ref() {
-            ValKind::Pair { fst, snd } => todo!(),
-            ValKind::Neut { typ, neut } => todo!(),
-            _ => panic!("Value is not a pair. Type checker failed."),
-        }
-    }
-
-    fn elim_snd(&self) -> Rc<ValKind> {
-        match self.as_ref() {
-            ValKind::Pair { fst, snd } => todo!(),
-            ValKind::Neut { typ, neut } => todo!(),
-            _ => panic!("Value is not a pair. Type checker failed."),
         }
     }
 }

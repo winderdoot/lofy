@@ -1,9 +1,7 @@
 use std::collections::HashMap;
-use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
-use itertools::Itertools;
 use crate::common::interner::*;
 use crate::elaborator::globals::{GlobalCtx, GlobalId};
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
@@ -11,11 +9,10 @@ use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{R
 use crate::parser::{DUMMY, ast::*};
 use crate::runtime::{value::*};
 
-/// Special identifiers which are implemented by the interpreter
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Eliminator {
-    Fst,
-    Snd
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
+pub enum LofyBuiltin {
+    PairTCtr,
+    PairDCtr
 }
 
 /// Structure that contains type and value information. Used to translate symbols to De Brujin
@@ -28,7 +25,7 @@ pub struct Ctx {
     map: HashMap<Symbol, Vec<usize>>,
     /* List of symbols present in each scope */
     scope_symbols: Vec<Vec<Symbol>>,
-    sym_to_elim: HashMap<Symbol, Eliminator>,
+    builtin_to_sym: HashMap<LofyBuiltin, Symbol>,
     pub globals: GlobalCtx
 }
 
@@ -39,24 +36,26 @@ impl Default for Ctx {
             types: Default::default(),
             map: Default::default(),
             scope_symbols: Default::default(),
-            sym_to_elim: Default::default(),
-            globals: Default::default() }
+            globals: Default::default(),
+            builtin_to_sym: Default::default(), 
+        }
     }
 }
 
 /// Basic context operations and translating de Brujin indices
 impl Ctx {
     pub fn insert_builtins(&mut self, interner: &mut Interner) {
-        let fst = interner.get_or_intern("fst");
-        let snd = interner.get_or_intern("snd");
+        let fst = interner.get_or_intern("Pair");
+        let snd = interner.get_or_intern("pair");
 
-        self.sym_to_elim.insert(fst, Eliminator::Fst);
-        self.sym_to_elim.insert(snd, Eliminator::Snd);
+        self.builtin_to_sym.insert(LofyBuiltin::PairTCtr, fst);
+        self.builtin_to_sym.insert(LofyBuiltin::PairDCtr, snd);
     }
 
-    pub fn is_eliminator(&self, sym: &Symbol) -> Option<Eliminator> {
-        self.sym_to_elim.get(sym).cloned()
+    pub fn builtin_to_sym(&self, builtin: &LofyBuiltin) -> Symbol {
+        self.builtin_to_sym[builtin]
     }
+
 
     pub fn len(&self) -> usize {
         self.vals.len()
