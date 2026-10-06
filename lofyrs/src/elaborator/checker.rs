@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 
-use crate::elaborator::context::{Eliminator};
+use crate::elaborator::context::LofyBuiltin;
 use crate::runtime::closure::Closure;
 use crate::{common::interner::Symbol};
 use crate::parser::ast::{AnonArg, BinOp, Expr, FullArg, LetDecl, with_span};
@@ -40,11 +40,6 @@ impl TypeChecker for Ctx {
     fn synth(&mut self, e: &Spanned<Expr>) -> Result<TypedExpr, ElaborationError> {
         match &e.inner {
             Expr::Ident(symbol) => {
-                /* Eliminators without an application are illegal */
-                if let Some(_) = self.is_eliminator(symbol) {
-                    return Err(SemanticError::BareEliminator { symbol: symbol.clone(), span: e.span }.into())
-                }
-                
                 /* Lookup De Brujin Index */
                 let Some(ind) = self.sym_to_ind(*symbol) else {
                     return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
@@ -74,15 +69,11 @@ impl TypeChecker for Ctx {
                 Ok(self.synth_fun(None, args, target.as_deref(), body, false)?)
             },
             Expr::Application { exp, args } => {
-                /* Special case: check for fst() and snd() */
-                if let Expr::Ident(sym) = exp.as_ref().inner && let Some(intrinsic) = self.is_eliminator(&sym) {
-                    return self.synth_eliminator_app(sym, e.span, &intrinsic, &args);
-                }
 
                 todo!()
             },
             Expr::SigmaType { arg, target } => todo!(),
-            Expr::Pair { fst, snd } => todo!(),
+            Expr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
             Expr::Match { target, branches } => todo!(),
         }
     }
@@ -93,6 +84,27 @@ impl TypeChecker for Ctx {
 }
 
 impl Ctx {
+    // Only allows synthesizing non dependent pairs
+    fn synth_pair_constr(&mut self, fst: &Spanned<Expr>, snd: &Spanned<Expr>) -> Result<TypedExpr, ElaborationError> {
+        let TypedExpr { typ: fst_typ, inner: fst_out } = self.synth(fst)?;
+        let TypedExpr { typ: snd_typ, inner: snd_out } = self.synth(snd)?;
+
+        let env = self.as_env();
+        
+        let fst_typ_val = fst_typ.eval(&env);
+        let fst_val = fst_out.eval(&env);
+        let snd_typ_val = snd_typ.eval(&env);
+        let snd_val = snd_out.eval(&env);
+
+        let pair_d_sym = self.builtin_to_sym(&LofyBuiltin::PairDCtr);
+        let Some(pair_d) = self.sym_to_ind(pair_d_sym) else {
+            // return Err()
+            todo!()
+        };
+
+        todo!()
+    }
+
     fn synth_pi_type(
             &mut self,
             args: &Vec<Spanned<AnonArg>>,
@@ -139,41 +151,6 @@ impl Ctx {
         self.exit_scope();
         
         Ok(TypedExpr::new(CoreExpr::Universe, pi_type))
-    }
-
-    fn synth_eliminator_app(
-        &mut self,
-        symbol: Symbol, span: SimpleSpan,
-        i: &Eliminator, 
-        args: &[Spanned<Expr>]
-    ) -> Result<TypedExpr, ElaborationError> {
-        if args.len() != 1 {
-            return Err(SemanticError::InvalidEliminatorApp { symbol, num_args: 1, found: args.len(), span }.into())
-        }
-
-        let TypedExpr { typ, inner } = self.synth(&args[0])?;
-        let arg_typ_val = typ.clone().eval(self.as_env());
-        let ValKind::SigType { fst_typ, snd_typ } = arg_typ_val.as_ref() else {
-            return Err(TypeError::ExpectedStr { expected: "Pair".to_string(),span, got: typ.clone() }.into());
-        };
-
-        let res_typ = match i {
-            Eliminator::Fst => fst_typ.read_back(&self, Val::universe()),
-            Eliminator::Snd => {
-                let fst_val = inner
-                    .eval(self.as_env())
-                    .elim_fst();
-                snd_typ
-                    .apply(&[fst_val])
-                    .read_back(&self, Val::universe())
-            },
-        };
-        let res_inner = match i {
-            Eliminator::Fst => CoreExpr::Fst(Box::new(inner)),
-            Eliminator::Snd => CoreExpr::Snd(Box::new(inner)),
-        };
-
-        Ok(TypedExpr::new(res_typ, res_inner))
     }
 
     /// Helper function to implement let expressions and let declarations
@@ -269,8 +246,8 @@ impl Ctx {
                     .clone()
                     .eval(self.as_env());
                 self
-                    .check(body, typ_val)
-                    .map(|body| TypedExpr::new(out_t, body))
+                    .check(body, typ_val.clone())
+                    .map(|body| TypedExpr::new(typ_val.read_back(&self, Val::universe()), body))
             })
             .unwrap_or(self.synth(body))?;
 

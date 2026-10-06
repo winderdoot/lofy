@@ -26,7 +26,6 @@ pub fn load_std_lib(path: &str) -> Result<Ctx, ()> {
     };
 
     ctx.parse_definitions(&symbols).expect("Type checking lofylib failed");
-    ctx.insert_builtins(&mut interner);
 
     Ok(ctx)
 }

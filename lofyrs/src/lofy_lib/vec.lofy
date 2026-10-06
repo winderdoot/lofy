@@ -30,15 +30,3 @@ fun vrepeat(E: Type, e: E, n: Nat) -> Vec(E, n) {
         }
     }
 }
-
-data Vec(Cos)[cos] {
-
-}
-
-fun f(x: X, y: X) -> cos {
-    let a = Z;
-    let b = Z;
-    // sprawdzamy czy a jest takie samo jak Vec
-}
-
-let wynik = (1, wiadomo że to wartość typu Vec(Nat, 1))

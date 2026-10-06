@@ -28,13 +28,6 @@ pub enum CoreExpr {
         num_args: usize,
         body: Box<CoreExpr>
     },
-    SigType,
-    Fst(Box<CoreExpr>),
-    Snd(Box<CoreExpr>),
-    Pair {
-        fst: Box<CoreExpr>,
-        snd: Box<CoreExpr>
-    },
     Let,
     Match,
     Universe
