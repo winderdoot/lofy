@@ -45,8 +45,8 @@ impl TypeChecker for Ctx {
                     return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
                 };
                 let typ_val = self.typ(ind);
-                let typ_out = typ_val.clone().read_back(&self, Val::universe());
-                let expr_out = self.val(ind).read_back(&self, typ_val);
+                let typ_out = typ_val.clone().read_back(&self, &Val::universe());
+                let expr_out = self.val(ind).read_back(&self, &typ_val);
                 Ok(TypedExpr::new(typ_out, expr_out))
             },
             Expr::Let { bind, exp } => {
@@ -187,7 +187,7 @@ impl Ctx {
             .fold(inner_pitype, |acc, typ| {
                 Val::pi_type(
                     typ.clone(),
-                    Closure::wrap_expr(clean_env, 1, acc.read_back(self, Val::universe()))
+                    Closure::wrap_expr(clean_env, 1, acc.read_back(self, &Val::universe()))
                 )
             })
     }
@@ -247,7 +247,7 @@ impl Ctx {
                     .eval(self.as_env());
                 self
                     .check(body, typ_val.clone())
-                    .map(|body| TypedExpr::new(typ_val.read_back(&self, Val::universe()), body))
+                    .map(|body| TypedExpr::new(typ_val.read_back(&self, &Val::universe()), body))
             })
             .unwrap_or(self.synth(body))?;
 
@@ -262,7 +262,7 @@ impl Ctx {
         };
 
         /* If PiType not yet calculated, get it out of the function body */
-        let fun_type = fun_type.unwrap_or(self.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back(&self, Val::universe());
+        let fun_type = fun_type.unwrap_or(self.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back(&self, &Val::universe());
 
         /* Here we exit the function declaration scope.
          * fun_typ still uses indices that belong to this scope, but it's built up by
