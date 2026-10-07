@@ -97,10 +97,12 @@ pub enum Expr {
         args: Vec<Spanned<AnonArg>>,
         target: Box<Spanned<Expr>>
     },
-    SigmaType {
-        arg: Box<Spanned<AnonArg>>,
-        target: Box<Spanned<Expr>>
-    },
+    /* For now, SigmaType syntax has been removed in favour
+     * of defining the Pair type in lofy_lib/pair.lofy  */
+    // SigmaType {
+    //     arg: Box<Spanned<AnonArg>>,
+    //     target: Box<Spanned<Expr>>
+    // },
     Match {
         target: Box<Spanned<Expr>>,
         branches: Vec<Spanned<MatchBranch>>

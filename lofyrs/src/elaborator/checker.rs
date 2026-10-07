@@ -73,7 +73,6 @@ impl TypeChecker for Ctx {
 
                 todo!()
             },
-            Expr::SigmaType { arg, target } => todo!(),
             Expr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
             Expr::Match { target, branches } => todo!(),
         }
