@@ -1,11 +1,17 @@
 use std::rc::Rc;
 
-use crate::{common::interner::Symbol, elaborator::core_ast::CoreExpr, runtime::{errors::RuntimeErr, value::{Eval, Val, ValKind}}};
+use crate::{common::interner::Symbol, elaborator::{core_ast::CoreExpr, evaluation::{errors::RuntimeErr, value::{Eval, Val, ValKind}}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
+/// Used to implement lambda expressions, functions and pi types
 pub struct Closure {
+    // Environment at the time of defining the closure. 
+    // Does not include arguments of the closure
     env: Rc<[Val]>,
+    // Used to enforce application rules
     arg_num: usize,
+    // An elaborated expression where De Brujin Indices (starting at 0) link to the 
+    // arguments of the closure
     body: Box<CoreExpr>
 }
 

@@ -4,14 +4,13 @@ use std::rc::Rc;
 use chumsky::span::{SimpleSpan, Span, Spanned};
 
 use crate::elaborator::context::LofyBuiltin;
-use crate::elaborator::errors::ElaborationError::Library;
-use crate::runtime::closure::Closure;
-use crate::{common::interner::Symbol};
+use crate::common::interner::Symbol;
 use crate::parser::ast::{AnonArg, BinOp, Expr, FullArg, LetDecl, with_span};
-use crate::runtime::value::{Elim, Eval, Neut, NeutMaker, TypedVal, Val, ValKind, ValMaker};
+use crate::elaborator::evaluation::{value::{Elim, Eval, Neut, NeutMaker, TypedVal, Val, ValKind, ValMaker}, closure::Closure};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
+/// Convenient wrapper that stores both a thing and it's type
 pub struct Typed<T>
 {
     pub typ: T,

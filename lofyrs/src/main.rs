@@ -1,14 +1,15 @@
+#![doc = include_str!("../docs/index.md")]
+
 use std::io::{self, Write};
 
 use anyhow::{Context, Result};
 use clap::Parser;
 
-use crate::{common::interner::Interner, elaborator::context::Ctx, parser::ast::Program};
+use crate::{common::interner::Interner, elaborator::context::Ctx, parser::ast::RawAst};
 
 mod parser;
 mod common;
 mod elaborator;
-mod runtime;
 mod error_reporting;
 mod lib_loading;
 
@@ -99,7 +100,7 @@ fn execute_prog(prog: &str, ctx: &mut Ctx) -> Result<()>{
     println!("{}\n", prog);
 
     let interner = Interner::default();
-    let res = Program::from_source(prog, interner);
+    let res = RawAst::from_source(prog, interner);
     let (ast, interner) = match res {
         Ok(res) => res,
         Err(err) => {

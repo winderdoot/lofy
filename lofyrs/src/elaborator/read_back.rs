@@ -1,6 +1,6 @@
 use chumsky::primitive::todo;
 
-use crate::{elaborator::{context::Ctx, core_ast::CoreExpr}, runtime::value::{Neut, NeutKind, Val, ValKind}};
+use crate::{elaborator::{context::Ctx, core_ast::CoreExpr, evaluation::value::{Neut, NeutKind, Val, ValKind}}};
 
 pub trait ReadBackVal {
     fn read_back(&self, ctx: &Ctx, t: &Val) -> CoreExpr;

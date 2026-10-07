@@ -1,25 +1,37 @@
 use std::{fmt::Display, rc::Rc};
 
-use crate::{elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, globals::GlobalId}, runtime::closure::Closure};
+use crate::{elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, globals::GlobalId, evaluation::closure::Closure}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
+/// Represents all forms of values present in the runtime.
 pub enum ValKind {
     PiType {
+        /// Type of the argument 
         domain: Val,
+        /// Closure that computes a type when a value of type domain is applied to it.
         range: Closure
     },
+    /// The value introduced by a lambda expression data constructor
     Lambda(Closure),
-    /* For this closure, the last bound Ind is the recursive call  */
+    /// Represents recursive lambdas. 
+    /// The last bound Ind (after all arguments) refers to the lambda itself.
     RecLambda(Closure),
+    /// Neutral value is something that can't be computed yet.
+    /// Used to represent the value of introduced local binders such as function/lambda/PiType arguments
     Neut {
         typ: Val,
         neut: Neut
     },
+    /// The value of a type that describes other types
     Universe,
 }
 
+/// Primary type used to implement Lofy values.
+/// Wraps the underlying [ValKind] enum in a [Rc].
+/// This makes values cheap to copy at the cost of pointer jumping.
 pub type Val = Rc<ValKind>;
 
+/// Used to create values more conveniently
 pub trait ValMaker {
     fn pi_type(domain: Val, range: Closure) -> Val;
     fn lambda(closure: Closure) -> Val;
@@ -57,23 +69,30 @@ impl Display for ValKind {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-/// A wrapper around a neutral expression that makes it act as a value.
+/// Represents all forms of neutrals.
 pub enum NeutKind {
-    /* Global neutral such as a user defined type. 
-     * This kind must be distinct from De Brujin Indices, because
-     * no further backing value/type can be stored for this neutral. */
+    /// Global neutral such as a user defined type. 
+    /// This kind must be distinct from De Brujin Indices, because
+    /// no further backing value/type can be stored for this neutral.
     Global(GlobalId),
-    /* Local binder with a De Brujin Index that
-     * isn't backed up by a value in the environment yet */
+    /// Local binder with a De Brujin Index that
+    /// isn't backed up by a value in the environment yet.
+    /// Normally refers to variables of a function
     Ind(usize),
+    /// Used to implement beta-reduction of a function that happens to be a neutral.
+    /// With a A->B function this lets us construct a value of type B 
     App {
         fun: Neut,
         args: Rc<[TypedVal]>
     }
 }
 
+/// Primary type used to implement Lofy neutrals.
+/// Wraps the underlying [NeutKind] enum in a [Rc].
+/// This makes values cheap to copy at the cost of pointer jumping.
 pub type Neut = Rc<NeutKind>;
 
+/// Used to create neutrals more conveniently
 pub trait NeutMaker {
     fn global(id: usize) -> Neut;
     fn ind(id: usize) -> Neut;
@@ -125,6 +144,7 @@ impl Eval for CoreExpr {
     }
 }
 
+/// Used to group all elimination related operations together
 pub trait Elim
     where Self: Sized
 {
