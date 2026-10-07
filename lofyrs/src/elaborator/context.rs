@@ -56,7 +56,6 @@ impl Ctx {
         self.builtin_to_sym[builtin]
     }
 
-
     pub fn len(&self) -> usize {
         self.vals.len()
     }
