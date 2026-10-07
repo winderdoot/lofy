@@ -105,14 +105,16 @@ impl<'a> SymbolCollector<'a> {
                         }
                     });
             },
-            Expr::SigmaType { arg, target } => {
-                self.stack.push(Action::TruncLocals(locals.len()));
-                self.stack.push(Action::ProcessExpr(target));
-                self.stack.push(Action::ProcessExpr(&arg.typ));
-                if let Some(symbol) = arg.inner.name {
-                    self.stack.push(Action::PushLocal(symbol.inner));
-                }
-            },
+            // Keep this code around for the future when we implement syntax sugar for sigma types
+            // DO NOT REMOVE YET
+            // Expr::SigmaType { arg, target } => {
+            //     self.stack.push(Action::TruncLocals(locals.len()));
+            //     self.stack.push(Action::ProcessExpr(target));
+            //     self.stack.push(Action::ProcessExpr(&arg.typ));
+            //     if let Some(symbol) = arg.inner.name {
+            //         self.stack.push(Action::PushLocal(symbol.inner));
+            //     }
+            // },
             Expr::Match { target, branches } => self.process_match(target, branches, locals),
             Expr::Lambda { args, target, body } => {
                 self.process_lambda(args, target.as_ref().map(|t| &t.inner), body, locals)

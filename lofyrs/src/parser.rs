@@ -4,7 +4,7 @@ Written in EBNF and regex (between '\' slashes)
 
 num_lit       = \0 | [1-9]+[0-9]*\
 ident         = \[a-zA-Z_][a-zA-Z_0-9]*\  .
-factor        = item , { appl_args } | pi_type | sigma_type .
+factor        = item , { appl_args } | pi_type .
 term          = factor { , "*" , factor } .
 expr          = term { , "+" , term } .
 item          = ident | "(" , expr , ")" | pair | match_expr | lambda_expr | num_lit.
@@ -12,8 +12,10 @@ pair          = "(" , expr , "," , expr , ")"
 appl_args     = "(" , arg_list , ")" .
 expr_list     = expr , { "," , expr } .
 
+// CURRENTLY UNUSED
 sigma_type    = "Pair" , "(" , sigma_args , ")" .
 sigma_args    = [ ident , ":" , ] expr , "," , expr .
+// END
 
 pi_type       = "Pi" , "(" , anon_args , ")" .
 anon_arg      = [ ident , ":" , ] expr .
@@ -185,12 +187,14 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
         );
 
         /* Dependent type expressions */
-        let sigma = just("Pair")
-            .padded()
-            .ignore_then(
-                sigma_arg_list(exp.clone())
-                .delimited_by(just("("), just(")"))
-            );
+        // Keep this code around for the future when we implement syntax sugar for sigma types
+        // DO NOT REMOVE YET
+        // let sigma = just("Pair")
+        //     .padded()
+        //     .ignore_then(
+        //         sigma_arg_list(exp.clone())
+        //         .delimited_by(just("("), just(")"))
+        //     );
 
         let pi = just("Fun")
             .padded()
@@ -215,7 +219,6 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
 
         let factor = choice((
                 appl, 
-                sigma, 
                 pi
             ))
             .boxed();
@@ -273,31 +276,34 @@ where
         .collect()
 }
 
-fn sigma_arg_list<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
-where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
-{
-    let name = 
-        to_option_symbol(
-            ident()
-            .padded()
-            .then_ignore(just(':').padded())
-            .or_not()
-        );
-    
-    let arg = name
-        .then(exp.clone())
-        .map(|(name, typ)| AnonArg { name, typ })
-        .map_with(spanned);
+// Keep this code around for the future when we implement syntax sugar for sigma types
+// DO NOT REMOVE YET
 
-    arg
-        .then_ignore(just(',').padded())
-        .then(exp.clone())
-        .map(|(arg, target)| {
-            Expr::SigmaType { arg: Box::new(arg), target: Box::new(target) }
-        })
-        .map_with(spanned)
-}
+// fn sigma_arg_list<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
+// where
+//     P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+// {
+//     let name = 
+//         to_option_symbol(
+//             ident()
+//             .padded()
+//             .then_ignore(just(':').padded())
+//             .or_not()
+//         );
+    
+//     let arg = name
+//         .then(exp.clone())
+//         .map(|(name, typ)| AnonArg { name, typ })
+//         .map_with(spanned);
+
+//     arg
+//         .then_ignore(just(',').padded())
+//         .then(exp.clone())
+//         .map(|(arg, target)| {
+//             Expr::SigmaType { arg: Box::new(arg), target: Box::new(target) }
+//         })
+//         .map_with(spanned)
+// }
 
 fn full_arg_list<'src, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<FullArg>>, MyExtra<'src>>
 where
