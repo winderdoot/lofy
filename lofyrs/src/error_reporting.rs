@@ -36,11 +36,13 @@ impl<'a> ErrorReporter<'a> {
                 self.show_error(&msg, vec![first_use, second_use]);
             },
             SemanticError::UndefinedSymbol { symbol: _, use_at } => {
-                self.show_error(&msg, vec![Some(use_at)]);
+                self.show_error(&msg, vec![use_at]);
             },
             SemanticError::CyclicDependency { symbols: _, spans } => {
                 self.show_error(&msg, spans.into_iter().map(Option::Some).collect());
             },
+            SemanticError::BareEliminator { symbol, span } => todo!(),
+            SemanticError::InvalidEliminatorApp { symbol, num_args, found, span } => todo!(),
         }
     }
 
