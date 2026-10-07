@@ -511,7 +511,7 @@ mod test {
                 assert!(!result.has_errors());
                 assert!(result.has_output());
 
-                let Decl::Data(DataDecl { name, params, indices, makers }) = &result.unwrap().inner else {
+                let RawItem::Data(DataDecl { name, params, indices, makers }) = &result.unwrap().inner else {
                     panic!("Expected DataDecl");
                 };
                 assert_eq!(state.resolve(&name), "Vec");
@@ -592,7 +592,7 @@ mod test {
 
         assert!(!result.has_errors());
         assert!(result.has_output());
-        let Decl::Data(DataDecl { name, params, indices, makers }) = result.unwrap().inner else {
+        let RawItem::Data(DataDecl { name, params, indices, makers }) = result.unwrap().inner else {
             panic!();
         };
         assert_eq!(state.resolve(&name), "Empty");
@@ -614,7 +614,7 @@ mod test {
 
         assert!(!result.has_errors());
         assert!(result.has_output());
-        let Decl::Data(DataDecl { name, params, indices, makers }) = result.unwrap().inner else {
+        let RawItem::Data(DataDecl { name, params, indices, makers }) = result.unwrap().inner else {
             panic!();
         };
         assert_eq!(state.resolve(&name), "Bool");
@@ -696,7 +696,7 @@ mod test {
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let Decl::Fun(FunDecl { name, args, target, body: def }) = result.unwrap().inner else {
+            let RawItem::Fun(FunDecl { name, args, target, body: def }) = result.unwrap().inner else {
                 panic!("Expected Fun");
             };
 
@@ -1034,17 +1034,17 @@ mod test {
         assert!(!result.has_errors());
         let output = result.unwrap();
 
-        let Program { declarations } = output.inner;
+        let RawAst { items: declarations } = output.inner;
         assert_eq!(declarations.len(), 3);
 
-        let Decl::Let(bind) = &declarations[0].inner else {
+        let RawItem::Let(bind) = &declarations[0].inner else {
             panic!();
         };
         assert_eq!(state.resolve(&bind.name), "x");
         assert_matches!(bind.typ, None);
         assert_num(&bind.def, 1, &mut state);
 
-        let Decl::Fun(FunDecl { name, args, target, body }) = &declarations[1].inner else {
+        let RawItem::Fun(FunDecl { name, args, target, body }) = &declarations[1].inner else {
             panic!();
         };
         assert_eq!(state.resolve(&name), "zero");
@@ -1054,7 +1054,7 @@ mod test {
         assert_ident(target, "Nat", &mut state);
         assert_num(&body.inner, 0, &mut state);
 
-        let Decl::Expr(e) = &declarations[2].inner else {
+        let RawItem::Expr(e) = &declarations[2].inner else {
             panic!();
         };
         let Expr::Application { exp, args } = e else {

@@ -3,7 +3,7 @@ Core (elaborated) expression tree produced during type checking.
 This tree is then evaluated to produce a value.
 */
 
-use crate::runtime::{closure::Closure, value::ValKind};
+use crate::elaborator::evaluation::{closure::Closure, value::ValKind};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CoreExpr {

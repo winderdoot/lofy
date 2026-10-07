@@ -4,7 +4,7 @@ use std::hash::Hash;
 use crate::elaborator::errors::SemanticError;
 use crate::parser::ast::*;
 use crate::common::{interner::Symbol, graph::*};
-use crate::parser::ast::{with_span, Program};
+use crate::parser::ast::{with_span, RawAst};
 
 use chumsky::span::{SimpleSpan, Spanned};
 use itertools::Itertools;
@@ -164,9 +164,9 @@ use super::*;
             Succ(n: Type) => Fun(y: Nat, Vec(n, y))
         }";
         let interner = Interner::default();
-        let (ast, mut interner) = Program::from_source(input, interner).expect("Expected Ok");
+        let (ast, mut interner) = RawAst::from_source(input, interner).expect("Expected Ok");
 
-        let Decl::Expr(expr) = &ast.declarations[0].inner else {
+        let RawItem::Expr(expr) = &ast.items[0].inner else {
             panic!();
         };
         let mut locals = vec![];
@@ -385,20 +385,20 @@ impl<'a> SymbolTableCtx<'a> {
 impl<'a> SymbolTable<'a> {   
     // Creates a symbol table. Does not check for advanced semantic errors.
     // Only checks for name collisions and undefined names.
-    pub fn from_program(p: &'a Program) -> Result<Self, Vec<SemanticError>> {
+    pub fn from_program(p: &'a RawAst) -> Result<Self, Vec<SemanticError>> {
         let mut ctx = SymbolTableCtx::new();
         let mut order = Vec::<Symbol>::new();
         let mut expressions = Vec::<Spanned<&Expr>>::new();
 
-        p.declarations
+        p.items
             .iter()
             .map(|d| (&d.inner, d.span))
             .for_each(|(decl, span)| {
                 match decl {
-                    Decl::Data(data_decl) => ctx.process_data_decl(data_decl, span),
-                    Decl::Fun(fun_decl) => ctx.process_fun_decl(fun_decl, span),
-                    Decl::Let(let_decl) => ctx.process_let_decl(let_decl, span),
-                    Decl::Expr(expr) => expressions.push(Spanned { inner: expr, span }),
+                    RawItem::Data(data_decl) => ctx.process_data_decl(data_decl, span),
+                    RawItem::Fun(fun_decl) => ctx.process_fun_decl(fun_decl, span),
+                    RawItem::Let(let_decl) => ctx.process_let_decl(let_decl, span),
+                    RawItem::Expr(expr) => expressions.push(Spanned { inner: expr, span }),
                 }
             });
 
@@ -467,7 +467,7 @@ mod test_symbol_table {
         main
         ";
         let interner = Interner::default();
-        let (ast, mut interner) = Program::from_source(input, interner).expect("Expected Ok");
+        let (ast, mut interner) = RawAst::from_source(input, interner).expect("Expected Ok");
         let Ok(table) = SymbolTable::from_program(&ast) else {
             panic!();
         };

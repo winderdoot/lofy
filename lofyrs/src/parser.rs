@@ -350,7 +350,7 @@ where
         .collect::<Vec<_>>()
 }
 
-fn data_decl<'src>() -> impl Parser<'src, &'src str, Spanned<Decl>, MyExtra<'src>>
+fn data_decl<'src>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'src>>
 {
     let exp = expr().boxed();
 
@@ -413,7 +413,7 @@ fn data_decl<'src>() -> impl Parser<'src, &'src str, Spanned<Decl>, MyExtra<'src
                 })
                 .collect::<Vec<_>>();
 
-            Decl::Data(
+            RawItem::Data(
                 DataDecl {
                     name, 
                     params: params.unwrap_or(vec![]),
@@ -475,7 +475,7 @@ where
         })
 }
 
-fn fun_decl<'src>() -> impl Parser<'src, &'src str, Spanned<Decl>, MyExtra<'src>> {
+fn fun_decl<'src>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'src>> {
     let exp = expr().boxed();
     let fun_ident = to_symbol(ident());
 
@@ -490,7 +490,7 @@ fn fun_decl<'src>() -> impl Parser<'src, &'src str, Spanned<Decl>, MyExtra<'src>
         .then(exp.clone())
         .then(bracket_expr(exp.clone()))
         .map(|(((name, args), target), def)| {
-            Decl::Fun(FunDecl { name, args, target, body: def })
+            RawItem::Fun(FunDecl { name, args, target, body: def })
         })
         .map_with(spanned)
 }
@@ -588,15 +588,15 @@ where
         .map_with(spanned)
 }
 
-fn main_program<'src>() -> impl Parser<'src, &'src str, Spanned<Program>, MyExtra<'src>> {
+fn main_program<'src>() -> impl Parser<'src, &'src str, Spanned<RawAst>, MyExtra<'src>> {
     let exp = expr().boxed();
 
     let decl = choice((
         let_bind(exp.clone())
-            .map(|bind| Spanned { inner: Decl::Let(bind.inner), span: bind.span }),
+            .map(|bind| Spanned { inner: RawItem::Let(bind.inner), span: bind.span }),
         data_decl(),
         fun_decl(),
-        exp.map(|e| Spanned { inner: Decl::Expr(e.inner), span: e.span })
+        exp.map(|e| Spanned { inner: RawItem::Expr(e.inner), span: e.span })
     )).boxed();
 
     decl
@@ -604,7 +604,7 @@ fn main_program<'src>() -> impl Parser<'src, &'src str, Spanned<Program>, MyExtr
         .repeated()
         .collect::<Vec<_>>()
         .map(|declarations| {
-            Program { declarations }
+            RawAst { items: declarations }
         })
         .map_with(spanned)
 }

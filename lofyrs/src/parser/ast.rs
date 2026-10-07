@@ -62,7 +62,7 @@ pub struct BracketExpr {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub enum Decl {
+pub enum RawItem {
     Data(DataDecl),
     Fun(FunDecl),
     Let(LetDecl),
@@ -167,16 +167,14 @@ pub fn with_span<T>(inner: T, span: &SimpleSpan) -> Spanned<T> {
 
 /* Main AST node. Can be parsed multiple times in an interactive environment. */
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct Program {
-    pub declarations: Vec<Spanned<Decl>>,
+pub struct RawAst {
+    pub items: Vec<Spanned<RawItem>>,
 }
 
 use crate::parser::main_program;
 
-impl Program {
+impl RawAst {
     pub fn from_source(input: &str, interner: Interner) -> Result<(Self, Interner), String> {
-
-
         let mut state = SimpleState::<Interner>::from(interner);
 
         let res = main_program()

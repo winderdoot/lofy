@@ -1,7 +1,7 @@
 use anyhow::{Context, Error, Result};
 use chumsky::primitive::todo;
 
-use crate::{common::interner::Interner, elaborator::{context::Ctx, symbol_order::SymbolTable}, parser::ast::Program};
+use crate::{common::interner::Interner, elaborator::{context::Ctx, symbol_order::SymbolTable}, parser::ast::RawAst};
 
 use thiserror::Error;
 
@@ -17,7 +17,7 @@ pub fn load_std_lib(path: &str) -> Result<Ctx, ()> {
     let prog = std::fs::read_to_string(path).unwrap();
     
     let interner = Interner::default();
-    let (program, mut interner) = Program::from_source(&prog, interner).unwrap();
+    let (program, mut interner) = RawAst::from_source(&prog, interner).unwrap();
 
     let mut ctx = Ctx::default();
     

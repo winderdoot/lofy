@@ -1,7 +1,15 @@
+#![doc = include_str!("../docs/elaborator.md")]
+
 pub mod errors;
 pub mod core_ast;
+
+/// Pre-processing
+pub mod symbol_order;
+
 pub mod context;
+
 pub mod read_back;
 pub mod checker;
-pub mod symbol_order;
 pub mod globals;
+
+pub mod evaluation;

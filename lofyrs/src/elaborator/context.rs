@@ -7,7 +7,7 @@ use crate::elaborator::globals::{GlobalCtx, GlobalId};
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
 use crate::parser::{DUMMY, ast::*};
-use crate::runtime::{value::*};
+use crate::elaborator::evaluation::{value::*};
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub enum LofyBuiltin {
@@ -417,7 +417,7 @@ impl Ctx {
         }
     }
 
-    pub fn run_program(&mut self, program: Program) {
+    pub fn run_program(&mut self, program: RawAst) {
         let symbols = match SymbolTable::from_program(&program) {
             Ok(res) => res,
             Err(_) => {
