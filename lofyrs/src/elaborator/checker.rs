@@ -26,6 +26,7 @@ impl<T> Typed<T> {
     }
 }
 
+/// Convenient wrapper that stores both a [`CoreExpr`] and it's type
 pub type TypedExpr = Typed<CoreExpr>;
 
 pub trait TypeChecker {

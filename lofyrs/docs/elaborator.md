@@ -104,3 +104,6 @@ Reading back is done to provide the user with an expression that resembles the i
 These functions all call each other, which is currently handled with recursion. 
 This could be a problem for big lofy programs that would end up filling the call stack.
 
+## Further reading
+Reading [the bidirectional type checker tutorial](https://davidchristiansen.dk/tutorials/nbe/#%28part._.Values_and_.Normalization%29) by David Thrane Christiansen is
+highly encouraged as the Lofy type checker is inspired by it. 
