@@ -46,7 +46,7 @@ impl TypeChecker for Ctx {
                 };
                 let typ_val = self.typ(ind);
                 let typ_out = typ_val.clone().read_back(&self, &Val::universe());
-                let expr_out = self.val(ind).read_back(&self, &typ_val);
+                let expr_out = self.def(ind).read_back(&self, &typ_val);
                 Ok(TypedExpr::new(typ_out, expr_out))
             },
             Expr::Let { bind, exp } => {

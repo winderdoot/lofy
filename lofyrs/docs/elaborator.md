@@ -42,24 +42,34 @@ An expression can be evaluated, transforming it into a value. A value is a piece
 In lofy, the only values are applications of data and type constructors (such as ```Z```, ```Nat```, ```Type``` or a lambda expression ```|...| {  }```).
 Values as implemented using the [Val](evaluation::value::Val) type.
 Evaluation is the process of turning an expression into a value, simplifying it in the process.
-This solves the issue of beta-equivalence, meaning that in order to compare two expressions we just need to evaluate them first.
+More precisely, all beta reductions that make up the expression graph are eliminated.
+It solves the issue of beta-equivalence, allowing us to compare expressions by first evaluating them.
+The exception to this are all lambdas that are used as expressions and never actually applied to arguments, because
+a [lambda value](evaluation::value::ValKind::Lambda) is lazy and stores a [CoreExpr](core_ast::CoreExpr) on the inside.
+Comparing such values is covered further in [value module](evaluation::value).
 Evaluation is done via a trait [Eval](evaluation::value::Eval) implemented by [Val](evaluation::value::Val).
 
-## Neutral values
+### Neutral values
 Some expressions cannot be fully evaluated, for example when a function definition introduces an argument and that argument is used somewhere in the body.
 In such cases the value of such an argument is a *neutral value* that is a value that is *stuck* or currently impossible to calculate yet.
 There are a few forms of neutral values, which will be covered later. They are implemented by the [Neut](evaluation::value::Neut) type.
 
-## Types
+### Types
 
 Because Lofy is dependently typed, types function as any other value. (Remember that values are created by **data constructors** and **type constructors**).
 This means that type checking is tightly coupled with evaluation, as types cannot be compared and verified if they're not evaluated first.
 In Lofy, all regular types are described by the type '```Type```' - the universe. The issue of describing the type of '```Type```' is not solved yet.
 
+### Reading back
+
+Values are implementation details of the interpeter and do not directly reflect the language the user wrote the program in.
+One could think of a value as a representative of a whole class of core expressions under beta equivalence.
+We can turn a value into an expression in *normal form* with the [read_back](read_back::ReadBackVal) function.
+
 ## The elaborating type checker
 
 As mentioned before, elaboration consists of type checking and simplifying a raw expression ([`parser::ast::Expr`]).
-It is implemented using the following traits and methods:
+It is implemented using the following:
 - [`checker::TypeChecker`] trait consisting of two methods that both operate on a raw expression:
     - [synth](checker::TypeChecker::synth) - produces an elaborated expression, while also *synthesizing* it's type from the syntax information
     - [check](checker::TypeChecker::check) - produces an elaborated expression, while also veryfying that it's type matches a given type
@@ -68,6 +78,12 @@ It is implemented using the following traits and methods:
 - [`read_back::ReadBackNeut`] trait implemented for neutral values.
     - [read_back](read_back::ReadBackNeut::read_back) - transforms a neutral value back into a [CoreExpr](core_ast::CoreExpr).
     This is possible because neutral values store their type information.
+- [Ctx](context::Ctx) a struct that represents a *typing context* usually denoted with the letter gamma.
+    It implements methods:
+    - [define_unique](context::Ctx::define_unique)
+    - [define](context::Ctx::define)
+    They allow us to introduce terms into the typing context, for example when entering a function definiton that has an argument ```x: X```.
+    See [Ctx](context::Ctx) for more details.
 
 The standard pattern of elaborating an expression is as follows:
 ```
@@ -79,8 +95,12 @@ The standard pattern of elaborating an expression is as follows:
 └─────────┘         │ ElaboratedExpr │        │ EvalExpr │             │ NormalExpr │
                     └────────────────┘        └──────────┘             └────────────┘
 ```
+Chaining these functions together we manage to simplify all core expressions into their normal forms. 
+This constitutes all computatations done by a Lofy program.
+It's important to note that to compare many expressions, such as types, we don't need to read them back. In most cases evaluation suffices.
+Reading back is done to provide the user with an expression that resembles the initial language they wrote their program in.
 
-These functions all call each other, which is currently handled with recursion. (Which could be a problem for big lofy programs).
-
-
+### Notes on unbounded recursion in ```lofyrs```
+These functions all call each other, which is currently handled with recursion. 
+This could be a problem for big lofy programs that would end up filling the call stack.
 
