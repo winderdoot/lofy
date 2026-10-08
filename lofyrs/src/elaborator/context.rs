@@ -1,3 +1,5 @@
+#![doc = include_str!("../../docs/context.md")]
+
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -15,24 +17,31 @@ pub enum LofyBuiltin {
     PairDCtr
 }
 
-/// Structure that contains type and value information. Used to translate symbols to De Brujin
+/// Structure that contains information on the definitions and types of all encountered symbols.
+/// For each introduced symbol x it will hold it's definition (for example the lambda expression that is represented by a function name)
+/// and it's type (Fun(X, Y)).
+/// Used to translate symbols to De Brujin indices.
+/// See [De Brujin Indices](self) for details.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Ctx {
-    /* Value/type stacks representing a growing environment*/
-    vals: Vec<Val>,
+    /// Stack of definitons of symbols that were introduced
+    defs: Vec<Val>,
+    /// Stack of types of symbols that were introduced
     types: Vec<Val>,
-    /* Symbol -> List of stack depths for each shadowing definition */
+    /// Symbol -> List of stack depths for each shadowing definition
+    // TODO  change this to Vec<HashMap<Symbol, usize>> - vector is a stack of scopes. Inside each scope no shadowing
     map: HashMap<Symbol, Vec<usize>>,
-    /* List of symbols present in each scope */
+    /// List of symbols present in each scope
     scope_symbols: Vec<Vec<Symbol>>,
     builtin_to_sym: HashMap<LofyBuiltin, Symbol>,
+    /// Stored information about global symbols
     pub globals: GlobalCtx
 }
 
 impl Default for Ctx {
     fn default() -> Self {
         Self { 
-            vals: Default::default(), 
+            defs: Default::default(), 
             types: Default::default(),
             map: Default::default(),
             scope_symbols: Default::default(),
@@ -42,7 +51,7 @@ impl Default for Ctx {
     }
 }
 
-/// Basic context operations and translating de Brujin indices
+/// Basic context operations and translating De Brujin indices
 impl Ctx {
     pub fn insert_builtins(&mut self, interner: &mut Interner) {
         let fst = interner.get_or_intern("Pair");
@@ -56,14 +65,15 @@ impl Ctx {
         self.builtin_to_sym[builtin]
     }
 
-    pub fn len(&self) -> usize {
-        self.vals.len()
+    pub fn current_level(&self) -> usize {
+        self.defs.len()
     }
 
     pub fn enter_scope(&mut self) {
         self.scope_symbols.push(Vec::new());
     }
 
+    /// TODO: FIX THIS so that we actually remove things from defs and types
     pub fn exit_scope(&mut self) {
         if let Some(symbols) = self.scope_symbols.pop() {
             for sym in symbols {
@@ -77,11 +87,11 @@ impl Ctx {
         }
     }
 
-    /// Define a new symbol in the current scope, maxing it's current De Brujin Index 0. 
+    /// Define a new symbol in the current scope, maxing it's current De Brujin index 0. 
     /// The index will change as more symbols are introduced.
     /// If a symbol with this name already exists, return an Err.
     pub fn define_unique(&mut self, sym: Symbol, val: Val, typ: Val) -> Result<(), ElaborationError> {
-        let len = self.len();
+        let len = self.current_level();
         if self.map.contains_key(&sym) {
             return Err((SemanticError::NameCollision { symbol: sym, first_use: None, second_use: None }).into());
         }
@@ -89,21 +99,25 @@ impl Ctx {
         if let Some(current_scope) = self.scope_symbols.last_mut() {
             current_scope.push(sym);
         }
-        self.vals.push(val);
+        self.defs.push(val);
         self.types.push(typ);
         Ok(())
     }
 
     /// Define a new symbol in the current scope, maxing it's current De Brujin Index 0. The index will change as more symbols are introduced
     pub fn define(&mut self, sym: Symbol, val: Val, typ: Val) {
-        let len = self.len();
+        let len = self.current_level();
         self.map.entry(sym).or_default().push(len);
         if let Some(current_scope) = self.scope_symbols.last_mut() {
             current_scope.push(sym);
         }
-        self.vals.push(val);
+        self.defs.push(val);
         self.types.push(typ);
     }
+
+    /* TODO: Function for introducing a local binder with a neutral value 
+     * it should disallow this binder getting shadowed in the same scope.
+    */
 
     pub fn sym_to_ind(&self, sym: Symbol) -> Option<usize> {
         let Some(vec) = self.map.get(&sym) else {
@@ -112,26 +126,27 @@ impl Ctx {
         let Some(depth) = vec.last() else {
             return None;
         };
-        Some(self.len() - depth - 1)
+        Some(self.current_level() - depth - 1)
     }
 
-    pub fn val(&self, ind: usize) -> Val {
-        self.vals[self.len() - ind - 1].clone()
+    pub fn def(&self, ind: usize) -> Val {
+        self.defs[self.current_level() - ind - 1].clone()
     }
 
     pub fn typ(&self, ind: usize) -> Val {
-        self.types[self.len() - ind - 1].clone()
+        self.types[self.current_level() - ind - 1].clone()
     }
 
     pub fn as_env(&self) -> &[Val] {
-        self.vals.as_slice()
+        self.defs.as_slice()
     }
 
     pub fn rc_env(&self) -> Rc<[Val]> {
-        Rc::from(self.vals.as_slice())
+        Rc::from(self.defs.as_slice())
     }
 }
 
+/// Represents an execution environment where a De Brujin index can be resolved to a value
 pub trait Env {
     fn lookup(&self, ind: usize) -> Val;
 }
@@ -142,6 +157,7 @@ impl Env for &[Val] {
     }
 }
 
+/// Parsing language elements
 impl Ctx {
     pub fn parse_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<(), ElaborationError> {
         let TypedExpr { typ: typ_out, inner: def_out  } = self.synth_let(&decl, span)?;
@@ -216,7 +232,7 @@ impl Ctx {
             .zip(params.iter())
             .filter_map(|(arg, param)| {
                 let i = self.sym_to_ind(*param).unwrap();
-                let expected = TypedVal::new(self.typ(i), self.val(i));
+                let expected = TypedVal::new(self.typ(i), self.def(i));
                 if *arg != expected {
                     return Some(ValueError::ExpectedStr {
                         span: target.span,
@@ -333,7 +349,7 @@ impl Ctx {
                         .iter()
                         .map(|name| {
                             let i = self.sym_to_ind(*name).unwrap();
-                            TypedVal::new(self.typ(i), self.val(i))
+                            TypedVal::new(self.typ(i), self.def(i))
                         })
                         .collect::<Vec<_>>();
                     

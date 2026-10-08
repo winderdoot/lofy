@@ -1,3 +1,6 @@
+/// TODO: Consider implementation of value comparison (it's not trivial when it comes to lambdas)
+/// Document it
+
 use std::{fmt::Display, rc::Rc};
 
 use crate::{elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, globals::GlobalId, evaluation::closure::Closure}};
@@ -75,10 +78,12 @@ pub enum NeutKind {
     /// This kind must be distinct from De Brujin Indices, because
     /// no further backing value/type can be stored for this neutral.
     Global(GlobalId),
-    /// Local binder with a De Brujin Index that
-    /// isn't backed up by a value in the environment yet.
-    /// Normally refers to variables of a function
-    Ind(usize),
+    /// Local binder introduced by a function declaration/lambda/pi type
+    /// It isn't backed up by a value in the environment yet.
+    /// We can't store it as a debrujin index, because the db index changes for each
+    /// symbol as the stack grows. We store it as the depth of the stack at the
+    /// time of introducing this value
+    Level(usize),
     /// Used to implement beta-reduction of a function that happens to be a neutral.
     /// With a A->B function this lets us construct a value of type B 
     App {
@@ -95,7 +100,7 @@ pub type Neut = Rc<NeutKind>;
 /// Used to create neutrals more conveniently
 pub trait NeutMaker {
     fn global(id: usize) -> Neut;
-    fn ind(id: usize) -> Neut;
+    fn level(id: usize) -> Neut;
     fn app(fun: Neut, args: Rc<[TypedVal]>) -> Neut;
 }
 
@@ -104,8 +109,8 @@ impl NeutMaker for Neut {
         Rc::new(NeutKind::Global(id))
     }
 
-    fn ind(id: usize) -> Neut {
-        Rc::new(NeutKind::Ind(id))
+    fn level(id: usize) -> Neut {
+        Rc::new(NeutKind::Level(id))
     }
 
     fn app(fun: Neut, args: Rc<[TypedVal]>) -> Neut {
