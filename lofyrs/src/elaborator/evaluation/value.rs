@@ -118,6 +118,7 @@ impl NeutMaker for Neut {
     }
 }
 
+/// Convenient wrapper that stores both a thing and it's type
 pub type TypedVal = Typed<Val>;
 
 pub trait Eval {

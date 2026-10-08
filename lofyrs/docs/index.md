@@ -37,3 +37,10 @@ The elaboration pipeline can be summarised as:
     that they appear in the program. Then, for each expression it's computed value and type are displayed.
 
 
+## Core concepts to read about
+
+- [elaboration](elaborator)
+- [type context](elaborator::context)
+- [core ast](elaborator::core_ast)
+- [globals](elaborator::globals)
+- [values](elaborator::evaluation::value)
