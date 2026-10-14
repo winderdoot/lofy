@@ -21,7 +21,7 @@ impl ReadBackNeut for Neut {
                 };
                 CoreExpr::Ind(ind) 
             },
-            NeutKind::Ind(v) => CoreExpr::Ind(*v),
+            NeutKind::Level(v) => todo!("Think about this"),
             NeutKind::App { fun, args } => {
                 let func = Box::new(fun.read_back(ctx));
                 let mut params = Vec::new();

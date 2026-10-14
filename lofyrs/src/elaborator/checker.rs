@@ -57,7 +57,7 @@ impl TypeChecker for Ctx {
                 let bind_typ = typ_out.eval(&env);
 
                 self.enter_scope();
-                self.define(*bind.name, bind_val, bind_typ);
+                self.define(&bind.name, bind_val, bind_typ);
                 let expr_out = self.synth(exp)?;
                 self.exit_scope();
 
@@ -139,13 +139,12 @@ impl Ctx {
 
             let env = self.as_env();
             let arg_typ = out_arg_type.eval(&env);
-            let arg_val = Val::neut(arg_typ.clone(), Neut::ind(0));
 
             /* TODO:
             Rethink how symbols are defined and shadowed. Do we want to allow shadowing here?
             Maybe add a parameter that marks if a symbol can be shadowed in the future. */
             if let Some(name) = name {
-                self.define_unique(**name, arg_val, arg_typ.clone())?;
+                self.define_neut(name, arg_typ.clone())?;
             }
             
             arg_types.push(out_arg_type);
@@ -213,7 +212,7 @@ impl Ctx {
 
     pub fn synth_fun(
         &mut self,
-        name: Option<Symbol>,
+        name: Option<&Spanned<Symbol>>,
         args: &Vec<Spanned<FullArg>>,
         target: Option<&Spanned<Expr>>,
         body: &Spanned<Expr>,
@@ -234,8 +233,7 @@ impl Ctx {
              * After introducing a new binder to the context, it's de brujin index is always 0. */
             let env = self.as_env();
             let arg_typ = out_arg_type.eval(&env);
-            let arg_val = Val::neut(arg_typ.clone(), Neut::ind(0));
-            self.define_unique(arg_name.inner, arg_val, arg_typ.clone())?;
+            self.define_neut(arg_name, arg_typ.clone())?;
 
             arg_types.push(arg_typ);
         }
@@ -254,7 +252,7 @@ impl Ctx {
         if is_recursive {        
             let name = name.expect("recursive functions must have a name");
             let typ = fun_type.as_ref().expect("recursive functions must have a type");
-            self.define_unique(name, Val::neut(typ.clone(), Neut::ind(0)), typ.clone())?;
+            self.define_neut(name, typ.clone())?;
         }
         
         /* If there is a type hint we type check the body against it,
