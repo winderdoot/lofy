@@ -21,7 +21,10 @@ impl ReadBackNeut for Neut {
                 };
                 CoreExpr::Ind(ind) 
             },
-            NeutKind::Level(v) => todo!("Think about this"),
+            /* Translate the neutral value back into it's de brujin index.
+             * Since the binder was introduced at depth i, it's current index should be:
+             * context_depth - i - 1*/
+            NeutKind::Level(i) => CoreExpr::Ind(ctx.current_level() - i - 1),
             NeutKind::App { fun, args } => {
                 let func = Box::new(fun.read_back(ctx));
                 let mut params = Vec::new();
