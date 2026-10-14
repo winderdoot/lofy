@@ -1,5 +1,6 @@
 #![doc = include_str!("../../docs/context.md")]
 
+use std::arch::x86_64::_mm512_cmpunord_pd_mask;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -17,6 +18,12 @@ pub enum LofyBuiltin {
     PairDCtr
 }
 
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+struct SymInfo {
+    stack_depth: usize,
+    defined_at: SimpleSpan
+}
+
 /// Structure that contains information on the definitions and types of all encountered symbols.
 /// For each introduced symbol x it will hold it's definition (for example the lambda expression that is represented by a function name)
 /// and it's type (Fun(X, Y)).
@@ -28,11 +35,8 @@ pub struct Ctx {
     defs: Vec<Val>,
     /// Stack of types of symbols that were introduced
     types: Vec<Val>,
-    /// Symbol -> List of stack depths for each shadowing definition
-    // TODO  change this to Vec<HashMap<Symbol, usize>> - vector is a stack of scopes. Inside each scope no shadowing
-    map: HashMap<Symbol, Vec<usize>>,
-    /// List of symbols present in each scope
-    scope_symbols: Vec<Vec<Symbol>>,
+    /// A vector of scopes. Each scope is a map: Symbol -> SymInfo
+    maps: Vec<HashMap<Symbol, SymInfo>>,
     builtin_to_sym: HashMap<LofyBuiltin, Symbol>,
     /// Stored information about global symbols
     pub globals: GlobalCtx
@@ -43,8 +47,7 @@ impl Default for Ctx {
         Self { 
             defs: Default::default(), 
             types: Default::default(),
-            map: Default::default(),
-            scope_symbols: Default::default(),
+            maps: vec![HashMap::default()],
             globals: Default::default(),
             builtin_to_sym: Default::default(), 
         }
@@ -70,63 +73,58 @@ impl Ctx {
     }
 
     pub fn enter_scope(&mut self) {
-        self.scope_symbols.push(Vec::new());
+        self.maps.push(HashMap::new());
     }
 
-    /// TODO: FIX THIS so that we actually remove things from defs and types
     pub fn exit_scope(&mut self) {
-        if let Some(symbols) = self.scope_symbols.pop() {
-            for sym in symbols {
-                if let Some(stack) = self.map.get_mut(&sym) {
-                    stack.pop();
-                    if stack.is_empty() {
-                        self.map.remove(&sym);
-                    }
-                }
-            }
+        /* If we're in global scope, do nothing */
+        if self.maps.len() == 1 {
+            return;
         }
+
+        let to_keep = self.current_level() - self.maps.last().unwrap().len();
+        self.maps.pop();
+
+        self.defs.truncate(to_keep);
+        self.types.truncate(to_keep);
     }
 
     /// Define a new symbol in the current scope, maxing it's current De Brujin index 0. 
     /// The index will change as more symbols are introduced.
     /// If a symbol with this name already exists, return an Err.
-    pub fn define_unique(&mut self, sym: Symbol, val: Val, typ: Val) -> Result<(), ElaborationError> {
+    /// The only way to get symbol shadowing is to enter a new scope.
+    pub fn define(&mut self, sym: &Spanned<Symbol>, val: Val, typ: Val) -> Result<(), ElaborationError> {
         let len = self.current_level();
-        if self.map.contains_key(&sym) {
-            return Err((SemanticError::NameCollision { symbol: sym, first_use: None, second_use: None }).into());
+        let curr_map = self.maps.last_mut().unwrap();
+        if let Some(duplicate) = curr_map.get(&sym) {
+            return Err((SemanticError::NameCollision {
+                symbol: sym.inner,
+                first_use: Some(duplicate.defined_at),
+                second_use: Some(sym.span)
+            }).into());
         }
-        self.map.entry(sym).or_default().push(len);
-        if let Some(current_scope) = self.scope_symbols.last_mut() {
-            current_scope.push(sym);
-        }
+        curr_map.insert(sym.inner, SymInfo { stack_depth: len, defined_at: sym.span });
         self.defs.push(val);
         self.types.push(typ);
         Ok(())
     }
 
-    /// Define a new symbol in the current scope, maxing it's current De Brujin Index 0. The index will change as more symbols are introduced
-    pub fn define(&mut self, sym: Symbol, val: Val, typ: Val) {
-        let len = self.current_level();
-        self.map.entry(sym).or_default().push(len);
-        if let Some(current_scope) = self.scope_symbols.last_mut() {
-            current_scope.push(sym);
-        }
-        self.defs.push(val);
-        self.types.push(typ);
+    /// Define a new symbol with a neutral value. This is most commonly a function argument.
+    /// The neutral value is NeutKind::Level(current_depth)
+    /// It's current De Brujin index is 0. 
+    /// The index will change as more symbols are introduced.
+    /// If a symbol with this name already exists, return an Err.
+    /// The only way to get symbol shadowing is to enter a new scope.
+    pub fn define_neut(&mut self, sym: &Spanned<Symbol>, typ: Val) -> Result<(), ElaborationError> {
+        let val = Val::neut(typ.clone(), Neut::level(self.current_level()));
+        self.define(sym, val, typ)
     }
 
-    /* TODO: Function for introducing a local binder with a neutral value 
-     * it should disallow this binder getting shadowed in the same scope.
-    */
-
     pub fn sym_to_ind(&self, sym: Symbol) -> Option<usize> {
-        let Some(vec) = self.map.get(&sym) else {
+        let Some(info) = self.maps.last().unwrap().get(&sym) else {
             return None;
         };
-        let Some(depth) = vec.last() else {
-            return None;
-        };
-        Some(self.current_level() - depth - 1)
+        Some(self.current_level() - info.stack_depth - 1)
     }
 
     pub fn def(&self, ind: usize) -> Val {
@@ -165,17 +163,17 @@ impl Ctx {
         let bind_val = def_out.eval(env);
         let bind_typ = typ_out.eval(&env);
 
-        self.define_unique(*decl.name, bind_val, bind_typ)
+        self.define(&decl.name, bind_val, bind_typ)
     }
 
     pub fn parse_fun_decl(&mut self, decl: &FunDecl, span: SimpleSpan, is_recursive: bool) -> Result<(), ElaborationError> {
         let FunDecl { name, args, target, body } = decl;
-        let TypedExpr { typ: fun_typ, inner } = self.synth_fun(Some(**name), args, Some(target), body, is_recursive)?;
+        let TypedExpr { typ: fun_typ, inner } = self.synth_fun(Some(name), args, Some(target), body, is_recursive)?;
 
         let fun_val = inner.eval(self.as_env());
         let fun_typ_val = fun_typ.eval(self.as_env());
 
-        self.define_unique(name.inner, fun_val, fun_typ_val)
+        self.define(name, fun_val, fun_typ_val)
     }
 
     fn match_expr_to_data_type(&mut self, target: &Spanned<Expr>, ct_global: GlobalId, params: &[Symbol]) -> Result<CoreExpr, ElaborationError> {
@@ -267,8 +265,7 @@ impl Ctx {
             let out_arg_type = self.check(arg_typ, Val::universe())?;
             let arg_typ_val = out_arg_type.eval(self.as_env());
 
-            let arg_val = Val::neut(arg_typ_val.clone(), Neut::ind(0));
-            self.define_unique(arg_name.inner, arg_val, arg_typ_val.clone())?;
+            self.define_neut(arg_name, arg_typ_val.clone())?;
 
             arg_types.push(arg_typ_val);
             param_names.push(arg_name.inner);
@@ -291,7 +288,7 @@ impl Ctx {
          * and reintroduced later. The data constructors don't mind this as the type and value
          * will remain consistent with the new definitions that happen at the end of this function. */
 
-        self.define_unique(name.inner, tconstr_val.clone(), tconstr_typ.clone())?;
+        self.define(name, tconstr_val.clone(), tconstr_typ.clone())?;
 
         /* Save an environment that will be used to define data maker function types.
          * It contains the De Brujin Index of the data type definition. */
@@ -321,8 +318,7 @@ impl Ctx {
                 let arg_typ_val = out_arg_type.eval(self.as_env());
 
                 if let Some(name) = name {
-                    let arg_val = Val::neut(arg_typ_val.clone(), Neut::ind(0));
-                    self.define_unique(name.inner, arg_val, arg_typ_val.clone())?;
+                    self.define_neut(name, arg_typ_val.clone())?;
                 }
 
                 maker_arg_types.push(arg_typ_val);
@@ -377,7 +373,7 @@ impl Ctx {
         self.exit_scope();
 
         /* Redefine type constructor */
-        self.define_unique(name.inner, tconstr_val, tconstr_typ)?;
+        self.define(name, tconstr_val, tconstr_typ)?;
         self.globals.add_type_constructor(tconstr_glob, maker_globs);
         
         let errs = maker_names
@@ -385,7 +381,7 @@ impl Ctx {
             .zip(maker_vals.into_iter())
             .zip(maker_types.into_iter())
             .filter_map(|((name, val), typ)| {
-                self.define_unique(**name, val, typ).err()
+                self.define(name, val, typ).err()
             })
             .collect::<Vec<_>>();
     
