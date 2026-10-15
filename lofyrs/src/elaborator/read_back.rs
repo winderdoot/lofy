@@ -1,15 +1,15 @@
-use crate::{elaborator::{context::Ctx, core_ast::CoreExpr, evaluation::value::{Neut, NeutKind, Val, ValKind}}};
+use crate::{elaborator::{context::Ctx, core_ast::CoreExpr, evaluation::{closure::Closure, value::{Elim, Neut, NeutKind, Val, ValKind, ValMaker}}}};
 
 pub trait ReadBackVal {
-    fn read_back(&self, ctx: &Ctx, t: &Val) -> CoreExpr;
+    fn read_back(&self, ctx: &mut Ctx, t: &Val) -> CoreExpr;
 }
 
 pub trait ReadBackNeut {
-    fn read_back(&self, ctx: &Ctx) -> CoreExpr;
+    fn read_back(&self, ctx: &mut Ctx) -> CoreExpr;
 }
 
 impl ReadBackNeut for Neut {
-    fn read_back(&self, ctx: &Ctx) -> CoreExpr {
+    fn read_back(&self, ctx: &mut Ctx) -> CoreExpr {
         match &**self {
             NeutKind::Global(v) => {
                 let sym = ctx.globals.global_to_sym[*v];
@@ -36,24 +36,47 @@ impl ReadBackNeut for Neut {
 }
 
 impl ReadBackVal for Val {
-    fn read_back(&self, ctx: &Ctx, t: &Val) -> CoreExpr {
+    fn read_back(&self, ctx: &mut Ctx, t: &Val) -> CoreExpr {
         match (&**self, &**t) {
             (ValKind::PiType { domain, range }, ValKind::Universe) => {
                 let dom = domain.read_back(ctx, t); // we know that t is Universe
-                
-                todo!()
+                ctx.enter_scope();
+                let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
+                    todo!("No error handling in readback")
+                };
+                let y = ctx.def(ctx.sym_to_ind(sym.inner).unwrap());
+                let val = range.apply(&[y]);
+                let range = Box::new(val.read_back(ctx, t));
+                ctx.exit_scope();
+                CoreExpr::PiType { domain: Box::new(dom), range }
             },
             (ValKind::Lambda(closure), ValKind::PiType { domain, range }) => {
-                todo!()
+                let lam = Val::lambda(closure.clone()); // TODO: maybe mutable self?
+                let body = lambda_val_readback(&lam, ctx, domain, range);
+                CoreExpr::Lambda { num_args: closure.arg_num, body }
             },
             (ValKind::RecLambda(closure), ValKind::PiType { domain, range }) => {
-                
-                todo!()
+                let lam = Val::lambda(closure.clone()); // TODO: maybe mutable self?
+                let body = lambda_val_readback(&lam, ctx, domain, range);
+                CoreExpr::RecLambda { num_args: closure.arg_num, body }
             },
             (ValKind::Neut { typ: _, neut }, _) => neut.read_back(ctx),
-            // controversial topic
-            (ValKind::Universe, ValKind::Universe) => todo!(),
+            // Temporary: universe should not be of type universe
+            (ValKind::Universe, ValKind::Universe) => CoreExpr::Universe,
             _ => panic!("Value '{self}' can't be of type '{t}'")
         }
     }
+}
+
+fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure) -> Box<CoreExpr> {
+    ctx.enter_scope();
+    let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
+        todo!("No error handling in readback")
+    };
+    let y = ctx.def(ctx.sym_to_ind(sym.inner).unwrap());
+    let val = lam.elim_app(vec![y.clone()]);
+    let val_type = range.apply(&[y]);
+    let body = Box::new(val.read_back(ctx, &val_type));
+    ctx.exit_scope();
+    body
 }

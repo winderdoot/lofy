@@ -108,7 +108,7 @@ impl Ctx {
         /* Fun(X, Type) as a val */
         let f_typ = self.calc_fun_type(&self.rc_env(), slice::from_ref(&fst_typ_val), &CoreExpr::Universe);
         /* f as |x: X| -> Type { Y } */
-        let f_val = Val::lambda(Closure::wrap_expr(self.as_env(), 1, snd_val.clone().read_back(self, &fst_typ_val)));
+        let f_val = Val::lambda(Closure::wrap_expr(self.clone().as_env(), 1, snd_val.clone().read_back(self, &fst_typ_val)));
         let args = [TypedVal::new(Val::universe(), fst_typ_val.clone()), TypedVal::new(f_typ, f_val)];
         /* Pair(X, f) */
         let typ_val = Val::neut(Val::universe(), Neut::app(Neut::global(tctr_glob), Rc::new(args.clone())));
