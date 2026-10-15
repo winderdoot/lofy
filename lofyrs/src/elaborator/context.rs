@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use chumsky::primitive::todo;
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
 use crate::elaborator::globals::{GlobalCtx, GlobalId};
@@ -108,6 +109,12 @@ impl Ctx {
         Ok(())
     }
 
+    pub fn define_fresh(&mut self, val: Val, typ: Val) -> Result<Spanned<Symbol>, ElaborationError> {
+        let sym = self.gen_fresh_sym();
+        self.define(&sym, val, typ)?;
+        Ok(sym)
+    }
+
     /// Define a new symbol with a neutral value. This is most commonly a function argument.
     /// The neutral value is NeutKind::Level(current_depth)
     /// It's current De Brujin index is 0. 
@@ -117,6 +124,12 @@ impl Ctx {
     pub fn define_neut(&mut self, sym: &Spanned<Symbol>, typ: Val) -> Result<(), ElaborationError> {
         let val = Val::neut(typ.clone(), Neut::level(self.current_level()));
         self.define(sym, val, typ)
+    }
+
+    pub fn define_neut_fresh(&mut self, typ: Val) -> Result<Spanned<Symbol>, ElaborationError> {
+        let sym = self.gen_fresh_sym();
+        self.define_neut(&sym, typ)?;
+        Ok(sym)
     }
 
     pub fn sym_to_ind(&self, sym: Symbol) -> Option<usize> {
@@ -138,6 +151,10 @@ impl Ctx {
 
     pub fn rc_env(&self) -> Rc<[Val]> {
         Rc::from(self.defs.as_slice())
+    }
+
+    fn gen_fresh_sym(&mut self) -> Spanned<Symbol> {
+        todo!()
     }
 }
 
@@ -466,7 +483,7 @@ mod ctx_tests {
     use super::*;
 
     fn parse_de_brujin_indices() {
-        let syms = [1, 2, 3, 4]
+        [1, 2, 3, 4]
             .into_iter()
             .map(NonZeroU32::new)
             .map(|x| x.unwrap())

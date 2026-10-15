@@ -9,7 +9,7 @@ pub struct Closure {
     // Does not include arguments of the closure
     env: Rc<[Val]>,
     // Used to enforce application rules
-    arg_num: usize,
+    pub arg_num: usize,
     // An elaborated expression where De Brujin Indices (starting at 0) link to the 
     // arguments of the closure
     body: Box<CoreExpr>
