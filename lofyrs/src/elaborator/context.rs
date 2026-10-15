@@ -1,6 +1,5 @@
 #![doc = include_str!("../../docs/context.md")]
 
-use std::arch::x86_64::_mm512_cmpunord_pd_mask;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -8,8 +7,8 @@ use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
 use crate::elaborator::globals::{GlobalCtx, GlobalId};
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
-use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
-use crate::parser::{DUMMY, ast::*};
+use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackVal}};
+use crate::parser::{ast::*};
 use crate::elaborator::evaluation::{value::*};
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
@@ -96,7 +95,7 @@ impl Ctx {
     pub fn define(&mut self, sym: &Spanned<Symbol>, val: Val, typ: Val) -> Result<(), ElaborationError> {
         let len = self.current_level();
         let curr_map = self.maps.last_mut().unwrap();
-        if let Some(duplicate) = curr_map.get(&sym) {
+        if let Some(duplicate) = curr_map.get(sym) {
             return Err((SemanticError::NameCollision {
                 symbol: sym.inner,
                 first_use: Some(duplicate.defined_at),
@@ -121,9 +120,7 @@ impl Ctx {
     }
 
     pub fn sym_to_ind(&self, sym: Symbol) -> Option<usize> {
-        let Some(info) = self.maps.last().unwrap().get(&sym) else {
-            return None;
-        };
+        let info = self.maps.last().unwrap().get(&sym)?;
         Some(self.current_level() - info.stack_depth - 1)
     }
 
@@ -158,10 +155,10 @@ impl Env for &[Val] {
 /// Parsing language elements
 impl Ctx {
     pub fn parse_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<(), ElaborationError> {
-        let TypedExpr { typ: typ_out, inner: def_out  } = self.synth_let(&decl, span)?;
+        let TypedExpr { typ: typ_out, inner: def_out  } = self.synth_let(decl, span)?;
         let env = self.as_env();
         let bind_val = def_out.eval(env);
-        let bind_typ = typ_out.eval(&env);
+        let bind_typ = typ_out.eval(env);
 
         self.define(&decl.name, bind_val, bind_typ)
     }
@@ -177,9 +174,9 @@ impl Ctx {
     }
 
     fn match_expr_to_data_type(&mut self, target: &Spanned<Expr>, ct_global: GlobalId, params: &[Symbol]) -> Result<CoreExpr, ElaborationError> {
-        let target_out = self.check(&target, Val::universe())?;
+        let target_out = self.check(target, Val::universe())?;
         let target_val = target_out.eval(self.as_env());
-        let target_ret = target_val.read_back(&self, &Val::universe());
+        let target_ret = target_val.read_back(self, &Val::universe());
 
         /* We have to ensure that:
          * 1. The expression returned by a DC is a Type
@@ -242,7 +239,7 @@ impl Ctx {
             })
             .collect::<Vec<ElaborationError>>();
 
-        if errs.len() != 0 {
+        if !errs.is_empty() {
             Err(ElaborationError::Many(errs))
         } else {
             Ok(target_ret)
@@ -328,12 +325,12 @@ impl Ctx {
             let target = target
                 .as_ref()
                 .map(|target| {
-                    Ok(self.match_expr_to_data_type(&target, tconstr_glob, &param_names)?)
+                    self.match_expr_to_data_type(target, tconstr_glob, &param_names)
                 })
                 /* If not, get it by taking the value of the type constructor
                  * and applying a list of it's parameters to itself */
                 .unwrap_or_else(|| {
-                    if indices.len() != 0 {
+                    if !indices.is_empty() {
                         return Err(TypeError::DataMakerReturnTypeMissing {
                             whole: span,
                             type_constr: name.span,
@@ -350,7 +347,7 @@ impl Ctx {
                         .collect::<Vec<_>>();
                     
                     let target_val = Val::neut(Val::universe(), Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params)));
-                    let target_out = target_val.read_back(&self, &Val::universe());
+                    let target_out = target_val.read_back(self, &Val::universe());
                     
                     Ok::<CoreExpr, ElaborationError>(target_out)
                 })?;
@@ -378,14 +375,14 @@ impl Ctx {
         
         let errs = maker_names
             .into_iter()
-            .zip(maker_vals.into_iter())
-            .zip(maker_types.into_iter())
+            .zip(maker_vals)
+            .zip(maker_types)
             .filter_map(|((name, val), typ)| {
                 self.define(name, val, typ).err()
             })
             .collect::<Vec<_>>();
     
-        if errs.len() != 0 {
+        if !errs.is_empty() {
             Err(ElaborationError::Many(errs))
         } else {
             Ok(())
@@ -421,7 +418,7 @@ impl Ctx {
             .filter_map(|r| r.err())
             .collect::<Vec<_>>();
 
-        if errors.len() > 0 {
+        if !errors.is_empty() {
             Err(ElaborationError::Many(errors))
         }
         else {

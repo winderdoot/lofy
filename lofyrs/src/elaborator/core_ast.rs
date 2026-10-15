@@ -1,8 +1,6 @@
 //! The core expression tree that is produced by elaboration.
 //! It is type checked and all parser symbols are replaced by De Brujin indices
 
-use crate::elaborator::evaluation::{closure::Closure, value::ValKind};
-
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CoreExpr {
     /// De Brujin Index that is backed up by a value in the environment.

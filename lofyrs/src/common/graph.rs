@@ -2,8 +2,6 @@ use std::collections::{HashMap};
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use itertools::Itertools;
-
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Graph<T>
 where
@@ -41,14 +39,14 @@ where
 
         for u in &self.forward[v] {
             self.backward
-                .get_mut(&u)
+                .get_mut(u)
                 .unwrap()
                 .retain(|x| x != v);
         }
 
         for u in &self.backward[v] {
             self.forward
-                .get_mut(&u)
+                .get_mut(u)
                 .unwrap()
                 .retain(|x| x != v);
         }
@@ -116,8 +114,8 @@ where
 
         while let Some(v) = no_in_edges.pop() {
             for u in &self.forward[&v].clone() {
-                self.remove_edge(&v, &u);
-                if self.backward[&u].is_empty() {
+                self.remove_edge(&v, u);
+                if self.backward[u].is_empty() {
                     no_in_edges.push(u.clone());
                 }
             }
