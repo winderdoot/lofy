@@ -3,7 +3,7 @@
 
 use std::{fmt::Display, rc::Rc};
 
-use crate::{elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, globals::GlobalId, evaluation::closure::Closure}};
+use crate::elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, evaluation::closure::{self, Closure}, globals::GlobalId};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Represents all forms of values present in the runtime.
@@ -131,7 +131,11 @@ impl Eval for CoreExpr {
     fn eval(&self, env: &[Val]) -> Val {
         match self {
             CoreExpr::Ind(i) => env.lookup(*i),
-            CoreExpr::PiType { domain, range } => todo!(),
+            CoreExpr::PiType { domain, range } => {
+                let dom = domain.eval(env);
+                let clos = Closure::wrap_expr(env, 1, *range.clone());
+                Val::pi_type(dom, clos)
+            },
             CoreExpr::App { exp, args } => {
                 let exp_val = exp.eval(env);
                 let arg_vals = args
@@ -141,11 +145,17 @@ impl Eval for CoreExpr {
 
                 exp_val.elim_app(arg_vals)
             }
-            CoreExpr::Lambda { num_args, body } => todo!(),
-            CoreExpr::RecLambda { num_args, body } => todo!(),
+            CoreExpr::Lambda { num_args, body } => {
+                let closure = Closure::wrap_expr(env, *num_args, *body.clone());
+                Val::lambda(closure)
+            },
+            CoreExpr::RecLambda { num_args, body } => {
+                let closure = Closure::wrap_expr(env, *num_args, *body.clone());
+                Val::rec_lambda(closure)
+            },
             CoreExpr::Let => todo!(),
             CoreExpr::Match => todo!(),
-            CoreExpr::Universe => todo!(),
+            CoreExpr::Universe => Val::universe(),
         }
     }
 }
