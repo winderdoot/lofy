@@ -1,13 +1,13 @@
-use std::ops::Deref;
+use core::slice;
 use std::rc::Rc;
 
-use chumsky::span::{SimpleSpan, Span, Spanned};
+use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::elaborator::context::LofyBuiltin;
 use crate::common::interner::Symbol;
-use crate::parser::ast::{AnonArg, BinOp, Expr, FullArg, LetDecl, with_span};
-use crate::elaborator::evaluation::{value::{Elim, Eval, Neut, NeutMaker, TypedVal, Val, ValKind, ValMaker}, closure::Closure};
-use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackNeut, ReadBackVal}};
+use crate::parser::ast::{AnonArg, Expr, FullArg, LetDecl};
+use crate::elaborator::evaluation::{value::{Eval, Neut, NeutMaker, TypedVal, Val, ValMaker}, closure::Closure};
+use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackVal}};
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
 /// Convenient wrapper that stores both a thing and it's type
@@ -46,8 +46,8 @@ impl TypeChecker for Ctx {
                     return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
                 };
                 let typ_val = self.typ(ind);
-                let typ_out = typ_val.clone().read_back(&self, &Val::universe());
-                let expr_out = self.def(ind).read_back(&self, &typ_val);
+                let typ_out = typ_val.clone().read_back(self, &Val::universe());
+                let expr_out = self.def(ind).read_back(self, &typ_val);
                 Ok(TypedExpr::new(typ_out, expr_out))
             },
             Expr::Let { bind, exp } => {
@@ -57,7 +57,7 @@ impl TypeChecker for Ctx {
                 let bind_typ = typ_out.eval(&env);
 
                 self.enter_scope();
-                self.define(&bind.name, bind_val, bind_typ);
+                self.define(&bind.name, bind_val, bind_typ)?;
                 let expr_out = self.synth(exp)?;
                 self.exit_scope();
 
@@ -93,10 +93,10 @@ impl Ctx {
 
         let env = self.as_env();
         
-        let fst_typ_val = fst_typ.eval(&env);
-        let fst_val = fst_out.eval(&env);
-        let snd_typ_val = snd_typ.eval(&env);
-        let snd_val = snd_out.eval(&env);
+        let fst_typ_val = fst_typ.eval(env);
+        let fst_val = fst_out.eval(env);
+        let snd_typ_val = snd_typ.eval(env);
+        let snd_val = snd_out.eval(env);
 
         let dctr_sym = self.builtin_to_sym(&LofyBuiltin::PairDCtr);
         let dcts_glob = self.globals.sym_to_global[&dctr_sym];
@@ -106,9 +106,9 @@ impl Ctx {
 
         /* Construct the non dependent pair type */
         /* Fun(X, Type) as a val */
-        let f_typ = self.calc_fun_type(&self.rc_env(), &[fst_typ_val.clone()], &CoreExpr::Universe);
+        let f_typ = self.calc_fun_type(&self.rc_env(), slice::from_ref(&fst_typ_val), &CoreExpr::Universe);
         /* f as |x: X| -> Type { Y } */
-        let f_val = Val::lambda(Closure::wrap_expr(self.as_env(), 1, snd_val.clone().read_back(&self, &fst_typ_val)));
+        let f_val = Val::lambda(Closure::wrap_expr(self.as_env(), 1, snd_val.clone().read_back(self, &fst_typ_val)));
         let args = [TypedVal::new(Val::universe(), fst_typ_val.clone()), TypedVal::new(f_typ, f_val)];
         /* Pair(X, f) */
         let typ_val = Val::neut(Val::universe(), Neut::app(Neut::global(tctr_glob), Rc::new(args.clone())));
@@ -118,8 +118,8 @@ impl Ctx {
         let args = [args[0].clone(), args[1].clone(), TypedVal::new(fst_typ_val.clone(), fst_val), TypedVal::new(snd_typ_val, snd_val)];
         let val = Val::neut(typ_val.clone(), Neut::app(Neut::global(dcts_glob), Rc::new(args)));
         
-        let typ = typ_val.read_back(&self, &Val::universe());
-        let pair = val.read_back(&self, &typ_val);
+        let typ = typ_val.read_back(self, &Val::universe());
+        let pair = val.read_back(self, &typ_val);
 
         Ok(TypedExpr::new(typ, pair))
     }
@@ -138,7 +138,7 @@ impl Ctx {
             let out_arg_type = self.check(typ, Val::universe())?;
 
             let env = self.as_env();
-            let arg_typ = out_arg_type.eval(&env);
+            let arg_typ = out_arg_type.eval(env);
 
             /* TODO:
             Rethink how symbols are defined and shadowed. Do we want to allow shadowing here?
@@ -174,15 +174,9 @@ impl Ctx {
     /// Helper function to implement let expressions and let declarations
     pub fn synth_let(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<TypedExpr, ElaborationError> {
         let LetDecl { name: _, typ: typ_hint, def } = decl;
-        let TypedExpr { typ: out_typ, inner: out_exp } = match self.synth(def) {
-            Ok(ret) => ret,
-            Err(err) => return Err(err)
-        };
+        let TypedExpr { typ: out_typ, inner: out_exp } = self.synth(def)?;
         if let Some(typ_hint) = typ_hint {
-            let out_hint = match self.check(&typ_hint, Val::universe()) {
-                Ok(ret) => ret,
-                Err(err) => return Err(err)
-            };
+            let out_hint = self.check(&typ_hint, Val::universe())?;
             if out_hint != out_typ {
                 return Err(TypeError::ExpectedExpr { span: def.span, expected: out_hint, got: out_typ }.into())
             }
@@ -199,7 +193,7 @@ impl Ctx {
         );
 
         arg_types
-            .into_iter()
+            .iter()
             .rev()
             .skip(1)
             .fold(inner_pitype, |acc, typ| {
@@ -232,7 +226,7 @@ impl Ctx {
             /* Neutral binder values contain the de Brujin index. 
              * After introducing a new binder to the context, it's de brujin index is always 0. */
             let env = self.as_env();
-            let arg_typ = out_arg_type.eval(&env);
+            let arg_typ = out_arg_type.eval(env);
             self.define_neut(arg_name, arg_typ.clone())?;
 
             arg_types.push(arg_typ);
@@ -264,7 +258,7 @@ impl Ctx {
                     .eval(self.as_env());
                 self
                     .check(body, typ_val.clone())
-                    .map(|body| TypedExpr::new(typ_val.read_back(&self, &Val::universe()), body))
+                    .map(|body| TypedExpr::new(typ_val.read_back(self, &Val::universe()), body))
             })
             .unwrap_or(self.synth(body))?;
 
@@ -279,7 +273,7 @@ impl Ctx {
         };
 
         /* If PiType not yet calculated, get it out of the function body */
-        let fun_type = fun_type.unwrap_or(self.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back(&self, &Val::universe());
+        let fun_type = fun_type.unwrap_or(self.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back(self, &Val::universe());
 
         /* Here we exit the function declaration scope.
          * fun_typ still uses indices that belong to this scope, but it's built up by

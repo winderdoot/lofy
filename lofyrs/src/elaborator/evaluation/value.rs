@@ -135,7 +135,7 @@ impl Eval for CoreExpr {
             CoreExpr::App { exp, args } => {
                 let exp_val = exp.eval(env);
                 let arg_vals = args
-                    .into_iter()
+                    .iter()
                     .map(|a| a.eval(env))
                     .collect::<Vec<_>>();
 

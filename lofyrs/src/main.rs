@@ -73,7 +73,7 @@ fn run_interactive() -> Result<()> {
                 buffer.clear();
             },
             (true, str) => {
-                buffer.push_str(&str);
+                buffer.push_str(str);
                 buffer.push('\n');
             },
             (false, ":?") => {

@@ -22,7 +22,7 @@ struct SymbolCollector<'a> {
 }
 
 impl<'a> SymbolCollector<'a> {
-    fn process_let_expr(&mut self, bind: &'a LetDecl, exp: &'a Expr, locals: &mut Vec<Symbol>) {
+    fn process_let_expr(&mut self, bind: &'a LetDecl, exp: &'a Expr, locals: &mut [Symbol]) {
         self.stack.push(Action::TruncLocals(locals.len()));
         self.stack.push(Action::ProcessExpr(exp));
 
@@ -34,7 +34,7 @@ impl<'a> SymbolCollector<'a> {
         self.stack.push(Action::ProcessExpr(def));
     }
 
-    fn process_match(&mut self, target: &'a Expr, branches: &'a Vec<Spanned<MatchBranch>>, locals: &mut Vec<Symbol>) {
+    fn process_match(&mut self, target: &'a Expr, branches: &'a [Spanned<MatchBranch>], locals: &mut [Symbol]) {
         branches
             .iter()
             .rev()
@@ -59,7 +59,7 @@ impl<'a> SymbolCollector<'a> {
         self.stack.push(Action::ProcessExpr(target));
     }
 
-    fn process_lambda(&mut self, args: &'a Vec<Spanned<FullArg>>, target: Option<&'a Expr>, body: &'a Expr, locals: &mut Vec<Symbol>) {
+    fn process_lambda(&mut self, args: &'a Vec<Spanned<FullArg>>, target: Option<&'a Expr>, body: &'a Expr, locals: &mut [Symbol]) {
         self.stack.push(Action::TruncLocals(locals.len()));
         self.stack.push(Action::ProcessExpr(body));
         if let Some(target) = target {
@@ -78,7 +78,7 @@ impl<'a> SymbolCollector<'a> {
         match exp {
             Expr::Ident(symbol) => {
                 if !locals.contains(symbol) {
-                    self.symbols.insert(symbol.clone());
+                    self.symbols.insert(*symbol);
                 }
             },
             Expr::Let { bind, exp } => {
@@ -128,7 +128,7 @@ impl<'a> SymbolCollector<'a> {
 }
 
 /// Locals is unchanged by the time the function returns
-pub fn collect_symbols<'a>(expr: &'a Expr, locals: &mut Vec<Symbol>) -> Vec<Symbol> {
+pub fn collect_symbols(expr: &Expr, locals: &mut Vec<Symbol>) -> Vec<Symbol> {
     let mut collector = SymbolCollector { symbols: HashSet::new(), stack: Vec::new() };
 
     collector.stack.push(Action::ProcessExpr(expr));
@@ -231,13 +231,13 @@ impl<'a> SymbolTableCtx<'a> {
     fn try_insert_unique(&mut self, name: &Symbol, def: Spanned<Definition<'a>>) {
         /* Check for name collision */
         if let Some(previous) = self.def_table.get(name) {
-            self.errors.push(SemanticError::NameCollision { symbol: name.clone(), first_use: Some(previous.span), second_use: Some(def.span) });
+            self.errors.push(SemanticError::NameCollision { symbol: *name, first_use: Some(previous.span), second_use: Some(def.span) });
         }
         else {
-            self.def_table.insert(name.clone(), def);
+            self.def_table.insert(*name, def);
         }
         /* Also mark this symbol as a vertex in the graph */
-        self.graph.add_vertex(name.clone());
+        self.graph.add_vertex(*name);
     }
 
     fn process_data_decl(&mut self, decl: &'a DataDecl, span: SimpleSpan) {
@@ -260,7 +260,7 @@ impl<'a> SymbolTableCtx<'a> {
             .iter()
             .map(|i| &i.inner)
             .for_each(|i| {
-                dependencies.append(&mut collect_symbols(&i, &mut self.locals));
+                dependencies.append(&mut collect_symbols(i, &mut self.locals));
             });
         makers
             .iter()
@@ -299,7 +299,7 @@ impl<'a> SymbolTableCtx<'a> {
 
     fn process_fun_decl(&mut self, decl: &'a FunDecl, span: SimpleSpan) {
         let FunDecl { name, args, target, body } = decl;
-        let new_def = with_span(Definition::Fun(&decl), &span);
+        let new_def = with_span(Definition::Fun(decl), &span);
 
         self.try_insert_unique(name, new_def);
 
@@ -415,7 +415,7 @@ impl<'a> SymbolTable<'a> {
             },
         }
 
-        if ctx.errors.len() > 0 {
+        if !ctx.errors.is_empty() {
             Err(ctx.errors)
         }
         else {

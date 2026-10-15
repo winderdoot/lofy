@@ -1,6 +1,6 @@
 use chumsky::{Parser, extra::{SimpleState}, input::MapExtra, prelude::*};
 
-use crate::{common::interner::{Interner, Symbol}, parser::MyExtra};
+use crate::{common::interner::{Interner, Symbol}};
 
 pub const ZERO: &str = "Z";
 pub const SUCC: &str = "S";
@@ -119,7 +119,7 @@ pub enum Expr {
 }
 
 impl Expr {
-    pub fn num_lit<'a>(n: u64, span: SimpleSpan, state: &mut SimpleState<Interner>) -> Spanned<Expr> {
+    pub fn num_lit(n: u64, span: SimpleSpan, state: &mut SimpleState<Interner>) -> Spanned<Expr> {
         let mut res = with_span(Expr::Ident(state.get_or_intern(ZERO)), &span);
 
         for _ in 0..n {
@@ -161,7 +161,7 @@ where
 pub fn with_span<T>(inner: T, span: &SimpleSpan) -> Spanned<T> {
     Spanned {
         inner,
-        span: span.clone()
+        span: *span
     }
 }
 

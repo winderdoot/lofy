@@ -1,4 +1,4 @@
-use std::{ffi::os_str::Display, num::NonZeroU32};
+use std::{num::NonZeroU32};
 use lasso::{Rodeo, Key};
 
 /// Type used to represent an integer id for symbols (strings) in the program

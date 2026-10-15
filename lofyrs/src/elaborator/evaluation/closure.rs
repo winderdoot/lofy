@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::{common::interner::Symbol, elaborator::{core_ast::CoreExpr, evaluation::{errors::RuntimeErr, value::{Eval, Val, ValKind}}}};
+use crate::{elaborator::{core_ast::CoreExpr, evaluation::{value::{Eval, Val, ValKind}}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Used to implement lambda expressions, functions and pi types
@@ -29,7 +29,7 @@ impl Closure {
     /// Transform a closure value into a new value using a valid argument list.
     /// This function assumes that the callability has already been type checked.
     pub fn apply(&self, args: &[Val]) -> Val {
-        if args.len() == 0 {
+        if args.is_empty() {
             panic!("Missing call argument. Type checker should prevent this");
         }
 
