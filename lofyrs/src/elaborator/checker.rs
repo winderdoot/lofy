@@ -5,6 +5,7 @@ use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::elaborator::context::LofyBuiltin;
 use crate::common::interner::Symbol;
+use crate::elaborator::evaluation::value::ValKind;
 use crate::parser::ast::{AnonArg, Expr, FullArg, LetDecl};
 use crate::elaborator::evaluation::{value::{Eval, Neut, NeutMaker, TypedVal, Val, ValMaker}, closure::Closure};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackVal}};
@@ -70,8 +71,32 @@ impl TypeChecker for Ctx {
                 Ok(self.synth_fun(None, args, target.as_deref(), body, false)?)
             },
             Expr::Application { exp, args } => {
+                let rator: Typed<CoreExpr> = self.synth(exp)?;
+                let mut elaborated_args = Vec::new();
+                let mut working_type = rator.typ.eval(self.as_env());
+                // Placeholder value; I believe that it will be always changed, 
+                // however compiler can't verify that, so it need to be initizalized
+                let mut final_type = CoreExpr::Universe; 
 
-                todo!()
+                for (i, arg) in args.iter().enumerate() {
+                    match working_type.as_ref() {
+                        ValKind::PiType { domain, range } => {
+                            let elab_arg = self.check(arg, domain.clone())?;
+                            elaborated_args.push(elab_arg.clone());
+                            let eval_arg = elab_arg.eval(self.as_env());
+                            let clos_result = range.apply(&[eval_arg]);
+                            if i == args.len() {
+                                final_type = clos_result.read_back(self, &Val::universe());
+                            } else {
+                                working_type = clos_result.clone();
+                            }
+                        },
+                        _ => todo!("Throw some arguments here!")
+                    }
+                }
+
+                let inner = CoreExpr::App { exp: Box::new(rator.inner), args: elaborated_args };
+                Ok(TypedExpr::new(final_type, inner))
             },
             Expr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
             Expr::Match { target, branches } => todo!(),
