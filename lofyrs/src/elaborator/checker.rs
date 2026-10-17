@@ -1,6 +1,7 @@
 use core::slice;
 use std::rc::Rc;
 
+use chumsky::primitive::todo;
 use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::elaborator::context::LofyBuiltin;
@@ -104,7 +105,32 @@ impl TypeChecker for Ctx {
     }
 
     fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, ElaborationError> {
-        todo!()
+        match &e.inner {
+            // TODO: should i do sth with target?
+            Expr::Lambda { args, target: _, body } => {
+                let mut searched_type = t;
+                self.enter_scope();
+                for _ in args {
+                    let ValKind::PiType { domain, range } = searched_type.as_ref() else {
+                        todo!("Throw error")
+                    };
+                    let Ok(sym) = self.define_neut_fresh(domain.clone()) else {
+                        todo!("Throw error")
+                    };
+                    let Some(ind) = self.sym_to_ind(*sym) else {
+                        todo!("Throw error")
+                    };
+                    let tmp = self.def(ind).clone();
+                    searched_type = range.apply(&[tmp]);
+                }
+
+                let elab_body = self.check(body, searched_type)?;
+
+                Ok(CoreExpr::Lambda { num_args: args.len(), body: Box::new(elab_body) })
+            },
+            Expr::Pair { fst, snd } => todo!(),
+            _ => todo!(),
+        }
     }
 }
 
