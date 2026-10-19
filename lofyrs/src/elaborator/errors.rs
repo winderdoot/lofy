@@ -3,7 +3,7 @@ use thiserror::Error;
 
 use crate::{common::interner::Symbol, elaborator::core_ast::CoreExpr};
 
-#[derive(Error, Debug)]
+#[derive(Error, Debug, Clone)]
 pub enum SemanticError {
     #[error("Symbol '{symbol}' already defined")]
     NameCollision {
@@ -101,5 +101,7 @@ pub enum ElaborationError {
     #[error("{}", .0)]
     Library(#[from] LibError),
     #[error("Found multiple errors")]
-    Many(Vec<ElaborationError>)
+    Many(Vec<ElaborationError>),
+    #[error("{0}")]
+    Custom(String, SimpleSpan)
 }
