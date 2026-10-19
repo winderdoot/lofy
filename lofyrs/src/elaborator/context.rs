@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
+use itertools::Itertools;
 use crate::common::interner::*;
+use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::globals::{GlobalCtx, GlobalId};
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackVal}};
@@ -18,7 +20,7 @@ pub enum LofyBuiltin {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
-struct SymInfo {
+pub struct SymInfo {
     stack_depth: usize,
     defined_at: SimpleSpan
 }
@@ -30,16 +32,16 @@ struct SymInfo {
 /// See [De Brujin Indices](self) for details.
 pub struct Ctx {
     /// Stack of definitons of symbols that were introduced
-    defs: Vec<Val>,
+    pub defs: Vec<Val>,
     /// Stack of types of symbols that were introduced
     types: Vec<Val>,
     /// Stack of symbols, used to lookup the 'name' associated with
     /// a de Brujin index
-    names: Vec<Symbol>,
+    pub names: Vec<Symbol>,
     /// Counter that is incremented each time a fresh symbol is generated
     used_fresh: usize,
     /// A vector of scopes. Each scope is a map: Symbol -> SymInfo
-    maps: Vec<HashMap<Symbol, SymInfo>>,
+    pub maps: Vec<HashMap<Symbol, SymInfo>>,
     builtin_to_sym: HashMap<LofyBuiltin, Symbol>,
     /// Stored information about global symbols
     pub globals: GlobalCtx,
@@ -56,7 +58,8 @@ impl Default for Ctx {
             maps: vec![HashMap::default()],
             globals: Default::default(),
             builtin_to_sym: Default::default(), 
-            interner: Interner::default()
+            interner: Interner::default(),
+            used_fresh: 0,
         };
 
         ctx.insert_builtins();
@@ -151,8 +154,13 @@ impl Ctx {
     }
 
     pub fn sym_to_ind(&self, sym: Symbol) -> Option<usize> {
-        let info = self.maps.last().unwrap().get(&sym)?;
-        Some(self.current_level() - info.stack_depth - 1)
+        for map in self.maps.iter().rev() {
+            if let Some(info) = map.get(&sym) {
+                return Some(self.current_level() - info.stack_depth - 1)
+            }
+        }
+
+        return None
     }
 
     pub fn def(&self, ind: usize) -> Val {
@@ -481,10 +489,17 @@ impl Ctx {
                 /* This is sad. Fix this? (;_;) */
                 let cloned = Spanned { inner: e.inner.clone(), span: e.span };
 
+                // TODO: DEBUG this 'Fun(x: Fun(Type, Type), Fun(x, Type))'
+
                 match self.synth(&cloned) {
                     Ok(TypedExpr { typ, inner: exp }) => {
-                        println!("Type: {:?}", typ.eval(&env));
-                        println!("Normal form: {:?}", exp.eval(&env));
+
+                        let typ_val = typ.eval(&env);
+                        let typ_out = typ_val.read_back(self, &Val::universe());
+                        let exp_out = exp.eval(&env).read_back(self, &typ_val);
+
+                        println!("{}: {}", exp_out.to_string(self), typ_out.to_string(self));
+
                         Ok(())
                     },
                     Err(err) => Err(err),

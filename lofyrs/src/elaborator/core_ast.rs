@@ -53,7 +53,7 @@ impl ExprToString for CoreExpr {
                 },
                 CoreExpr::PiType { domain, range } => {
                     let domain = to_string_inner(level, domain, ctx);
-                    let range = to_string_inner(level + 1, e, ctx);
+                    let range = to_string_inner(level + 1, range, ctx);
                     // TODO: Print nested Pi types as a 'Fun(x, y, z, ..., X)'
                     format!("Fun(@{}: {}, {})", level, domain, range)
                 },

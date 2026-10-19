@@ -1,6 +1,6 @@
 use ariadne::{ColorGenerator, Label, Report, ReportKind, Source};
 use chumsky::span::{SimpleSpan};
-use crate::elaborator::{context::Ctx, errors::{LofyError, SemanticError, TypeError}};
+use crate::elaborator::{context::Ctx, errors::{ErrorMessage, LofyError, SemanticError, TypeError}};
 
 pub struct ErrorReporter<'a> {
     file_name: &'a str,
@@ -12,12 +12,11 @@ impl<'a> ErrorReporter<'a> {
         Self { file_name, source }
     }
 
-    pub fn report_error(&self, err: LofyError, ctx: &Ctx) {
-        let msg = err.to_string();
-        println!("{:#?}", err);
+    pub fn report_error(&self, err: LofyError, ctx: &mut Ctx) {
+        let msg = err.msg(ctx);
 
         match err {
-            LofyError::Semantic(semantic_error) => self.report_semantic(semantic_error),
+            LofyError::Semantic(semantic_error) => self.report_semantic(semantic_error, ctx),
             LofyError::Type(type_error) => {
                 match type_error {
                     TypeError::ExpectedExpr { span, expected, got } => todo!(),
@@ -37,8 +36,8 @@ impl<'a> ErrorReporter<'a> {
         }
     }
 
-    fn report_semantic(&self, err: SemanticError) {
-        let msg = err.to_string();
+    fn report_semantic(&self, err: SemanticError, ctx: &mut Ctx) {
+        let msg = err.msg(ctx);
         match err {
             SemanticError::NameCollision { symbol: _, first_use, second_use } => {
                 self.show_error(&msg, vec![first_use, second_use]);
