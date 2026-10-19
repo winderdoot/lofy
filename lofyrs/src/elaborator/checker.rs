@@ -109,53 +109,18 @@ impl TypeChecker for Ctx {
     }
 
     fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, ElaborationError> {
-        match &e.inner {
-            // TODO: should i do sth with target?
-            Expr::Lambda { args, target: _, body } => {
-                let mut searched_type = t;
-                self.enter_scope();
-                for arg in args {
-                    let ValKind::PiType { domain, range } = searched_type.as_ref() else {
-                        return Err(ElaborationError::Custom(
-                            format!("Expected some kind of pi type, found {:?}", 
-                                searched_type.read_back(self, &Val::universe())),
-                            arg.span))
-                    };
-                    let Ok(sym) = self.define_neut_fresh(domain.clone()) else {
-                        return Err(ElaborationError::Custom(
-                            format!("Couldn't define fresh symbol"),
-                            arg.span)
-                        )
-                    };
-                    let Some(ind) = self.sym_to_ind(*sym) else {
-                        panic!("Couldn't find just defined symbol in context")
-                    };
-                    let tmp = self.def(ind).clone();
-                    searched_type = range.apply(&[tmp]);
-                }
+        let synthed = self.synth(e)?;
+        let evaled_type = synthed.typ.eval(self.as_env());
 
-                let elab_body = self.check(body, searched_type)?;
-
-                Ok(CoreExpr::Lambda { num_args: args.len(), body: Box::new(elab_body) })
-            },
-            //Expr::Pair { fst, snd } => todo!(),
-            _ => {
-                let synthed = self.synth(e)?;
-                let evaled_type = synthed.typ.eval(self.as_env());
-
-                if evaled_type == t {
-                    Ok(synthed.inner)
-                } else {
-                    todo!()
-                }
-            },
+        if evaled_type == t {
+            Ok(synthed.inner)
+        } else {
+            todo!()
         }
     }
 }
 
 impl Ctx {
-    
-
     // Only allows synthesizing non dependent pairs
     fn synth_pair_constr(&mut self, fst: &Spanned<Expr>, snd: &Spanned<Expr>) -> Result<TypedExpr, ElaborationError> {
         let TypedExpr { typ: fst_typ, inner: fst_out } = self.synth(fst)?;
