@@ -114,7 +114,9 @@ fn execute_prog(prog: &str, ctx: &mut Ctx, file_name: &str) -> Result<()>{
         }
     };
 
-    ctx.run_program(ast);
+    if let Err(err) = ctx.run_program(ast) {
+        reporter.report_error(err);
+    }
 
     Ok(())
 }
