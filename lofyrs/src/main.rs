@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use ariadne::Source;
 use clap::Parser;
 
-use crate::{common::interner::Interner, elaborator::context::Ctx, error_reporting::ErrorReporter, parser::ast::RawAst};
+use crate::{common::interner::{self, Interner}, elaborator::context::Ctx, error_reporting::ErrorReporter, parser::ast::RawAst};
 
 mod parser;
 mod common;
@@ -104,9 +104,8 @@ fn execute_prog(prog: &str, ctx: &mut Ctx, file_name: &str) -> Result<()>{
 
     let reporter = ErrorReporter::new(file_name, Source::from(prog));
 
-    let interner = Interner::default();
-    let res = RawAst::from_source(prog, interner);
-    let (ast, interner) = match res {
+    let res = RawAst::from_source(prog, ctx);
+    let ast = match res {
         Ok(res) => res,
         Err(err) => {
             println!("\x1b[1;31m{}\x1b[0m", err);
@@ -115,7 +114,7 @@ fn execute_prog(prog: &str, ctx: &mut Ctx, file_name: &str) -> Result<()>{
     };
 
     if let Err(err) = ctx.run_program(ast) {
-        reporter.report_error(err);
+        reporter.report_error(err, ctx);
     }
 
     Ok(())

@@ -4,12 +4,14 @@ mod test {
     use std::assert_matches;
     use test_case::test_case;
 
-    fn prepare_state() -> SimpleState<Interner> {
-        let interner = Interner::default();
-        SimpleState::<Interner>::from(interner)
-    }
+    macro_rules! prepare_state {
+    ($interner:ident, $state:ident) => {
+        let mut $interner = Interner::default();
+        let mut $state = extra::SimpleState(&mut $interner);
+    };
+}
 
-    fn assert_ident(exp: &Expr, string: &str, state: &mut SimpleState<Interner>) {
+    fn assert_ident(exp: &Expr, string: &str, state: &mut SimpleState<&mut Interner>) {
         match exp {
             Expr::Ident(symbol) => {
                 assert_eq!(state.resolve(&symbol), string, "Expected identifier '{}'", string)
@@ -18,7 +20,7 @@ mod test {
         }
     }
 
-    fn assert_num(mut exp: &Expr, mut expected: u64, state: &mut SimpleState<Interner>) {
+    fn assert_num(mut exp: &Expr, mut expected: u64, state: &mut SimpleState<&mut Interner>) {
         while expected != 0 {
             exp = match exp {
                 Expr::Application { exp, args } => {
@@ -39,7 +41,7 @@ mod test {
     #[test_case("snake_case")]
     #[test_case("_underscore_start")]
     fn parse_ident_returns_ok(input: &str) {
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = ident().parse_with_state(input, &mut state);
 
         assert!(!result.has_errors());
@@ -51,7 +53,7 @@ mod test {
     #[test_case("-snake_case")]
     #[test_case("_under scor e_start")]
     fn parse_ident_has_errors(input: &str) {
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = ident().parse_with_state(input, &mut state);
 
         assert!(result.has_errors());
@@ -60,7 +62,7 @@ mod test {
 
     #[test]
     fn parse_expr_returns_ident() {
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let e = "some_ident";
         let result = expr().parse_with_state(e, &mut state);
 
@@ -73,7 +75,7 @@ mod test {
     #[test_case("fun_name()()" ; "v2")]
     #[test_case("(fun_name)()" ; "v3")]
     fn parse_expr_application_0_arg_fails(e: &str) {
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
 
         assert!(result.has_errors());
@@ -87,7 +89,7 @@ mod test {
     #[test_case("fun_name  (  arg1  , arg2 ,arg3 )" ; "ver5")]
     #[test_case("fun_name  (  arg1  , arg2, arg3)"  ; "ver6")]
     fn parse_expr_returns_ident_application(e: &str) {
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
 
         assert!(!result.has_errors());
@@ -110,7 +112,7 @@ mod test {
     fn parse_pair_with_application_v1() {
         let e = "fun_name  ((arg1, arg2) , arg3)";
 
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
 
         assert!(!result.has_errors());
@@ -133,7 +135,7 @@ mod test {
     fn parse_pair_with_application_v2() {
         let e = "fun_name  ((arg1, arg2))";
 
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
 
         assert!(!result.has_errors());
@@ -155,7 +157,7 @@ mod test {
     fn parse_pair_with_application_v3() {
         let e = "(a, b)  (c, d)";
 
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
 
         assert!(!result.has_errors());
@@ -180,7 +182,7 @@ mod test {
     fn parse_pair_with_application_v4_should_fail() {
         let e = "(a, b, c)(a)";
 
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
 
         assert!(result.has_errors());
@@ -191,7 +193,7 @@ mod test {
     fn parse_pair_with_application_v5() {
         let e = "(a, b)(c, d)(e, f, g)";
 
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
 
         assert!(!result.has_errors());
@@ -224,7 +226,7 @@ mod test {
     fn parse_pair_with_application_v6() {
         let e = "(a, b)((c, d)(e, f))";
 
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
 
         assert!(!result.has_errors());
@@ -258,7 +260,7 @@ mod test {
     #[test]
     fn parse_nested_application_1() {
         let input = "(fun_name(arg1, arg2))(inner_fun (arg3,arg4,arg5))";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());
@@ -297,7 +299,7 @@ mod test {
     #[test]
     fn parse_nested_application_2() {
         let input = "fun_name(arg1, arg2)(inner_fun (arg3,arg4,arg5))";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());
@@ -336,7 +338,7 @@ mod test {
     #[test]
     fn parse_left_assoc_application() {
         let input = "fun_name(arg1, arg2)(arg3)";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());
@@ -364,7 +366,7 @@ mod test {
     #[test]
     fn parse_nested_left_assoc_application() {
         let input = "((fun_name(arg1, arg2)(arg2)))(arg5)  (arg4)";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());
@@ -406,7 +408,7 @@ mod test {
     // #[test_case("Pair( n : Nat, Vec(Bool, n))"  ; "v2")]
     // #[test_case("Pair(n  :Nat,Vec  ( Bool,n) )" ; "v3")]
     // fn parse_expr_sigma_type_should_return_ok(input: &str) {
-    //     let mut state = prepare_state();
+    //     prepare_state!(interner, state);
     //     let result = expr().parse_with_state(input, &mut state);
         
     //     assert!(!result.has_errors());
@@ -446,7 +448,7 @@ mod test {
     #[test_case("Fun( E :Type  ,n  :Nat,Vec  ( E,n) )" ; "v3")]
     #[test_case("Fun ( E :  Type  ,  n  :  Nat ,  Vec  ( E , n ) )" ; "v4")]
     fn parse_expr_pi_type_should_return_ok(input: &str) {
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());
@@ -498,7 +500,7 @@ mod test {
                 vcons ( n : Nat , E , Vec( E , n ) ) -> Vec ( E , S ( n ) )
             }"
         ];
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
 
         inputs
             .iter()
@@ -587,7 +589,7 @@ mod test {
     #[test_case("data Empty  {}"  ; "v2")]
     #[test_case("data Empty  {  }"; "v3")]
     fn parse_data_empty_type(input: &str) {
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = data_decl().parse_with_state(input, &mut state);
 
         assert!(!result.has_errors());
@@ -609,7 +611,7 @@ mod test {
            (Example - List(E) it's convenient to see the returned type)
          */
         let input = "data Bool { true , false }";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = data_decl().parse_with_state(input, &mut state);
 
         assert!(!result.has_errors());
@@ -641,7 +643,7 @@ mod test {
     #[test_case("let x : Nat = zero ;" ; "v2")]
     #[test_case("let x: Nat=  zero ;"  ; "v3")]
     fn parse_let_bind_simple(input: &str) {
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = let_bind(expr().boxed()).parse_with_state(input, &mut state);
 
         assert!(!result.has_errors());
@@ -656,7 +658,7 @@ mod test {
     #[test]
     fn parse_let_bind_with_expressions() {
         let input = "let ident_name: Fun(Nat, String) = fun_name;";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = let_bind(expr().boxed()).parse_with_state(input, &mut state);
 
         assert!(!result.has_errors());
@@ -690,7 +692,7 @@ mod test {
         ];
 
         for i in inputs {
-            let mut state = prepare_state();
+            prepare_state!(interner, state);
             let result = fun_decl().parse_with_state(i, &mut state);
     
             assert!(!result.has_errors());
@@ -764,7 +766,7 @@ mod test {
         ];
 
         for i in inputs {
-            let mut state = prepare_state();
+            prepare_state!(interner, state);
             let result = match_expr(expr().boxed()).parse_with_state(i, &mut state);
     
             assert!(!result.has_errors());
@@ -826,7 +828,7 @@ mod test {
         ];
 
         for i in inputs {
-            let mut state = prepare_state();
+            prepare_state!(interner, state);
             let result = match_expr(expr().boxed()).parse_with_state(i, &mut state);
     
             assert!(!result.has_errors());
@@ -902,7 +904,7 @@ mod test {
         ];
 
         for i in inputs {
-            let mut state = prepare_state();
+            prepare_state!(interner, state);
             let result = lambda_expr(expr().boxed()).parse_with_state(i, &mut state);
 
             let Expr::Lambda { args, target, body } = result.unwrap().inner else {
@@ -929,7 +931,7 @@ mod test {
     #[test]
     fn parse_simple_addition() {
         let input = "val + 42";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());
@@ -947,7 +949,7 @@ mod test {
     #[test]
     fn parse_operator_precedence() {
         let input = "a + b * 3";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());
@@ -972,7 +974,7 @@ mod test {
     #[test]
     fn parse_parentheses_override_precedence() {
         let input = "(a + b) * 3";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());
@@ -997,7 +999,7 @@ mod test {
     #[test]
     fn parse_left_associativity() {
         let input = "1 + 2 + a";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());
@@ -1028,7 +1030,7 @@ mod test {
         fun zero(n: Nat) -> Nat { 0 }
         zero(x)
         ";
-        let mut state = prepare_state();
+        prepare_state!(interner, state);
         let result = main_program().parse_with_state(input, &mut state);
         
         assert!(!result.has_errors());

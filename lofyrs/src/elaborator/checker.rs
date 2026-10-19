@@ -7,7 +7,6 @@ use chumsky::span::{SimpleSpan, Spanned};
 use crate::elaborator::context::LofyBuiltin;
 use crate::common::interner::Symbol;
 use crate::elaborator::evaluation::value::ValKind;
-use crate::error_reporting::LofyError;
 use crate::parser::ast::{AnonArg, Expr, FullArg, LetDecl};
 use crate::elaborator::evaluation::{value::{Eval, Neut, NeutMaker, TypedVal, Val, ValMaker}, closure::Closure};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackVal}};
@@ -35,13 +34,13 @@ pub type TypedExpr = Typed<CoreExpr>;
 pub trait TypeChecker {
     /// Elaborates raw expression and discovers it's type. Returns elaborated version of the
     /// expression and it's type.
-    fn synth(&mut self, e: &Spanned<Expr>) -> Result<TypedExpr, ElaborationError>;
+    fn synth(&mut self, e: &Spanned<Expr>) -> Result<TypedExpr, LofyError>;
     /// Elaborates raw expression and check's it's type. Returns elaborated version of the expression.
-    fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, ElaborationError>;
+    fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, LofyError>;
 }
 
 impl TypeChecker for Ctx {
-    fn synth(&mut self, e: &Spanned<Expr>) -> Result<TypedExpr, ElaborationError> {
+    fn synth(&mut self, e: &Spanned<Expr>) -> Result<TypedExpr, LofyError> {
         match &e.inner {
             Expr::Ident(symbol) => {
                 /* Lookup De Brujin Index */
@@ -93,7 +92,7 @@ impl TypeChecker for Ctx {
                                 working_type = clos_result.clone();
                             }
                         },
-                        _ => return Err(ElaborationError::Custom(
+                        _ => return Err(LofyError::Custom(
                             format!("Expected some kind of pi type, found {:?}", working_type.read_back(self, &Val::universe())),
                             arg.span
                         ))
@@ -108,7 +107,7 @@ impl TypeChecker for Ctx {
         }
     }
 
-    fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, ElaborationError> {
+    fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, LofyError> {
         let synthed = self.synth(e)?;
         let evaled_type = synthed.typ.eval(self.as_env());
 
@@ -122,7 +121,7 @@ impl TypeChecker for Ctx {
 
 impl Ctx {
     // Only allows synthesizing non dependent pairs
-    fn synth_pair_constr(&mut self, fst: &Spanned<Expr>, snd: &Spanned<Expr>) -> Result<TypedExpr, ElaborationError> {
+    fn synth_pair_constr(&mut self, fst: &Spanned<Expr>, snd: &Spanned<Expr>) -> Result<TypedExpr, LofyError> {
         let TypedExpr { typ: fst_typ, inner: fst_out } = self.synth(fst)?;
         let TypedExpr { typ: snd_typ, inner: snd_out } = self.synth(snd)?;
 
@@ -143,7 +142,7 @@ impl Ctx {
         /* Fun(X, Type) as a val */
         let f_typ = self.calc_fun_type(&self.rc_env(), slice::from_ref(&fst_typ_val), &CoreExpr::Universe);
         /* f as |x: X| -> Type { Y } */
-        let f_val = Val::lambda(Closure::wrap_expr(self.clone().as_env(), 1, snd_val.clone().read_back(self, &fst_typ_val)));
+        let f_val = Val::lambda(Closure::wrap_expr(&self.rc_env(), 1, snd_val.clone().read_back(self, &fst_typ_val)));
         let args = [TypedVal::new(Val::universe(), fst_typ_val.clone()), TypedVal::new(f_typ, f_val)];
         /* Pair(X, f) */
         let typ_val = Val::neut(Val::universe(), Neut::app(Neut::global(tctr_glob), Rc::new(args.clone())));
@@ -163,7 +162,7 @@ impl Ctx {
             &mut self,
             args: &Vec<Spanned<AnonArg>>,
             target: &Spanned<Expr>
-        ) -> Result<TypedExpr, ElaborationError> {
+        ) -> Result<TypedExpr, LofyError> {
         self.enter_scope();
 
         let mut arg_types = vec![];
@@ -207,7 +206,7 @@ impl Ctx {
     }
 
     /// Helper function to implement let expressions and let declarations
-    pub fn synth_let(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<TypedExpr, ElaborationError> {
+    pub fn synth_let(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<TypedExpr, LofyError> {
         let LetDecl { name: _, typ: typ_hint, def } = decl;
         let TypedExpr { typ: out_typ, inner: out_exp } = self.synth(def)?;
         if let Some(typ_hint) = typ_hint {
@@ -246,7 +245,7 @@ impl Ctx {
         target: Option<&Spanned<Expr>>,
         body: &Spanned<Expr>,
         is_recursive: bool
-    ) -> Result<TypedExpr, ElaborationError> {
+    ) -> Result<TypedExpr, LofyError> {
         let prev_env = self.as_env().to_vec();
 
         /* Begin new scope and introduce all function arguments, checking their types */

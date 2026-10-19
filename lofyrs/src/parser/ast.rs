@@ -1,6 +1,6 @@
 use chumsky::{Parser, extra::{SimpleState}, input::MapExtra, prelude::*};
 
-use crate::{common::interner::{Interner, Symbol}};
+use crate::{common::interner::{Interner, Symbol}, elaborator::context::Ctx};
 
 pub const ZERO: &str = "Z";
 pub const SUCC: &str = "S";
@@ -119,7 +119,7 @@ pub enum Expr {
 }
 
 impl Expr {
-    pub fn num_lit(n: u64, span: SimpleSpan, state: &mut SimpleState<Interner>) -> Spanned<Expr> {
+    pub fn num_lit(n: u64, span: SimpleSpan, state: &mut SimpleState<&mut Interner>) -> Spanned<Expr> {
         let mut res = with_span(Expr::Ident(state.get_or_intern(ZERO)), &span);
 
         for _ in 0..n {
@@ -134,7 +134,7 @@ impl Expr {
         res
     }
 
-    pub fn binop(op: &BinOp, left: Spanned<Expr>, right: Spanned<Expr>, span: SimpleSpan, state: &mut SimpleState<Interner>) -> Spanned<Expr> {
+    pub fn binop(op: &BinOp, left: Spanned<Expr>, right: Spanned<Expr>, span: SimpleSpan, state: &mut SimpleState<&mut Interner>) -> Spanned<Expr> {
         let op_name = match op {
             BinOp::Add => state.get_or_intern(ADD),
             BinOp::Mul => state.get_or_intern(MUL),
@@ -165,6 +165,13 @@ pub fn with_span<T>(inner: T, span: &SimpleSpan) -> Spanned<T> {
     }
 }
 
+pub fn with_empty_span<T>(inner: T) -> Spanned<T> {
+    Spanned {
+        inner,
+        span: SimpleSpan { start: 0, end: 0, context: () }
+    }
+}
+
 /* Main AST node. Can be parsed multiple times in an interactive environment. */
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct RawAst {
@@ -174,11 +181,11 @@ pub struct RawAst {
 use crate::parser::main_program;
 
 impl RawAst {
-    pub fn from_source(input: &str, interner: Interner) -> Result<(Self, Interner), String> {
-        let mut state = SimpleState::<Interner>::from(interner);
+    pub fn from_source(input: &str, ctx: &mut Ctx) -> Result<Self, String> {
+        let mut state = SimpleState::from(&mut ctx.interner);
 
         let res = main_program()
-            .parse_with_state(input, &mut state);
+            .parse_with_state(input, &mut state);    
 
         let error = res
             .errors()
@@ -189,7 +196,7 @@ impl RawAst {
             .join("\n");
 
         match res.into_result() {
-            Ok(ast) => Ok((ast.inner, state.0)),
+            Ok(ast) => Ok(ast.inner),
             Err(_) => Err(error)
         }
     }

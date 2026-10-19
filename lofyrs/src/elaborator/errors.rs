@@ -1,7 +1,11 @@
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
-use crate::{common::interner::Symbol, elaborator::core_ast::CoreExpr};
+use crate::{common::interner::Symbol, elaborator::{context::Ctx, core_ast::CoreExpr}};
+
+pub trait ErrorMessage {
+    fn msg(&self, ctx: &mut Ctx) -> String;
+}
 
 #[derive(Error, Debug, Clone)]
 pub enum SemanticError {
@@ -20,24 +24,40 @@ pub enum SemanticError {
     CyclicDependency {
         symbols: Vec<Symbol>,
         spans: Vec<SimpleSpan>
-    },
-    #[error("{symbol} is an eliminator and cannot be evaluated on it's own")]
-    BareEliminator { 
-        symbol: Symbol,
-        span: SimpleSpan
-    },
-    #[error("{symbol} is an eliminator and must be applied with {num_args} arguments, found: {found}")]
-    InvalidEliminatorApp { 
-        symbol: Symbol,
-        num_args: usize,
-        found: usize,
-        span: SimpleSpan
+    }
+}
+
+impl ErrorMessage for SemanticError {
+    fn msg(&self, ctx: &mut Ctx) -> String {
+        let mut msg = "Semantic error: ".to_string();
+        
+        let postfix = match self {
+            SemanticError::NameCollision { symbol, first_use: _, second_use: _ } => {
+                format!("Symbol '{}' is already defined", ctx.interner.resolve(symbol))
+            },
+            SemanticError::UndefinedSymbol { symbol, use_at: _ } => {
+                format!("Symbol '{}' is not defined", ctx.interner.resolve(symbol))
+            },
+            SemanticError::CyclicDependency { symbols, spans: _ } => {
+                let mut msg = "Cyclic dependency found:\n".to_string();
+                for s in symbols {
+                    msg.push_str(" -> ");
+                    msg.push_str(ctx.interner.resolve(s));
+                }
+                msg.push_str(ctx.interner.resolve(&symbols[0]));
+
+                msg
+            }
+        };
+
+        msg.push_str(&postfix);
+        
+        msg
     }
 }
 
 #[derive(Error, Debug)]
 pub enum TypeError {
-    /* This error needs a custom message that cannot be constructed via 'Display' */
     #[error("Expression has type 'got', when 'expected' was expected")]
     ExpectedExpr {
         span: SimpleSpan,
@@ -55,6 +75,12 @@ pub enum TypeError {
         whole: SimpleSpan,
         type_constr: SimpleSpan,
         data_constr: SimpleSpan
+    }
+}
+
+impl ErrorMessage for TypeError {
+    fn msg(&self, ctx: &mut Ctx) -> String {
+        todo!()
     }
 }
 
@@ -81,27 +107,22 @@ pub enum ValueError {
     }
 }
 
-#[derive(Error, Debug)]
-pub enum LibError {
-    #[error("Missing reference to library symbol '{sym}'.")]
-    MissingLibSymbol {
-        span: SimpleSpan,
-        sym: Symbol
+impl ErrorMessage for ValueError {
+    fn msg(&self, ctx: &mut Ctx) -> String {
+        todo!()
     }
 }
 
 #[derive(Error, Debug)]
-pub enum ElaborationError {
+pub enum LofyError {
     #[error("{}", .0)]
     Semantic(#[from] SemanticError),
     #[error("{}", .0)]
     Type(#[from] TypeError),
     #[error("{}", .0)]
     Value(#[from] ValueError),
-    #[error("{}", .0)]
-    Library(#[from] LibError),
     #[error("Found multiple errors")]
-    Many(Vec<ElaborationError>),
+    Many(Vec<LofyError>),
     #[error("{0}")]
     Custom(String, SimpleSpan)
 }
