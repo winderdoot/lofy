@@ -9,6 +9,7 @@ use crate::common::interner::*;
 use crate::elaborator::globals::{GlobalCtx, GlobalId};
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackVal}};
+use crate::error_reporting::LofyError;
 use crate::parser::{ast::*};
 use crate::elaborator::evaluation::{value::*};
 
@@ -154,7 +155,7 @@ impl Ctx {
     }
 
     fn gen_fresh_sym(&mut self) -> Spanned<Symbol> {
-        todo!()
+        todo!("gen_fresh_sym not implemented yet")
     }
 }
 
@@ -443,23 +444,26 @@ impl Ctx {
         }
     }
 
-    pub fn run_program(&mut self, program: RawAst) {
+    pub fn run_program(&mut self, program: RawAst) -> Result<(), LofyError> {
         let symbols = match SymbolTable::from_program(&program) {
             Ok(res) => res,
-            Err(_) => {
-                todo!("Print error")
+            Err(errs) => {
+                return Err(LofyError::group(errs
+                    .iter()
+                    .map(|err| { LofyError::semantic(err.clone()) })
+                    .collect()))
             },
         };
         
         match self.parse_definitions(&symbols) {
             Ok(_) => (),
-            Err(_) => todo!("Error handling"),
+            Err(err) => return Err(LofyError::elaboration(err)),
         }
-        
-        symbols
+    
+        let vec: Vec<_> = symbols
             .expressions
             .into_iter()
-            .for_each(|e| {
+            .map(|e| {
                 let env = self.rc_env();
                 /* This is sad. Fix this? (;_;) */
                 let cloned = Spanned { inner: e.inner.clone(), span: e.span };
@@ -468,12 +472,29 @@ impl Ctx {
                     Ok(TypedExpr { typ, inner: exp }) => {
                         println!("Type: {}", typ.eval(&env));
                         println!("Normal form: {}", exp.eval(&env));
+                        Ok(())
                     },
-                    Err(err) => todo!("Print error report with ariadne"),
+                    Err(err) => Err(LofyError::elaboration(err)),
                 }
             })
+            .filter(|res| {
+                match res {
+                    Ok(_) => false,
+                    Err(_) => true,
+                }})
+            .map(|res| {
+                let Err(err) = res else {
+                    panic!() // after filtering only Err() wariant there is no object of type Ok()
+                };
+                err
+            })
+            .collect();     
 
-            
+        if vec.is_empty() {
+            Ok(())
+        } else {
+            Err(LofyError::group(vec))
+        }            
     }
 }
 
@@ -483,7 +504,7 @@ mod ctx_tests {
     use super::*;
 
     fn parse_de_brujin_indices() {
-        [1, 2, 3, 4]
+        _ = [1, 2, 3, 4]
             .into_iter()
             .map(NonZeroU32::new)
             .map(|x| x.unwrap())

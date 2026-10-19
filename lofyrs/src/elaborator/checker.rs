@@ -1,12 +1,13 @@
 use core::slice;
 use std::rc::Rc;
 
-use chumsky::primitive::todo;
+use chumsky::extra::Err;
 use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::elaborator::context::LofyBuiltin;
 use crate::common::interner::Symbol;
 use crate::elaborator::evaluation::value::ValKind;
+use crate::error_reporting::LofyError;
 use crate::parser::ast::{AnonArg, Expr, FullArg, LetDecl};
 use crate::elaborator::evaluation::{value::{Eval, Neut, NeutMaker, TypedVal, Val, ValMaker}, closure::Closure};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackVal}};
@@ -76,7 +77,7 @@ impl TypeChecker for Ctx {
                 let mut elaborated_args = Vec::new();
                 let mut working_type = rator.typ.eval(self.as_env());
                 // Placeholder value; I believe that it will be always changed, 
-                // however compiler can't verify that, so it need to be initizalized
+                // however compiler can't verify that, so it needs to be initizalized
                 let mut final_type = CoreExpr::Universe; 
 
                 for (i, arg) in args.iter().enumerate() {
@@ -92,7 +93,10 @@ impl TypeChecker for Ctx {
                                 working_type = clos_result.clone();
                             }
                         },
-                        _ => todo!("Throw some arguments here!")
+                        _ => return Err(ElaborationError::Custom(
+                            format!("Expected some kind of pi type, found {:?}", working_type.read_back(self, &Val::universe())),
+                            arg.span
+                        ))
                     }
                 }
 
@@ -110,15 +114,21 @@ impl TypeChecker for Ctx {
             Expr::Lambda { args, target: _, body } => {
                 let mut searched_type = t;
                 self.enter_scope();
-                for _ in args {
+                for arg in args {
                     let ValKind::PiType { domain, range } = searched_type.as_ref() else {
-                        todo!("Throw error")
+                        return Err(ElaborationError::Custom(
+                            format!("Expected some kind of pi type, found {:?}", 
+                                searched_type.read_back(self, &Val::universe())),
+                            arg.span))
                     };
                     let Ok(sym) = self.define_neut_fresh(domain.clone()) else {
-                        todo!("Throw error")
+                        return Err(ElaborationError::Custom(
+                            format!("Couldn't define fresh symbol"),
+                            arg.span)
+                        )
                     };
                     let Some(ind) = self.sym_to_ind(*sym) else {
-                        todo!("Throw error")
+                        panic!("Couldn't find just defined symbol in context")
                     };
                     let tmp = self.def(ind).clone();
                     searched_type = range.apply(&[tmp]);
@@ -128,8 +138,17 @@ impl TypeChecker for Ctx {
 
                 Ok(CoreExpr::Lambda { num_args: args.len(), body: Box::new(elab_body) })
             },
-            Expr::Pair { fst, snd } => todo!(),
-            _ => todo!(),
+            //Expr::Pair { fst, snd } => todo!(),
+            _ => {
+                let synthed = self.synth(e)?;
+                let evaled_type = synthed.typ.eval(self.as_env());
+
+                if evaled_type == t {
+                    Ok(synthed.inner)
+                } else {
+                    todo!()
+                }
+            },
         }
     }
 }

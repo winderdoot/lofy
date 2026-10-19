@@ -3,9 +3,10 @@
 use std::io::{self, Write};
 
 use anyhow::{Context, Result};
+use ariadne::Source;
 use clap::Parser;
 
-use crate::{common::interner::Interner, elaborator::context::Ctx, parser::ast::RawAst};
+use crate::{common::interner::Interner, elaborator::context::Ctx, error_reporting::ErrorReporter, parser::ast::RawAst};
 
 mod parser;
 mod common;
@@ -66,10 +67,12 @@ fn run_interactive() -> Result<()> {
             return Ok(());
         }
 
+        // shown later as program source file name when printing errors
+        let error_report_title = "Lofy CLI";
         match (multi_line, line.as_str()) {
             (true, ":?") => {
                 multi_line = false;
-                execute_prog(&buffer, &mut ctx)?;
+                execute_prog(&buffer, &mut ctx, error_report_title)?;
                 buffer.clear();
             },
             (true, str) => {
@@ -80,7 +83,7 @@ fn run_interactive() -> Result<()> {
                 multi_line = true;
             },
             (false, str) => {
-                execute_prog(str, &mut ctx)?;
+                execute_prog(str, &mut ctx, error_report_title)?;
             }
         }
         print_prompt();
@@ -93,11 +96,13 @@ fn run_file(file: &str) -> Result<()> {
     let src_code = std::fs::read_to_string(file)
         .context(format!("Failed to open '{}'", file))?;
     let mut ctx = Ctx::default();
-    execute_prog(&src_code, &mut ctx)
+    execute_prog(&src_code, &mut ctx, file)
 }
 
-fn execute_prog(prog: &str, ctx: &mut Ctx) -> Result<()>{
+fn execute_prog(prog: &str, ctx: &mut Ctx, file_name: &str) -> Result<()>{
     println!("{}\n", prog);
+
+    let reporter = ErrorReporter::new(file_name, Source::from(prog));
 
     let interner = Interner::default();
     let res = RawAst::from_source(prog, interner);
