@@ -3,13 +3,11 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use chumsky::primitive::todo;
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
 use crate::elaborator::globals::{GlobalCtx, GlobalId};
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackVal}};
-use crate::error_reporting::LofyError;
 use crate::parser::{ast::*};
 use crate::elaborator::evaluation::{value::*};
 
@@ -30,36 +28,52 @@ struct SymInfo {
 /// and it's type (Fun(X, Y)).
 /// Used to translate symbols to De Brujin indices.
 /// See [De Brujin Indices](self) for details.
-#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Ctx {
     /// Stack of definitons of symbols that were introduced
     defs: Vec<Val>,
     /// Stack of types of symbols that were introduced
     types: Vec<Val>,
+    /// Stack of symbols, used to lookup the 'name' associated with
+    /// a de Brujin index
+    names: Vec<Symbol>,
+    /// Counter that is incremented each time a fresh symbol is generated
+    used_fresh: usize,
     /// A vector of scopes. Each scope is a map: Symbol -> SymInfo
     maps: Vec<HashMap<Symbol, SymInfo>>,
     builtin_to_sym: HashMap<LofyBuiltin, Symbol>,
     /// Stored information about global symbols
-    pub globals: GlobalCtx
+    pub globals: GlobalCtx,
+    /// Interner
+    pub interner: Interner
 }
 
 impl Default for Ctx {
     fn default() -> Self {
-        Self { 
+        let mut ctx = Self { 
             defs: Default::default(), 
             types: Default::default(),
+            names: Default::default(),
             maps: vec![HashMap::default()],
             globals: Default::default(),
             builtin_to_sym: Default::default(), 
-        }
+            interner: Interner::default()
+        };
+
+        ctx.insert_builtins();
+
+        ctx
     }
 }
 
 /// Basic context operations and translating De Brujin indices
 impl Ctx {
-    pub fn insert_builtins(&mut self, interner: &mut Interner) {
-        let fst = interner.get_or_intern("Pair");
-        let snd = interner.get_or_intern("pair");
+    fn insert_builtins(&mut self) {
+        let typ = self.interner.get_or_intern("Type");
+
+        self.define(&with_empty_span(typ), Val::universe(), Val::universe()).expect("Should never fail");
+
+        let fst = self.interner.get_or_intern("Pair");
+        let snd = self.interner.get_or_intern("pair");
 
         self.builtin_to_sym.insert(LofyBuiltin::PairTCtr, fst);
         self.builtin_to_sym.insert(LofyBuiltin::PairDCtr, snd);
@@ -88,13 +102,14 @@ impl Ctx {
 
         self.defs.truncate(to_keep);
         self.types.truncate(to_keep);
+        self.names.truncate(to_keep);
     }
 
     /// Define a new symbol in the current scope, maxing it's current De Brujin index 0. 
     /// The index will change as more symbols are introduced.
     /// If a symbol with this name already exists, return an Err.
     /// The only way to get symbol shadowing is to enter a new scope.
-    pub fn define(&mut self, sym: &Spanned<Symbol>, val: Val, typ: Val) -> Result<(), ElaborationError> {
+    pub fn define(&mut self, sym: &Spanned<Symbol>, val: Val, typ: Val) -> Result<(), LofyError> {
         let len = self.current_level();
         let curr_map = self.maps.last_mut().unwrap();
         if let Some(duplicate) = curr_map.get(sym) {
@@ -107,14 +122,16 @@ impl Ctx {
         curr_map.insert(sym.inner, SymInfo { stack_depth: len, defined_at: sym.span });
         self.defs.push(val);
         self.types.push(typ);
+        self.names.push(sym.inner);
         Ok(())
     }
 
-    pub fn define_fresh(&mut self, val: Val, typ: Val) -> Result<Spanned<Symbol>, ElaborationError> {
-        let sym = self.gen_fresh_sym();
-        self.define(&sym, val, typ)?;
-        Ok(sym)
-    }
+    // This should not be neccesarry. Keep commented in case I am wrong.
+    // pub fn define_fresh(&mut self, val: Val, typ: Val) -> Result<Spanned<Symbol>, LofyError> {
+    //     let sym = self.gen_fresh_sym();
+    //     self.define(&sym, val, typ)?;
+    //     Ok(sym)
+    // }
 
     /// Define a new symbol with a neutral value. This is most commonly a function argument.
     /// The neutral value is NeutKind::Level(current_depth)
@@ -122,12 +139,12 @@ impl Ctx {
     /// The index will change as more symbols are introduced.
     /// If a symbol with this name already exists, return an Err.
     /// The only way to get symbol shadowing is to enter a new scope.
-    pub fn define_neut(&mut self, sym: &Spanned<Symbol>, typ: Val) -> Result<(), ElaborationError> {
+    pub fn define_neut(&mut self, sym: &Spanned<Symbol>, typ: Val) -> Result<(), LofyError> {
         let val = Val::neut(typ.clone(), Neut::level(self.current_level()));
         self.define(sym, val, typ)
     }
 
-    pub fn define_neut_fresh(&mut self, typ: Val) -> Result<Spanned<Symbol>, ElaborationError> {
+    pub fn define_neut_fresh(&mut self, typ: Val) -> Result<Spanned<Symbol>, LofyError> {
         let sym = self.gen_fresh_sym();
         self.define_neut(&sym, typ)?;
         Ok(sym)
@@ -146,6 +163,11 @@ impl Ctx {
         self.types[self.current_level() - ind - 1].clone()
     }
 
+    pub fn name(&mut self, ind: usize) -> &str {
+        let sym = self.names[self.current_level() - ind - 1];
+        self.interner.resolve(&sym)
+    }
+
     pub fn as_env(&self) -> &[Val] {
         self.defs.as_slice()
     }
@@ -155,7 +177,9 @@ impl Ctx {
     }
 
     fn gen_fresh_sym(&mut self) -> Spanned<Symbol> {
-        todo!("gen_fresh_sym not implemented yet")
+       let sym = self.interner.get_or_intern(&format!("@f{}", self.used_fresh));
+       self.used_fresh += 1;
+       with_empty_span(sym)
     }
 }
 
@@ -172,7 +196,7 @@ impl Env for &[Val] {
 
 /// Parsing language elements
 impl Ctx {
-    pub fn parse_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<(), ElaborationError> {
+    pub fn parse_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<(), LofyError> {
         let TypedExpr { typ: typ_out, inner: def_out  } = self.synth_let(decl, span)?;
         let env = self.as_env();
         let bind_val = def_out.eval(env);
@@ -181,7 +205,7 @@ impl Ctx {
         self.define(&decl.name, bind_val, bind_typ)
     }
 
-    pub fn parse_fun_decl(&mut self, decl: &FunDecl, span: SimpleSpan, is_recursive: bool) -> Result<(), ElaborationError> {
+    pub fn parse_fun_decl(&mut self, decl: &FunDecl, span: SimpleSpan, is_recursive: bool) -> Result<(), LofyError> {
         let FunDecl { name, args, target, body } = decl;
         let TypedExpr { typ: fun_typ, inner } = self.synth_fun(Some(name), args, Some(target), body, is_recursive)?;
 
@@ -191,7 +215,7 @@ impl Ctx {
         self.define(name, fun_val, fun_typ_val)
     }
 
-    fn match_expr_to_data_type(&mut self, target: &Spanned<Expr>, ct_global: GlobalId, params: &[Symbol]) -> Result<CoreExpr, ElaborationError> {
+    fn match_expr_to_data_type(&mut self, target: &Spanned<Expr>, ct_global: GlobalId, params: &[Symbol]) -> Result<CoreExpr, LofyError> {
         let target_out = self.check(target, Val::universe())?;
         let target_val = target_out.eval(self.as_env());
         let target_ret = target_val.read_back(self, &Val::universe());
@@ -255,16 +279,16 @@ impl Ctx {
                 }
                 None
             })
-            .collect::<Vec<ElaborationError>>();
+            .collect::<Vec<LofyError>>();
 
         if !errs.is_empty() {
-            Err(ElaborationError::Many(errs))
+            Err(LofyError::Many(errs))
         } else {
             Ok(target_ret)
         }
     }
 
-    pub fn parse_data_decl(&mut self, decl: &DataDecl, span: SimpleSpan) -> Result<(), ElaborationError> {
+    pub fn parse_data_decl(&mut self, decl: &DataDecl, span: SimpleSpan) -> Result<(), LofyError> {
         let DataDecl { name, params, indices, makers } = decl;
         let prev_env = self.as_env().to_vec();
 
@@ -367,7 +391,7 @@ impl Ctx {
                     let target_val = Val::neut(Val::universe(), Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params)));
                     let target_out = target_val.read_back(self, &Val::universe());
                     
-                    Ok::<CoreExpr, ElaborationError>(target_out)
+                    Ok::<CoreExpr, LofyError>(target_out)
                 })?;
 
             /* Create the type signature of the data constructor, prepending parameters from 
@@ -401,13 +425,13 @@ impl Ctx {
             .collect::<Vec<_>>();
     
         if !errs.is_empty() {
-            Err(ElaborationError::Many(errs))
+            Err(LofyError::Many(errs))
         } else {
             Ok(())
         }
     }
 
-    pub fn parse_definitions(&mut self, symbols: &SymbolTable) -> Result<(), ElaborationError> {
+    pub fn parse_definitions(&mut self, symbols: &SymbolTable) -> Result<(), LofyError> {
         let errors = 
         symbols
             .order
@@ -437,7 +461,7 @@ impl Ctx {
             .collect::<Vec<_>>();
 
         if !errors.is_empty() {
-            Err(ElaborationError::Many(errors))
+            Err(LofyError::Many(errors))
         }
         else {
             Ok(())
@@ -445,20 +469,9 @@ impl Ctx {
     }
 
     pub fn run_program(&mut self, program: RawAst) -> Result<(), LofyError> {
-        let symbols = match SymbolTable::from_program(&program) {
-            Ok(res) => res,
-            Err(errs) => {
-                return Err(LofyError::group(errs
-                    .iter()
-                    .map(|err| { LofyError::semantic(err.clone()) })
-                    .collect()))
-            },
-        };
+        let symbols = SymbolTable::from_program(&program)?;
         
-        match self.parse_definitions(&symbols) {
-            Ok(_) => (),
-            Err(err) => return Err(LofyError::elaboration(err)),
-        }
+        self.parse_definitions(&symbols)?;
     
         let vec: Vec<_> = symbols
             .expressions
@@ -470,11 +483,11 @@ impl Ctx {
 
                 match self.synth(&cloned) {
                     Ok(TypedExpr { typ, inner: exp }) => {
-                        println!("Type: {}", typ.eval(&env));
-                        println!("Normal form: {}", exp.eval(&env));
+                        println!("Type: {:?}", typ.eval(&env));
+                        println!("Normal form: {:?}", exp.eval(&env));
                         Ok(())
                     },
-                    Err(err) => Err(LofyError::elaboration(err)),
+                    Err(err) => Err(err),
                 }
             })
             .filter(|res| {
@@ -493,7 +506,7 @@ impl Ctx {
         if vec.is_empty() {
             Ok(())
         } else {
-            Err(LofyError::group(vec))
+            Err(LofyError::Many(vec))
         }            
     }
 }

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use crate::elaborator::errors::SemanticError;
+use crate::elaborator::errors::{LofyError, SemanticError};
 use crate::parser::ast::*;
 use crate::common::{interner::Symbol, graph::*};
 use crate::parser::ast::{with_span, RawAst};
@@ -152,7 +152,7 @@ mod test_collection {
     use clap::error::ContextKind::ExpectedNumValues;
 
 use super::*;
-    use crate::common::interner::Interner;
+    use crate::{common::interner::Interner, elaborator::context::Ctx};
 
     #[test]
     fn symbol_collector_from_expr() {
@@ -163,8 +163,8 @@ use super::*;
             },
             Succ(n: Type) => Fun(y: Nat, Vec(n, y))
         }";
-        let interner = Interner::default();
-        let (ast, mut interner) = RawAst::from_source(input, interner).expect("Expected Ok");
+        let mut ctx = Ctx::default();
+        let ast = RawAst::from_source(input, &mut ctx).expect("Expected Ok");
 
         let RawItem::Expr(expr) = &ast.items[0].inner else {
             panic!();
@@ -173,7 +173,7 @@ use super::*;
         let symbols = 
             collect_symbols(&expr, &mut locals)
             .into_iter()
-            .map(|s| interner.resolve(&s).to_string())
+            .map(|s| ctx.interner.resolve(&s).to_string())
             .collect::<Vec<_>>();
 
         let expected = vec!["Succ", "Zero", "add1", "global", "add2", "some_sym", "Natty", "z", "Type", "Nat", "Vec", "Z", "S", "add", "mul"];
@@ -385,7 +385,7 @@ impl<'a> SymbolTableCtx<'a> {
 impl<'a> SymbolTable<'a> {   
     // Creates a symbol table. Does not check for advanced semantic errors.
     // Only checks for name collisions and undefined names.
-    pub fn from_program(p: &'a RawAst) -> Result<Self, Vec<SemanticError>> {
+    pub fn from_program(p: &'a RawAst) -> Result<Self, LofyError> {
         let mut ctx = SymbolTableCtx::new();
         let mut order = Vec::<Symbol>::new();
         let mut expressions = Vec::<Spanned<&Expr>>::new();
@@ -416,7 +416,13 @@ impl<'a> SymbolTable<'a> {
         }
 
         if !ctx.errors.is_empty() {
-            Err(ctx.errors)
+            let errs = ctx
+                .errors
+                .into_iter()
+                .map(|e| LofyError::Semantic(e))
+                .collect::<Vec<_>>();
+
+            Err(LofyError::Many(errs))
         }
         else {
             Ok(SymbolTable {
@@ -431,7 +437,7 @@ impl<'a> SymbolTable<'a> {
 
 mod test_symbol_table {
     use super::*;
-    use crate::common::interner::Interner;
+    use crate::{common::interner::Interner, elaborator::context::Ctx};
 
     #[test]
     fn symbol_table_from_program_order_contains_all_top_levels() {
@@ -466,15 +472,15 @@ mod test_symbol_table {
         let main = llen(Nat, test_list);
         main
         ";
-        let interner = Interner::default();
-        let (ast, mut interner) = RawAst::from_source(input, interner).expect("Expected Ok");
+        let mut ctx = Ctx::default();
+        let ast = RawAst::from_source(input, &mut ctx).expect("Expected Ok");
         let Ok(table) = SymbolTable::from_program(&ast) else {
             panic!();
         };
 
         let ordered_syms = table.order
             .into_iter()
-            .map(|s| interner.resolve(&s).to_string())
+            .map(|s| ctx.interner.resolve(&s).to_string())
             .collect::<Vec<_>>();
 
         let syms = ["Bool", "Nat", "ZERO", "zero", "one", "add", "List", "test_list", "llen", "main"];

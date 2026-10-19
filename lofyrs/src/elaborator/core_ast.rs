@@ -1,6 +1,8 @@
 //! The core expression tree that is produced by elaboration.
 //! It is type checked and all parser symbols are replaced by De Brujin indices
 
+use crate::elaborator::context::{Ctx, Env};
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CoreExpr {
     /// De Brujin Index that is backed up by a value in the environment.
@@ -27,4 +29,43 @@ pub enum CoreExpr {
     Let,
     Match,
     Universe
+}
+
+pub trait ExprToString {
+    fn to_string(&self, ctx: &mut Ctx) -> String;
+}
+
+
+impl ExprToString for CoreExpr {
+    fn to_string(&self, ctx: &mut Ctx) -> String {
+        fn to_string_inner(level: usize, e: &CoreExpr, ctx: &mut Ctx) -> String {
+            match e {
+                CoreExpr::Ind(i) => {
+                    // Symbol was introduced by PiType/Lambda in a previous call `to_string_inner`
+                    if *i < level {
+                        format!("@{}", level - i - 1)
+                    }
+                    // It refers to something defined previously,
+                    // at the scope from calling `to_string`
+                    else {
+                        ctx.name(*i).to_string()
+                    }
+                },
+                CoreExpr::PiType { domain, range } => {
+                    let domain = to_string_inner(level, domain, ctx);
+                    let range = to_string_inner(level + 1, e, ctx);
+                    // TODO: Print nested Pi types as a 'Fun(x, y, z, ..., X)'
+                    format!("Fun(@{}: {}, {})", level, domain, range)
+                },
+                CoreExpr::App { exp, args } => todo!(),
+                CoreExpr::Lambda { num_args, body } => todo!(),
+                CoreExpr::RecLambda { num_args, body } => todo!(),
+                CoreExpr::Let => todo!(),
+                CoreExpr::Match => todo!(),
+                CoreExpr::Universe => "Type".to_string(),
+            }
+        } 
+
+        to_string_inner(0, self, ctx)
+    }
 }

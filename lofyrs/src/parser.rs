@@ -63,14 +63,26 @@ use chumsky::{Parser, error::Rich, extra::{SimpleState}, prelude::*, span::Span}
 use ast::*;
 use crate::common::interner::{Interner, Symbol};
 
-type MyExtra<'a> = extra::Full<Rich<'a, char>, SimpleState<Interner>, ()>;
+type MyExtra<'a, 'b> = extra::Full<Rich<'a, char>, SimpleState<&'b mut Interner>, ()>;
+
+/// Type alias for `.boxed()` parsers
+pub type MyBoxed<'src, 'b, O> =
+    Boxed<'src, 'b, &'src str, O, MyExtra<'src, 'b>>;
+
+/// Type alias for `recursive(|exp: MyRecursive<...>| ...)`
+pub type MyRecursive<'src, 'b, O> = Recursive<
+    dyn Parser<'src, &'src str, O, MyExtra<'src, 'b>> + 'b,
+>;
+
+pub type BoxedExpr<'src, 'b> = MyBoxed<'src, 'b, Spanned<Expr>>;
+pub type RecursiveExpr<'src, 'b> = MyRecursive<'src, 'b, Spanned<Expr>>;
 
 // Note that "Type" is allowed at the syntactic level, because 'Type' is a valid expression
 // Remember to check for mistakes such as Type(arg1) during semantic pass
 pub const DUMMY: &str = "@";
 const FORBID_IDENT: [&str; 6] = ["let", "data", "fun", "Fun", "match", DUMMY];
 
-fn ident<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
+fn ident<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> {
     let letter = any().filter(|c: &char| c.is_ascii_alphabetic() || *c == '_');
     let digit = any().filter(|c: &char| c.is_ascii_digit());
 
@@ -86,7 +98,7 @@ fn ident<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
             }
         })
         .try_map_with(|s: &'src str, e| {
-            let interner: &mut SimpleState<Interner> = e.state();
+            let interner: &mut SimpleState<&mut Interner> = e.state();
             let sym = interner.get_or_intern(s);
             Ok(Expr::Ident(sym))
         })
@@ -94,9 +106,9 @@ fn ident<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
 }
 
 // To be used only on parsers that output Expr::Ident
-fn to_symbol<'src, P>(parser: P) -> impl Parser<'src, &'src str, Spanned<Symbol>, MyExtra<'src>>
+fn to_symbol<'src, 'b, P>(parser: P) -> impl Parser<'src, &'src str, Spanned<Symbol>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>,
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>>,
 {
     parser.try_map_with(|ident_expr, e| {
         match ident_expr.inner {
@@ -107,9 +119,9 @@ where
 }
 
 // To be used only on parsers that output None/Some(Expr::Ident)
-fn to_option_symbol<'src, P>(parser: P) -> impl Parser<'src, &'src str, Option<Spanned<Symbol>>, MyExtra<'src>>
+fn to_option_symbol<'src, 'b, P>(parser: P) -> impl Parser<'src, &'src str, Option<Spanned<Symbol>>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Option<Spanned<Expr>>, MyExtra<'src>>,
+    P: Parser<'src, &'src str, Option<Spanned<Expr>>, MyExtra<'src, 'b>>,
 {
     parser.try_map_with(|ident_expr, e| {
         match ident_expr {
@@ -120,7 +132,7 @@ where
     })
 }
 
-fn num_lit<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
+fn num_lit<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>>
 {
     let non_zero = 
         any()
@@ -151,8 +163,8 @@ fn num_lit<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
     ))
 }
 
-fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
-    recursive(|exp| {
+fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + 'b {
+    recursive(|exp: RecursiveExpr<'src, 'b>| {
 
         /* Number literal */
         let num = num_lit();
@@ -217,11 +229,8 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
                 .map_with(spanned)
             );
 
-        let factor = choice((
-                appl, 
-                pi
-            ))
-            .boxed();
+        let factor: BoxedExpr<'src, 'b> =
+                choice((appl, pi)).boxed();
 
         /* Multiplication */
 
@@ -246,13 +255,13 @@ fn expr<'src>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> {
             }
         );
 
-        sum.boxed()
+        sum
     })
 }
 
-fn pair_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
+fn pair_expr<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + Clone
 {
     exp
         .clone()
@@ -264,9 +273,9 @@ where
         .map_with(spanned)
 }
 
-fn expr_list<'src, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<Expr>>, MyExtra<'src>>
+fn expr_list<'src, 'b, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<Expr>>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + Clone
 {
     exp
         .clone()
@@ -305,9 +314,9 @@ where
 //         .map_with(spanned)
 // }
 
-fn full_arg_list<'src, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<FullArg>>, MyExtra<'src>>
+fn full_arg_list<'src, 'b, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<FullArg>>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + Clone
 {
     let arg = 
         to_symbol(
@@ -327,9 +336,9 @@ where
         .collect::<Vec<_>>()
 }
 
-fn anon_arg_list<'src, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<AnonArg>>, MyExtra<'src>>
+fn anon_arg_list<'src, 'b, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<AnonArg>>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + Clone
 {
     let arg = 
         to_option_symbol(
@@ -350,7 +359,7 @@ where
         .collect::<Vec<_>>()
 }
 
-fn data_decl<'src>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'src>>
+fn data_decl<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'src, 'b>> + 'b
 {
     let exp = expr().boxed();
 
@@ -425,9 +434,9 @@ fn data_decl<'src>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'
         .map_with(spanned)
 }
 
-fn let_bind<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<LetDecl>, MyExtra<'src>>
+fn let_bind<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<LetDecl>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + Clone
 {
     let bind_ident = to_symbol(ident());
 
@@ -449,9 +458,9 @@ where
 }
 
 /* A bracket expression exists only in the grammar. It parses into a chain of Expr::Let variants  */
-fn bracket_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
+fn bracket_expr<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + Clone
 {
     let_bind(exp.clone())
         .padded()
@@ -475,7 +484,7 @@ where
         })
 }
 
-fn fun_decl<'src>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'src>> {
+fn fun_decl<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'src, 'b>> + 'b {
     let exp = expr().boxed();
     let fun_ident = to_symbol(ident());
 
@@ -495,9 +504,9 @@ fn fun_decl<'src>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'s
         .map_with(spanned)
 }
 
-fn untyped_arg_list<'src, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<UntypedArg>>, MyExtra<'src>>
+fn untyped_arg_list<'src, 'b, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<UntypedArg>>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + Clone
 {
     let arg = 
         to_symbol(ident())
@@ -519,9 +528,9 @@ where
         .collect::<Vec<_>>()
 }
 
-fn match_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
+fn match_expr<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + Clone
 {
     let match_val = choice((
             exp
@@ -568,9 +577,9 @@ where
         .map_with(spanned)
 }
 
-fn lambda_expr<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
+fn lambda_expr<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>>
 where
-    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
+    P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src, 'b>> + Clone
 {
     full_arg_list(exp.clone(), 1)
         .delimited_by(just("|"), just("|"))
@@ -588,7 +597,7 @@ where
         .map_with(spanned)
 }
 
-fn main_program<'src>() -> impl Parser<'src, &'src str, Spanned<RawAst>, MyExtra<'src>> {
+fn main_program<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawAst>, MyExtra<'src, 'b>> + 'b {
     let exp = expr().boxed();
 
     let decl = choice((
