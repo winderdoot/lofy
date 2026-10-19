@@ -1,3 +1,5 @@
+use std::any::type_name;
+
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
@@ -125,4 +127,25 @@ pub enum LofyError {
     Many(Vec<LofyError>),
     #[error("{0}")]
     Custom(String, SimpleSpan)
+}
+
+impl ErrorMessage for LofyError {
+    fn msg(&self, ctx: &mut Ctx) -> String {
+        match self {
+            LofyError::Semantic(semantic_error) => semantic_error.msg(ctx),
+            LofyError::Type(type_error) => type_error.msg(ctx),
+            LofyError::Value(value_error) => value_error.msg(ctx),
+            LofyError::Many(lofy_errors) => {
+                let mut msg = "Multiple errors:\n".to_string();
+                for e in lofy_errors {
+                    msg.push_str(&e.msg(ctx));
+                    msg.push_str("\n");
+                }
+                msg
+            },
+            LofyError::Custom(str, _) => {
+                format!("Custom error:\n{}", str)
+            },
+        }
+    }
 }

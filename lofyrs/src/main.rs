@@ -100,8 +100,6 @@ fn run_file(file: &str) -> Result<()> {
 }
 
 fn execute_prog(prog: &str, ctx: &mut Ctx, file_name: &str) -> Result<()>{
-    println!("{}\n", prog);
-
     let reporter = ErrorReporter::new(file_name, Source::from(prog));
 
     let res = RawAst::from_source(prog, ctx);

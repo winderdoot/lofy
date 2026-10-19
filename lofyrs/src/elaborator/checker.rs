@@ -110,6 +110,8 @@ impl TypeChecker for Ctx {
     fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, LofyError> {
         let synthed = self.synth(e)?;
         let evaled_type = synthed.typ.eval(self.as_env());
+        println!("t = {:#?}", t);
+        println!("hint = {:#?}", evaled_type);
 
         if evaled_type == t {
             Ok(synthed.inner)
@@ -167,21 +169,19 @@ impl Ctx {
 
         let mut arg_types = vec![];
         for arg in args {
-            let Spanned { inner: arg, span } = arg;
+            let Spanned { inner: arg, span: _ } = arg;
             let AnonArg { name, typ } = arg;
             let out_arg_type = self.check(typ, Val::universe())?;
 
             let env = self.as_env();
             let arg_typ = out_arg_type.eval(env);
 
-            /* TODO:
-            Rethink how symbols are defined and shadowed. Do we want to allow shadowing here?
-            Maybe add a parameter that marks if a symbol can be shadowed in the future. */
             if let Some(name) = name {
                 self.define_neut(name, arg_typ.clone())?;
             }
             
             arg_types.push(out_arg_type);
+
         }
 
         let range = self.check(target, Val::universe())?;
@@ -189,6 +189,7 @@ impl Ctx {
             domain: Box::new(arg_types.last().unwrap().clone()),
             range: Box::new(range)
         };
+
         let pi_type = arg_types
             .into_iter()
             .rev()
@@ -201,7 +202,7 @@ impl Ctx {
             });
 
         self.exit_scope();
-        
+
         Ok(TypedExpr::new(CoreExpr::Universe, pi_type))
     }
 
