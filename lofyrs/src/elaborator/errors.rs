@@ -3,7 +3,7 @@ use std::any::type_name;
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
-use crate::{common::interner::Symbol, elaborator::{context::Ctx, core_ast::CoreExpr}};
+use crate::{common::interner::Symbol, elaborator::{context::Ctx, core_ast::{CoreExpr, ExprToString}, evaluation::value::{Val, ValMaker}, read_back::ReadBackVal}};
 
 pub trait ErrorMessage {
     fn msg(&self, ctx: &mut Ctx) -> String;
@@ -82,7 +82,13 @@ pub enum TypeError {
 
 impl ErrorMessage for TypeError {
     fn msg(&self, ctx: &mut Ctx) -> String {
-        todo!()
+        let mut msg = "Type error:\n".to_string();
+
+        match self {
+            TypeError::ExpectedExpr { span, expected, got } => todo!(),
+            TypeError::ExpectedStr { span, expected, got } => todo!(),
+            TypeError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
+        }
     }
 }
 
@@ -106,12 +112,31 @@ pub enum ValueError {
         whole: SimpleSpan,
         type_constr: SimpleSpan,
         data_constr: SimpleSpan
+    },
+    #[error("Expected a function (value of type Fun), but found 'found'")]
+    ExpectedFun {
+        span: SimpleSpan,
+        found_typ: Val
     }
 }
 
 impl ErrorMessage for ValueError {
     fn msg(&self, ctx: &mut Ctx) -> String {
-        todo!()
+        let mut msg = "Value error:\n".to_string();
+
+        let suffix = match self {
+            ValueError::ExpectedExpr { span, expected, got } => todo!(),
+            ValueError::ExpectedStr { span, expected, got } => todo!(),
+            ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
+            ValueError::ExpectedFun { span, found_typ: found } => {
+                let found_out = found.read_back(ctx, &Val::universe());
+                format!("Expected a function (value of type Fun), but found '{}' instead", found_out.to_string(ctx))
+            },
+        };
+
+        msg.push_str(&suffix);
+
+        msg
     }
 }
 
@@ -125,8 +150,6 @@ pub enum LofyError {
     Value(#[from] ValueError),
     #[error("Found multiple errors")]
     Many(Vec<LofyError>),
-    #[error("{0}")]
-    Custom(String, SimpleSpan)
 }
 
 impl ErrorMessage for LofyError {
@@ -142,10 +165,7 @@ impl ErrorMessage for LofyError {
                     msg.push_str("\n");
                 }
                 msg
-            },
-            LofyError::Custom(str, _) => {
-                format!("Custom error:\n{}", str)
-            },
+            }
         }
     }
 }

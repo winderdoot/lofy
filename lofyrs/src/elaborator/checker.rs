@@ -92,10 +92,7 @@ impl TypeChecker for Ctx {
                                 working_type = clos_result.clone();
                             }
                         },
-                        _ => return Err(LofyError::Custom(
-                            format!("Expected some kind of pi type, found {:?}", working_type.read_back(self, &Val::universe())),
-                            arg.span
-                        ))
+                        _ => return Err(ValueError::ExpectedFun { span: exp.span, found_typ: working_type }.into())
                     }
                 }
 
