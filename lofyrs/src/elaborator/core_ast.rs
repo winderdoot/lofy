@@ -28,7 +28,6 @@ pub enum CoreExpr {
         num_args: usize,
         body: Box<CoreExpr>
     },
-    Let,
     Match,
     Universe
 }
@@ -59,7 +58,16 @@ impl ExprToString for CoreExpr {
                     // TODO: Print nested Pi types as a 'Fun(x, y, z, ..., X)'
                     format!("Fun(@{}: {}, {})", level, domain, range)
                 },
-                CoreExpr::App { exp, args } => todo!(),
+                CoreExpr::App { exp, args } => {
+                    let exp = to_string_inner(level, exp, ctx);
+                    let args = args
+                        .iter()
+                        .map(|a| to_string_inner(level, a, ctx))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+
+                    format!("{exp}({args})")
+                },
                 CoreExpr::Lambda { num_args, body } => {
                     let mut stringified = "|".to_string();
                     for i in 0..*num_args {
@@ -75,8 +83,23 @@ impl ExprToString for CoreExpr {
                     
                     stringified
                 },
-                CoreExpr::RecLambda { num_args, body } => todo!(),
-                CoreExpr::Let => todo!(),
+                CoreExpr::RecLambda { num_args, body } => {
+                    // let mut stringified = "rec |".to_string();
+                    // for i in 0..*num_args {
+                    //     stringified.push_str(&format!("@{}", level + i));
+                    //     if i != *num_args - 1 {
+                    //         stringified.push_str(", ")
+                    //     }
+                    // }
+                    // stringified.push_str("|");
+                    // stringified.push_str(" { ");
+                    // stringified.push_str(&to_string_inner(level + num_args, body, ctx));
+                    // stringified.push_str(" }");
+                    
+                    // stringified
+
+                    "rec".to_string()
+                },
                 CoreExpr::Match => todo!(),
                 CoreExpr::Universe => "Type".to_string(),
             }

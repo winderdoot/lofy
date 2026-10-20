@@ -3,6 +3,10 @@ name = "lofyrs"
 version = "0.1.0"
 edition = "2024"
 
+[profile.dev]
+opt-level = 0
+debug = true
+
 [dependencies]
 anyhow = "1.0.104"
 ariadne = "0.6.0"

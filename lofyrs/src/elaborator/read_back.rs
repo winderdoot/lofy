@@ -1,4 +1,4 @@
-use crate::{elaborator::{context::Ctx, core_ast::CoreExpr, evaluation::{closure::Closure, value::{Elim, Neut, NeutKind, Val, ValKind, ValMaker}}}};
+use crate::elaborator::{context::Ctx, core_ast::CoreExpr, evaluation::{closure::{self, Closure}, value::{Elim, Neut, NeutKind, Val, ValKind, ValMaker}}};
 
 pub trait ReadBackVal {
     fn read_back(&self, ctx: &mut Ctx, t: &Val) -> CoreExpr;
@@ -42,7 +42,7 @@ impl ReadBackVal for Val {
                 let dom = domain.read_back(ctx, t); // we know that t is Universe
                 let range = ctx.with_scope(|ctx| {
                     let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
-                    todo!("No error handling in readback")
+                        todo!("No error handling in readback")
                     };
                     let y = ctx.def(ctx.sym_to_ind(sym.inner).unwrap());
                     let val = range.apply(&[y]);
@@ -63,28 +63,61 @@ impl ReadBackVal for Val {
             (ValKind::Neut { typ: _, neut }, _) => neut.read_back(ctx),
             // Temporary: universe should not be of type universe
             (ValKind::Universe, ValKind::Universe) => CoreExpr::Universe,
-            _ => panic!("Value '{self}' can't be of type '{t}'")
+            _ => panic!("Value '{:#?}' can't be of type '{:#?}'", self, t)
         }
     }
 }
 
-fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, arg_num: usize) -> Box<CoreExpr> {
+fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, mut arg_num: usize) -> Box<CoreExpr> {
+    /* We have a lambda f : Fun(A, B).
+     * We will introduce all it's arguments and turn it's body into
+     * a neutral value f(a, b, ...).
+     * A simple 'f(a)' needs to be turned into a Neut::application of type 'B'.
+     * However a full aplication can have multiple arguments.
+     * This means that we have to iterate over the arguments
+     * and keep unpacking the range, expecting to find a nested 'Fun' each time.
+     * At the end we can return a neutral 'f(a, b, ...)' that will be of some type 'Z'
+     * that is the range the inner most nested 'Fun'. */
+
+    /* If lambda is recursive then we want to avoid treating the recursive
+     * argument as a normal one. Instead we will pus to to the arg list at the end. */
+    let recursive = matches!(**lam, ValKind::RecLambda(_));
+    if recursive {
+        arg_num -= 1;
+    }
+    
+    let calc_range = |ctx: &mut Ctx, domain: &Val, range: &Closure, args: &mut Vec<Val>| {
+        let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
+            todo!("No error handling in readback")
+        };
+        args.push(ctx.def(ctx.sym_to_ind(sym.inner).unwrap()));
+
+        /* Return new range */
+        range.apply(&[args.last().unwrap().clone()])
+    };
+
+    let unpack_range = |range: &Val| {
+        let ValKind::PiType { domain, range } = range.as_ref() else {
+            panic!("Value is not callable. Type checker failed.");
+        };
+        (domain.clone(), range.clone())
+    };
+
     ctx.with_scope(|ctx| {
-        let mut args = Vec::new();
-        for _ in 0..arg_num {
-            let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
-                todo!("No error handling in readback")
-            };
-            args.push(ctx.def(ctx.sym_to_ind(sym.inner).unwrap()));
+        /* Neutral values representing the arguments of the lambda */
+        let mut args = Vec::with_capacity(arg_num + 1);
+
+        /* Calculate outer most range (B) */
+        let mut range_val = calc_range(ctx, domain, range, &mut args);
+        
+        for _ in 1..arg_num {
+            let (dom, rng) = unpack_range(&range_val);
+            range_val = calc_range(ctx, &dom, &rng, &mut args);
         }
-        // TODO: can we do this without cloning?
+
+        /* Get the neutral application */
         let val = lam.elim_app(args.clone());
-        // this should always change in the for loop, however compiler demans for this to be initizalized
-        let mut val_type= Val::universe();
-        for arg in args {
-            val_type = range.apply(&[arg]);
-        }
-        let body = Box::new(val.read_back(ctx, &val_type));
-        body
+        Box::new(val.read_back(ctx, &range_val))
     })
 }
+    
