@@ -59,16 +59,19 @@ impl ExprToString for CoreExpr {
                 },
                 CoreExpr::App { exp, args } => todo!(),
                 CoreExpr::Lambda { num_args, body } => {
-                    let mut args = "|".to_string();
+                    let mut stringified = "|".to_string();
                     for i in 0..*num_args {
-                        args.push_str(&format!("@{}", level + i));
+                        stringified.push_str(&format!("@{}", level + i));
                         if i != *num_args - 1 {
-                            args.push_str(", ")
+                            stringified.push_str(", ")
                         }
                     }
+                    stringified.push_str("|");
+                    stringified.push_str(" { ");
+                    stringified.push_str(&body.to_string(ctx));
+                    stringified.push_str(" }");
                     
-                    todo!()
-                    
+                    stringified
                 },
                 CoreExpr::RecLambda { num_args, body } => todo!(),
                 CoreExpr::Let => todo!(),
