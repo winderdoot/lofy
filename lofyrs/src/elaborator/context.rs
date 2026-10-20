@@ -32,16 +32,16 @@ pub struct SymInfo {
 /// See [De Brujin Indices](self) for details.
 pub struct Ctx {
     /// Stack of definitons of symbols that were introduced
-    pub defs: Vec<Val>,
+    defs: Vec<Val>,
     /// Stack of types of symbols that were introduced
     types: Vec<Val>,
     /// Stack of symbols, used to lookup the 'name' associated with
     /// a de Brujin index
-    pub names: Vec<Symbol>,
+    names: Vec<Symbol>,
     /// Counter that is incremented each time a fresh symbol is generated
     used_fresh: usize,
     /// A vector of scopes. Each scope is a map: Symbol -> SymInfo
-    pub maps: Vec<HashMap<Symbol, SymInfo>>,
+    maps: Vec<HashMap<Symbol, SymInfo>>,
     builtin_to_sym: HashMap<LofyBuiltin, Symbol>,
     /// Stored information about global symbols
     pub globals: GlobalCtx,
@@ -90,22 +90,27 @@ impl Ctx {
         self.defs.len()
     }
 
-    pub fn enter_scope(&mut self) {
+    pub fn with_scope<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> T
+    ) -> T {
+        // enter scope
         self.maps.push(HashMap::new());
-    }
-
-    pub fn exit_scope(&mut self) {
+        
+        let res = f(self);
+    
+        // exit scope    
         /* If we're in global scope, do nothing */
-        if self.maps.len() == 1 {
-            return;
+        if self.maps.len() > 1 {
+            let to_keep = self.current_level() - self.maps.last().unwrap().len();
+            self.maps.pop();
+
+            self.defs.truncate(to_keep);
+            self.types.truncate(to_keep);
+            self.names.truncate(to_keep);
         }
-
-        let to_keep = self.current_level() - self.maps.last().unwrap().len();
-        self.maps.pop();
-
-        self.defs.truncate(to_keep);
-        self.types.truncate(to_keep);
-        self.names.truncate(to_keep);
+        
+        res
     }
 
     /// Define a new symbol in the current scope, maxing it's current De Brujin index 0. 
@@ -301,7 +306,7 @@ impl Ctx {
         let prev_env = self.as_env().to_vec();
 
         /* Begin new scope and go over all parameters/indices, checking their types */
-        self.enter_scope();
+        // self.enter_scope();
 
         let mut arg_types = vec![];
         let mut param_names = vec![];
@@ -351,7 +356,7 @@ impl Ctx {
         for maker in makers {
             /* Each data constructor has it's own scope for
              * introducing new binders */
-            self.enter_scope();
+            // self.enter_scope();
 
             let DataMaker { name: maker_name, args, target } = &**maker;
             let mut maker_arg_types = vec![];
@@ -414,10 +419,10 @@ impl Ctx {
             maker_vals.push(dconstr_val);
             maker_names.push(maker_name);
                 
-            self.exit_scope();
+            //self.exit_scope();
         }
 
-        self.exit_scope();
+        //self.exit_scope();
 
         /* Redefine type constructor */
         self.define(name, tconstr_val, tconstr_typ)?;

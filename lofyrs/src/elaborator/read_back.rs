@@ -40,14 +40,14 @@ impl ReadBackVal for Val {
         match (&**self, &**t) {
             (ValKind::PiType { domain, range }, ValKind::Universe) => {
                 let dom = domain.read_back(ctx, t); // we know that t is Universe
-                ctx.enter_scope();
-                let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
+                let range = ctx.with_scope(|ctx| {
+                    let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
                     todo!("No error handling in readback")
-                };
-                let y = ctx.def(ctx.sym_to_ind(sym.inner).unwrap());
-                let val = range.apply(&[y]);
-                let range = Box::new(val.read_back(ctx, t));
-                ctx.exit_scope();
+                    };
+                    let y = ctx.def(ctx.sym_to_ind(sym.inner).unwrap());
+                    let val = range.apply(&[y]);
+                    Box::new(val.read_back(ctx, t))
+                });
                 CoreExpr::PiType { domain: Box::new(dom), range }
             },
             (ValKind::Lambda(closure), ValKind::PiType { domain, range }) => {
@@ -69,23 +69,22 @@ impl ReadBackVal for Val {
 }
 
 fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, arg_num: usize) -> Box<CoreExpr> {
-    ctx.enter_scope();
-
-    let mut args = Vec::new();
-    for _ in 0..arg_num {
-        let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
-            todo!("No error handling in readback")
-        };
-        args.push(ctx.def(ctx.sym_to_ind(sym.inner).unwrap()));
-    }
-    // TODO: can we do this without cloning?
-    let val = lam.elim_app(args.clone());
-    // this should always change in the for loop, however compiler demans for this to be initizalized
-    let mut val_type= Val::universe();
-    for arg in args {
-        val_type = range.apply(&[arg]);
-    }
-    let body = Box::new(val.read_back(ctx, &val_type));
-    ctx.exit_scope();
-    body
+    ctx.with_scope(|ctx| {
+        let mut args = Vec::new();
+        for _ in 0..arg_num {
+            let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
+                todo!("No error handling in readback")
+            };
+            args.push(ctx.def(ctx.sym_to_ind(sym.inner).unwrap()));
+        }
+        // TODO: can we do this without cloning?
+        let val = lam.elim_app(args.clone());
+        // this should always change in the for loop, however compiler demans for this to be initizalized
+        let mut val_type= Val::universe();
+        for arg in args {
+            val_type = range.apply(&[arg]);
+        }
+        let body = Box::new(val.read_back(ctx, &val_type));
+        body
+    })
 }
