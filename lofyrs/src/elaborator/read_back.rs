@@ -52,12 +52,12 @@ impl ReadBackVal for Val {
             },
             (ValKind::Lambda(closure), ValKind::PiType { domain, range }) => {
                 let lam = Val::lambda(closure.clone()); // TODO: maybe mutable self?
-                let body = lambda_val_readback(&lam, ctx, domain, range);
+                let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
                 CoreExpr::Lambda { num_args: closure.arg_num, body }
             },
             (ValKind::RecLambda(closure), ValKind::PiType { domain, range }) => {
-                let lam = Val::lambda(closure.clone()); // TODO: maybe mutable self?
-                let body = lambda_val_readback(&lam, ctx, domain, range);
+                let lam = Val::rec_lambda(closure.clone()); // TODO: maybe mutable self?
+                let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
                 CoreExpr::RecLambda { num_args: closure.arg_num, body }
             },
             (ValKind::Neut { typ: _, neut }, _) => neut.read_back(ctx),
@@ -68,14 +68,23 @@ impl ReadBackVal for Val {
     }
 }
 
-fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure) -> Box<CoreExpr> {
+fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, arg_num: usize) -> Box<CoreExpr> {
     ctx.enter_scope();
-    let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
-        todo!("No error handling in readback")
-    };
-    let y = ctx.def(ctx.sym_to_ind(sym.inner).unwrap());
-    let val = lam.elim_app(vec![y.clone()]);
-    let val_type = range.apply(&[y]);
+
+    let mut args = Vec::new();
+    for _ in 0..arg_num {
+        let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
+            todo!("No error handling in readback")
+        };
+        args.push(ctx.def(ctx.sym_to_ind(sym.inner).unwrap()));
+    }
+    // TODO: can we do this without cloning?
+    let val = lam.elim_app(args.clone());
+    // this should always change in the for loop, however compiler demans for this to be initizalized
+    let mut val_type= Val::universe();
+    for arg in args {
+        val_type = range.apply(&[arg]);
+    }
     let body = Box::new(val.read_back(ctx, &val_type));
     ctx.exit_scope();
     body
