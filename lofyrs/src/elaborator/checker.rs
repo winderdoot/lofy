@@ -57,12 +57,11 @@ impl TypeChecker for Ctx {
                 let bind_val = def_out.eval(env);
                 let bind_typ = typ_out.eval(&env);
 
-                self.enter_scope();
-                self.define(&bind.name, bind_val, bind_typ)?;
-                let expr_out = self.synth(exp)?;
-                self.exit_scope();
-
-                Ok(expr_out)
+                self.with_scope(|ctx| {
+                    ctx.define(&bind.name, bind_val, bind_typ)?;
+                    let expr_out = ctx.synth(exp)?;
+                    Ok(expr_out)
+                })
             },
             Expr::PiType { args, target } => {
                 self.synth_pi_type(args, target)
@@ -161,45 +160,44 @@ impl Ctx {
             args: &Vec<Spanned<AnonArg>>,
             target: &Spanned<Expr>
         ) -> Result<TypedExpr, LofyError> {
-        self.enter_scope();
+        self.with_scope(|ctx| {
 
-        let mut arg_types = vec![];
-        for arg in args {
+            let mut arg_types = vec![];
+            for arg in args {
             let Spanned { inner: arg, span: _ } = arg;
             let AnonArg { name, typ } = arg;
-            let out_arg_type = self.check(typ, Val::universe())?;
+            let out_arg_type = ctx.check(typ, Val::universe())?;
 
-            let env = self.as_env();
+            let env = ctx.as_env();
             let arg_typ = out_arg_type.eval(env);
 
             if let Some(name) = name {
-                self.define_neut(name, arg_typ.clone())?;
+                ctx.define_neut(name, arg_typ.clone())?;
             }
             
             arg_types.push(out_arg_type);
 
-        }
+            }
 
-        let range = self.check(target, Val::universe())?;
-        let inner = CoreExpr::PiType {
-            domain: Box::new(arg_types.last().unwrap().clone()),
-            range: Box::new(range)
-        };
+            let range = ctx.check(target, Val::universe())?;
+            let inner = CoreExpr::PiType {
+                domain: Box::new(arg_types.last().unwrap().clone()),
+                range: Box::new(range)
+            };
 
-        let pi_type = arg_types
-            .into_iter()
-            .rev()
-            .skip(1)
-            .fold(inner, |acc, item| {
-                CoreExpr::PiType {
-                    domain: Box::new(item),
-                    range: Box::new(acc),
-                }
-            });
-
-        self.exit_scope();
-
-        Ok(TypedExpr::new(CoreExpr::Universe, pi_type))
+            let pi_type = arg_types
+                .into_iter()
+                .rev()
+                .skip(1)
+                .fold(inner, |acc, item| {
+                    CoreExpr::PiType {
+                        domain: Box::new(item),
+                        range: Box::new(acc),
+                    }
+                });
+            Ok(TypedExpr::new(CoreExpr::Universe, pi_type))
+        })
+        
     }
 
     /// Helper function to implement let expressions and let declarations
@@ -246,71 +244,71 @@ impl Ctx {
         let prev_env = self.as_env().to_vec();
 
         /* Begin new scope and introduce all function arguments, checking their types */
-        self.enter_scope();
+        self.with_scope(|ctx| {
+            let mut arg_types = vec![];
+            for spanned_arg in args {
+                let Spanned { inner: arg, span } = spanned_arg;
+                let FullArg { name: arg_name, typ: arg_type } = arg;
+                let out_arg_type = ctx.check(arg_type, Val::universe())?;
 
-        let mut arg_types = vec![];
-        for spanned_arg in args {
-            let Spanned { inner: arg, span } = spanned_arg;
-            let FullArg { name: arg_name, typ: arg_type } = arg;
-            let out_arg_type = self.check(arg_type, Val::universe())?;
+                /* Neutral binder values contain the de Brujin index. 
+                * After introducing a new binder to the context, it's de brujin index is always 0. */
+                let env = ctx.as_env();
+                let arg_typ = out_arg_type.eval(env);
+                ctx.define_neut(arg_name, arg_typ.clone())?;
 
-            /* Neutral binder values contain the de Brujin index. 
-             * After introducing a new binder to the context, it's de brujin index is always 0. */
-            let env = self.as_env();
-            let arg_typ = out_arg_type.eval(env);
-            self.define_neut(arg_name, arg_typ.clone())?;
+                arg_types.push(arg_typ);
+            }
 
-            arg_types.push(arg_typ);
-        }
+            /* If function provides a return type hint, check that it's a 'Type'. */
+            let out_target = target
+                .map(|t| ctx.check(t, Val::universe()))
+                .transpose()?;
+            
+            /* If return type is available, then calculate function type as a nested Val::PiType */
+            let fun_type = out_target.as_ref().map(|t| ctx.calc_fun_type(&prev_env, &arg_types, t));
+            
+            /* If function is recursive then we need to introduce it's symbol as a neutral Ind.
+            * We do so after the last argument, so that we can evaluate the type of the recusrive function.
+            * This way a recursive lambda can look up the Ind representing itself. */
+            if is_recursive {        
+                let name = name.expect("recursive functions must have a name");
+                let typ = fun_type.as_ref().expect("recursive functions must have a type");
+                ctx.define_neut(name, typ.clone())?;
+            }
+            
+            /* If there is a type hint we type check the body against it,
+            * if not, we have to synthesize the type of the body */
+            let TypedExpr { typ: out_body_typ, inner: out_body } = out_target
+                .map(|out_t| {
+                    let typ_val = out_t
+                        .clone()
+                        .eval(ctx.as_env());
+                    ctx
+                        .check(body, typ_val.clone())
+                        .map(|body| TypedExpr::new(typ_val.read_back(ctx, &Val::universe()), body))
+                })
+                .unwrap_or(ctx.synth(body))?;
 
-        /* If function provides a return type hint, check that it's a 'Type'. */
-        let out_target = target
-            .map(|t| self.check(t, Val::universe()))
-            .transpose()?;
-        
-        /* If return type is available, then calculate function type as a nested Val::PiType */
-        let fun_type = out_target.as_ref().map(|t| self.calc_fun_type(&prev_env, &arg_types, t));
-        
-        /* If function is recursive then we need to introduce it's symbol as a neutral Ind.
-         * We do so after the last argument, so that we can evaluate the type of the recusrive function.
-         * This way a recursive lambda can look up the Ind representing itself. */
-        if is_recursive {        
-            let name = name.expect("recursive functions must have a name");
-            let typ = fun_type.as_ref().expect("recursive functions must have a type");
-            self.define_neut(name, typ.clone())?;
-        }
-        
-        /* If there is a type hint we type check the body against it,
-         * if not, we have to synthesize the type of the body */
-        let TypedExpr { typ: out_body_typ, inner: out_body } = out_target
-            .map(|out_t| {
-                let typ_val = out_t
-                    .clone()
-                    .eval(self.as_env());
-                self
-                    .check(body, typ_val.clone())
-                    .map(|body| TypedExpr::new(typ_val.read_back(self, &Val::universe()), body))
-            })
-            .unwrap_or(self.synth(body))?;
+            /* Recursive lambda expressions evaluate to Val::RecLam closure.
+            * Such closures remember that they have one additional argument and when applied, need one additional argument,
+            * that is a copy themselves. */
+            let lambda_expr = 
+            if is_recursive {
+                CoreExpr::RecLambda { num_args: args.len() + 1, body: Box::new(out_body) }
+            } else {
+                CoreExpr::Lambda { num_args: args.len(), body: Box::new(out_body) }
+            };
 
-        /* Recursive lambda expressions evaluate to Val::RecLam closure.
-         * Such closures remember that they have one additional argument and when applied, need one additional argument,
-         * that is a copy themselves. */
-        let lambda_expr = 
-        if is_recursive {
-            CoreExpr::RecLambda { num_args: args.len() + 1, body: Box::new(out_body) }
-        } else {
-            CoreExpr::Lambda { num_args: args.len(), body: Box::new(out_body) }
-        };
+            /* If PiType not yet calculated, get it out of the function body */
+            let fun_type = fun_type.unwrap_or(ctx.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back(ctx, &Val::universe());
 
-        /* If PiType not yet calculated, get it out of the function body */
-        let fun_type = fun_type.unwrap_or(self.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back(self, &Val::universe());
+            /* Here we exit the function declaration scope.
+            * fun_typ still uses indices that belong to this scope, but it's built up by
+            * nesting closures that bind to those indices, so the resulting values are meaningfull. */
+            // self.exit_scope()
+            Ok(TypedExpr::new(fun_type, lambda_expr))
+        })
 
-        /* Here we exit the function declaration scope.
-         * fun_typ still uses indices that belong to this scope, but it's built up by
-         * nesting closures that bind to those indices, so the resulting values are meaningfull. */
-        self.exit_scope();
-
-        Ok(TypedExpr::new(fun_type, lambda_expr))
     }
 }
