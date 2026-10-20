@@ -1,7 +1,6 @@
 use core::slice;
 use std::rc::Rc;
 
-use chumsky::extra::Err;
 use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::elaborator::context::LofyBuiltin;
@@ -113,7 +112,7 @@ impl TypeChecker for Ctx {
         if evaled_type == t {
             Ok(synthed.inner)
         } else {
-            todo!()
+            todo!("Types not equal error")
         }
     }
 }
