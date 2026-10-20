@@ -1,5 +1,3 @@
-use std::any::type_name;
-
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
@@ -149,7 +147,7 @@ pub enum LofyError {
     #[error("{}", .0)]
     Value(#[from] ValueError),
     #[error("Found multiple errors")]
-    Many(Vec<LofyError>),
+    Many(Vec<LofyError>)
 }
 
 impl ErrorMessage for LofyError {

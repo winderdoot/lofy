@@ -1,6 +1,8 @@
 //! The core expression tree that is produced by elaboration.
 //! It is type checked and all parser symbols are replaced by De Brujin indices
 
+use core::num;
+
 use crate::elaborator::context::{Ctx, Env};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -68,7 +70,7 @@ impl ExprToString for CoreExpr {
                     }
                     stringified.push_str("|");
                     stringified.push_str(" { ");
-                    stringified.push_str(&body.to_string(ctx));
+                    stringified.push_str(&to_string_inner(level + num_args, body, ctx));
                     stringified.push_str(" }");
                     
                     stringified
