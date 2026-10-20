@@ -1,5 +1,8 @@
 # Our own
 
+lofyrs/local/
+lofyrs/local/*
+
 **.vscode
 */.vscode/
 .VSCodeCounter
