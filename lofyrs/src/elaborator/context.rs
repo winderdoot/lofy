@@ -463,6 +463,9 @@ impl Ctx {
                     Definition::Let(let_decl) => self.parse_let_decl(let_decl, def.span),
                     Definition::Fun(fun_decl) => {
                         let is_recursive = symbols.recursive.contains(&fun_decl.name);
+                        if is_recursive {
+                            panic!("Recursion not yet supported.");
+                        }
                         self.parse_fun_decl(fun_decl, def.span, is_recursive)
                     },
                     Definition::Data(data_decl) => self.parse_data_decl(data_decl, def.span),

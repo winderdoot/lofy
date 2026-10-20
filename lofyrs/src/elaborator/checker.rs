@@ -105,8 +105,6 @@ impl TypeChecker for Ctx {
     fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, LofyError> {
         let synthed = self.synth(e)?;
         let evaled_type = synthed.typ.eval(self.as_env());
-        println!("t = {:#?}", t);
-        println!("hint = {:#?}", evaled_type);
 
         if evaled_type == t {
             Ok(synthed.inner)

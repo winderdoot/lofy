@@ -1,9 +1,9 @@
 /// TODO: Consider implementation of value comparison (it's not trivial when it comes to lambdas)
 /// Document it
 
-use std::{fmt::Display, rc::Rc};
+use std::{rc::Rc};
 
-use crate::elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, evaluation::closure::{self, Closure}, globals::GlobalId};
+use crate::elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, evaluation::closure::{Closure}, globals::GlobalId};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Represents all forms of values present in the runtime.
@@ -62,12 +62,6 @@ impl ValMaker for Val {
 
     fn universe() -> Val {
         Rc::new(ValKind::Universe)
-    }
-}
-
-impl Display for ValKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        todo!()
     }
 }
 
@@ -153,7 +147,6 @@ impl Eval for CoreExpr {
                 let closure = Closure::wrap_expr(env, *num_args, *body.clone());
                 Val::rec_lambda(closure)
             },
-            CoreExpr::Let => todo!(),
             CoreExpr::Match => todo!(),
             CoreExpr::Universe => Val::universe(),
         }
@@ -175,7 +168,37 @@ impl Elim for Val {
                 args.push(Val::rec_lambda(closure.clone()));
                 closure.apply(&args)
             },
-            ValKind::Neut { typ, neut } => todo!(),
+            ValKind::Neut { typ, neut: fun } => {
+                /* We have a neutral f : Fun(A, B).
+                 * A single application 'f(a)' needs to be turned into a Neut::application of type 'B'.
+                 * However the aplication can have multiple arguments.
+                 * This means that we have to iterate over the arguments
+                 * and keep unpacking the range, expecting to find a nested 'Fun' each time.
+                 * At the end we can return a 'f(a, b, ...)' that will be of some type 'Z'
+                 * that is the range the inner most nested 'Fun'. */
+
+                let ValKind::PiType { domain, range } = &**typ else {
+                    panic!("Value is not callable. Type checker failed.");
+                };
+
+                /* Outer most range (B) */
+                let mut range_val = range.apply(&[args[0].clone()]);
+                /* First argument as a typed neutral */
+                let mut arg_vals = vec![TypedVal::new(domain.clone(), args[0].clone())];
+
+                for arg in args.into_iter().skip(1) {
+                    /* B is a 'Fun(C, D)' */
+                    let ValKind::PiType { ref domain, ref range } = *range_val.clone() else {
+                        panic!("Value is not callable. Type checker failed.");
+                    };
+                    /* Extract 'D' */
+                    range_val = range.apply(&[arg.clone()]);
+                    /* Save arg as a 'C' */
+                    arg_vals.push(TypedVal::new(domain.clone(), arg));
+                }
+
+                Val::neut(range_val, Neut::app(fun.clone(), Rc::from(arg_vals)))
+            },
             _ => panic!("Value is not callable. Type checker failed."),
         }
     }
