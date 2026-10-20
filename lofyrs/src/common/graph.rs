@@ -78,26 +78,26 @@ where
         b.retain(|e| e != from);
     }
 
-    pub fn has_edge(&self, from: &T, to: &T) -> bool {
-        let Some(neighbors) = self.forward.get(from) else {
-            return false;
-        };
-        neighbors.contains(to)
-    }
+    // pub fn has_edge(&self, from: &T, to: &T) -> bool {
+    //     let Some(neighbors) = self.forward.get(from) else {
+    //         return false;
+    //     };
+    //     neighbors.contains(to)
+    // }
 
-    pub fn out_deg(&self, from: &T) -> usize {
-        self.forward
-            .get(from)
-            .map(|out| out.len())
-            .unwrap_or(0)
-    }
+    // pub fn out_deg(&self, from: &T) -> usize {
+    //     self.forward
+    //         .get(from)
+    //         .map(|out| out.len())
+    //         .unwrap_or(0)
+    // }
 
-    pub fn in_deg(&self, from: &T) -> usize {
-        self.backward
-            .get(from)
-            .map(|out| out.len())
-            .unwrap_or(0)
-    }
+    // pub fn in_deg(&self, from: &T) -> usize {
+    //     self.backward
+    //         .get(from)
+    //         .map(|out| out.len())
+    //         .unwrap_or(0)
+    // }
 
     /// Returns Ok(Vec<T>) if order found
     /// otherwise Err(Vec<T>) with a cycle
@@ -179,9 +179,27 @@ where
 
 #[cfg(test)]
 mod test {
-    use std::assert_matches;
     use super::*;
-    use test_case::test_case;
+    fn has_edge<T: PartialEq + Eq + Hash + Clone>(graph: &Graph<T>, from: &T, to: &T) -> bool {
+        let Some(neighbors) = graph.forward.get(from) else {
+            return false;
+        };
+        neighbors.contains(to)
+    }
+
+    fn out_deg<T: PartialEq + Eq + Hash + Clone>(graph: &Graph<T>, from: &T) -> usize {
+        graph.forward
+            .get(from)
+            .map(|out| out.len())
+            .unwrap_or(0)
+    }
+
+    fn in_deg<T: PartialEq + Eq + Hash + Clone>(graph: &Graph<T>, from: &T) -> usize {
+        graph.backward
+            .get(from)
+            .map(|out| out.len())
+            .unwrap_or(0)
+    }
 
     #[test]
     fn graph_add_vertex() {
@@ -206,9 +224,8 @@ mod test {
     fn graph_add_edge() {
         let mut g = Graph::<u32>::default();
         g.add_edge(12, 0);
-
-        assert!(g.has_edge(&12, &0));
-        assert_eq!(g.has_edge(&0, &12), false);
+        assert!(has_edge(&g, &12, &0));
+        assert_eq!(has_edge(&g, &0, &12), false);
     }
 
     #[test]
@@ -216,13 +233,13 @@ mod test {
         let mut g = Graph::<u32>::default();
         g.add_edge(12, 0);
 
-        assert!(g.has_edge(&12, &0));
-        assert_eq!(g.has_edge(&0, &12), false);
+        assert!(has_edge(&g, &12, &0));
+        assert_eq!(has_edge(&g, &0, &12), false);
 
         g.remove_edge(&12, &0);
 
-        assert!(!g.has_edge(&12, &0));
-        assert_eq!(g.has_edge(&0, &12), false);
+        assert!(!has_edge(&g, &12, &0));
+        assert_eq!(has_edge(&g, &0, &12), false);
     }
 
     #[test]
@@ -230,13 +247,13 @@ mod test {
         let mut g = Graph::<u32>::default();
         g.add_edge(12, 0);
 
-        assert_eq!(g.out_deg(&12), 1);
-        assert_eq!(g.out_deg(&0), 0);
+        assert_eq!(out_deg(&g, &12), 1);
+        assert_eq!(out_deg(&g, &0), 0);
 
         g.remove_edge(&12, &0);
 
-        assert_eq!(g.out_deg(&12), 0);
-        assert_eq!(g.out_deg(&0), 0);
+        assert_eq!(out_deg(&g, &12), 0);
+        assert_eq!(out_deg(&g, &0), 0);
     }
 
     #[test]
@@ -244,13 +261,13 @@ mod test {
         let mut g = Graph::<u32>::default();
         g.add_edge(12, 0);
 
-        assert_eq!(g.in_deg(&12), 0);
-        assert_eq!(g.in_deg(&0), 1);
+        assert_eq!(in_deg(&g, &12), 0);
+        assert_eq!(in_deg(&g, &0), 1);
 
         g.remove_edge(&12, &0);
 
-        assert_eq!(g.in_deg(&12), 0);
-        assert_eq!(g.in_deg(&0), 0);
+        assert_eq!(in_deg(&g, &12), 0);
+        assert_eq!(in_deg(&g, &0), 0);
     }
 
     // helper function

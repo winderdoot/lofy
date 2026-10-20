@@ -6,7 +6,7 @@ use chumsky::span::{SimpleSpan, Spanned};
 use crate::elaborator::context::LofyBuiltin;
 use crate::common::interner::Symbol;
 use crate::elaborator::evaluation::value::ValKind;
-use crate::parser::ast::{AnonArg, Expr, FullArg, LetDecl};
+use crate::parsing::ast::{AnonArg, Expr, FullArg, LetDecl};
 use crate::elaborator::evaluation::{value::{Eval, Neut, NeutMaker, TypedVal, Val, ValMaker}, closure::Closure};
 use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackVal}};
 
@@ -55,7 +55,7 @@ impl TypeChecker for Ctx {
                 let TypedExpr { typ: typ_out, inner: def_out  } = self.synth_let(&bind.inner, e.span)?;
                 let env = self.as_env();
                 let bind_val = def_out.eval(env);
-                let bind_typ = typ_out.eval(&env);
+                let bind_typ = typ_out.eval(env);
 
                 self.with_scope(|ctx| {
                     ctx.define(&bind.name, bind_val, bind_typ)?;
@@ -203,7 +203,7 @@ impl Ctx {
         let LetDecl { name: _, typ: typ_hint, def } = decl;
         let TypedExpr { typ: out_typ, inner: out_exp } = self.synth(def)?;
         if let Some(typ_hint) = typ_hint {
-            let out_hint = self.check(&typ_hint, Val::universe())?;
+            let out_hint = self.check(typ_hint, Val::universe())?;
             if out_hint != out_typ {
                 return Err(TypeError::ExpectedExpr { span: def.span, expected: out_hint, got: out_typ }.into())
             }

@@ -178,7 +178,7 @@ pub struct RawAst {
     pub items: Vec<Spanned<RawItem>>,
 }
 
-use crate::parser::main_program;
+use super::parser::main_program;
 
 impl RawAst {
     pub fn from_source(input: &str, ctx: &mut Ctx) -> Result<Self, String> {

@@ -6,9 +6,9 @@ use anyhow::{Context, Result};
 use ariadne::Source;
 use clap::Parser;
 
-use crate::{common::interner::{self, Interner}, elaborator::context::Ctx, error_reporting::ErrorReporter, parser::ast::RawAst};
+use crate::{elaborator::context::Ctx, error_reporting::ErrorReporter, parsing::ast::RawAst};
 
-mod parser;
+mod parsing;
 mod common;
 mod elaborator;
 mod error_reporting;

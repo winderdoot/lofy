@@ -1,7 +1,7 @@
 /// TODO: Consider implementation of value comparison (it's not trivial when it comes to lambdas)
 /// Document it
 
-use std::{rc::Rc};
+use std::{rc::Rc, slice};
 
 use crate::elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, evaluation::closure::{Closure}, globals::GlobalId};
 
@@ -192,7 +192,7 @@ impl Elim for Val {
                         panic!("Value is not callable. Type checker failed.");
                     };
                     /* Extract 'D' */
-                    range_val = range.apply(&[arg.clone()]);
+                    range_val = range.apply(slice::from_ref(&arg));
                     /* Save arg as a 'C' */
                     arg_vals.push(TypedVal::new(domain.clone(), arg));
                 }

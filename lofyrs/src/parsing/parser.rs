@@ -54,14 +54,10 @@ TODO:
 Add negative tests.
 */
 
-pub mod errors;
-pub mod ast;
-mod tests;
-
 use chumsky::{Parser, error::Rich, extra::{SimpleState}, prelude::*, span::Span};
 
+use crate::{common::interner::{Interner, Symbol}, parsing::ast};
 use ast::*;
-use crate::common::interner::{Interner, Symbol};
 
 type MyExtra<'a, 'b> = extra::Full<Rich<'a, char>, SimpleState<&'b mut Interner>, ()>;
 
@@ -247,15 +243,13 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'
         /* Addition */
         let add_op = just('+').to(BinOp::Add);
         
-        let sum = term.clone().foldl_with(
+        term.clone().foldl_with(
             add_op.padded().then(term).repeated(),
             |left, (operation, right), extra| {
                 let span = left.span.union(right.span);
                 Expr::binop(&operation, left, right, span, extra.state())
             }
-        );
-
-        sum
+        )
     })
 }
 
@@ -571,7 +565,7 @@ where
         .map(|(target, branches)| {
             Expr::Match {
                 target: Box::new(target),
-                branches: branches
+                branches
             }
         })
         .map_with(spanned)
@@ -597,7 +591,7 @@ where
         .map_with(spanned)
 }
 
-fn main_program<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawAst>, MyExtra<'src, 'b>> + 'b {
+pub fn main_program<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawAst>, MyExtra<'src, 'b>> + 'b {
     let exp = expr().boxed();
 
     let decl = choice((
@@ -617,3 +611,7 @@ fn main_program<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawAst>,
         })
         .map_with(spanned)
 }
+
+#[cfg(test)]
+#[path = "./tests.rs"]
+mod tests;
