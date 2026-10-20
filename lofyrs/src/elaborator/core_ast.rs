@@ -1,9 +1,9 @@
 //! The core expression tree that is produced by elaboration.
 //! It is type checked and all parser symbols are replaced by De Brujin indices
 
-use core::num;
+use itertools::Itertools;
 
-use crate::elaborator::context::{Ctx, Env};
+use crate::elaborator::context::{Ctx};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CoreExpr {
@@ -69,35 +69,11 @@ impl ExprToString for CoreExpr {
                     format!("{exp}({args})")
                 },
                 CoreExpr::Lambda { num_args, body } => {
-                    let mut stringified = "|".to_string();
-                    for i in 0..*num_args {
-                        stringified.push_str(&format!("@{}", level + i));
-                        if i != *num_args - 1 {
-                            stringified.push_str(", ")
-                        }
-                    }
-                    stringified.push_str("|");
-                    stringified.push_str(" { ");
-                    stringified.push_str(&to_string_inner(level + num_args, body, ctx));
-                    stringified.push_str(" }");
-                    
-                    stringified
+                    let args = (0..*num_args).map(|i| { format!("@{}", level + i) }).join(", ");
+                    let string_body = to_string_inner(level + num_args, body, ctx);
+                    format!("|{args}| {{ {string_body} }}")
                 },
                 CoreExpr::RecLambda { num_args, body } => {
-                    // let mut stringified = "rec |".to_string();
-                    // for i in 0..*num_args {
-                    //     stringified.push_str(&format!("@{}", level + i));
-                    //     if i != *num_args - 1 {
-                    //         stringified.push_str(", ")
-                    //     }
-                    // }
-                    // stringified.push_str("|");
-                    // stringified.push_str(" { ");
-                    // stringified.push_str(&to_string_inner(level + num_args, body, ctx));
-                    // stringified.push_str(" }");
-                    
-                    // stringified
-
                     "rec".to_string()
                 },
                 CoreExpr::Match => todo!(),

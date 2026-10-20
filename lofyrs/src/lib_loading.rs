@@ -1,6 +1,4 @@
-use anyhow::{Result};
-
-use crate::{common::interner::Interner, elaborator::{context::Ctx, symbol_order::SymbolTable}, parser::ast::RawAst};
+use crate::{elaborator::{context::Ctx, symbol_order::SymbolTable}, parsing::ast::RawAst};
 
 use thiserror::Error;
 

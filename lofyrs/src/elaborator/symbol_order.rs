@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use crate::elaborator::errors::{LofyError, SemanticError};
-use crate::parser::ast::*;
+use crate::parsing::ast::*;
 use crate::common::{interner::Symbol, graph::*};
-use crate::parser::ast::{with_span, RawAst};
+
 
 use chumsky::span::{SimpleSpan, Spanned};
 use itertools::Itertools;
@@ -59,7 +59,7 @@ impl<'a> SymbolCollector<'a> {
         self.stack.push(Action::ProcessExpr(target));
     }
 
-    fn process_lambda(&mut self, args: &'a Vec<Spanned<FullArg>>, target: Option<&'a Expr>, body: &'a Expr, locals: &mut [Symbol]) {
+    fn process_lambda(&mut self, args: &'a [Spanned<FullArg>], target: Option<&'a Expr>, body: &'a Expr, locals: &mut [Symbol]) {
         self.stack.push(Action::TruncLocals(locals.len()));
         self.stack.push(Action::ProcessExpr(body));
         if let Some(target) = target {
@@ -74,7 +74,7 @@ impl<'a> SymbolCollector<'a> {
             });
     }
 
-    fn process_expr(&mut self, exp: &'a Expr, locals: &mut Vec<Symbol>) {
+    fn process_expr(&mut self, exp: &'a Expr, locals: &mut [Symbol]) {
         match exp {
             Expr::Ident(symbol) => {
                 if !locals.contains(symbol) {
@@ -148,11 +148,9 @@ pub fn collect_symbols(expr: &Expr, locals: &mut Vec<Symbol>) -> Vec<Symbol> {
         .collect()
 }
 
+#[cfg(test)]
 mod test_collection {
-    use clap::error::ContextKind::ExpectedNumValues;
-
-use super::*;
-    use crate::{common::interner::Interner, elaborator::context::Ctx};
+    use crate::{elaborator::{context::Ctx, symbol_order::collect_symbols}, parsing::ast::{RawAst, RawItem}};
 
     #[test]
     fn symbol_collector_from_expr() {
@@ -419,7 +417,7 @@ impl<'a> SymbolTable<'a> {
             let errs = ctx
                 .errors
                 .into_iter()
-                .map(|e| LofyError::Semantic(e))
+                .map(LofyError::Semantic)
                 .collect::<Vec<_>>();
 
             Err(LofyError::Many(errs))
@@ -435,9 +433,10 @@ impl<'a> SymbolTable<'a> {
     }
 }
 
+#[cfg(test)]
 mod test_symbol_table {
     use super::*;
-    use crate::{common::interner::Interner, elaborator::context::Ctx};
+    use crate::{elaborator::context::Ctx};
 
     #[test]
     fn symbol_table_from_program_order_contains_all_top_levels() {

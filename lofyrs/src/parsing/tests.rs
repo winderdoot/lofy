@@ -1,13 +1,17 @@
 #[cfg(test)]
 mod test {
-    use crate::parser::*;
+    use chumsky::{Parser, extra::{SimpleState}};
+
+    use crate::{common::interner::{Interner}};
+    use crate::parsing::ast::{Expr, SUCC, ZERO};
     use std::assert_matches;
+    use crate::parsing::parser::*;
     use test_case::test_case;
 
     macro_rules! prepare_state {
     ($interner:ident, $state:ident) => {
         let mut $interner = Interner::default();
-        let mut $state = extra::SimpleState(&mut $interner);
+        let mut $state = SimpleState(&mut $interner);
     };
 }
 

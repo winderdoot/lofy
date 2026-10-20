@@ -1,4 +1,4 @@
-use crate::elaborator::{context::Ctx, core_ast::CoreExpr, evaluation::{closure::{self, Closure}, value::{Elim, Neut, NeutKind, Val, ValKind, ValMaker}}};
+use crate::elaborator::{context::Ctx, core_ast::CoreExpr, evaluation::{closure::{Closure}, value::{Elim, Neut, NeutKind, Val, ValKind, ValMaker}}};
 
 pub trait ReadBackVal {
     fn read_back(&self, ctx: &mut Ctx, t: &Val) -> CoreExpr;

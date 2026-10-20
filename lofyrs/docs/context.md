@@ -53,6 +53,5 @@ Here are a few common patterns that occur in the codebase:
     4. Exit the scope -> now we can create a lambda expression with a fresh environment.
        All expression nodes that point to index 0 will be bound to the first argument when the lambda is applied.
 - The value of a local binder in a function declaration is a [neutral](crate::elaborator::evaluation::value::ValKind::Neut).
-There are a few types of neutrals as listed in [NeutKind](crate::elaborator::evaluation::value::NeutKind). Binders are implemented as
-[a level index](crate::elaborator::evaluation::value::NeutKind::Level). This means that they store the size of the context stack at the moment of their
-introduction. This allows us to translate such neutrals into De Brujin indices later.
+
+There are a few types of neutrals as listed in [NeutKind](crate::elaborator::evaluation::value::NeutKind). Binders are implemented as [a level index](crate::elaborator::evaluation::value::NeutKind::Level). This means that they store the size of the context stack at the moment of their introduction. This allows us to translate such neutrals into De Brujin indices later.

@@ -10,7 +10,7 @@ use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::globals::{GlobalCtx, GlobalId};
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackVal}};
-use crate::parser::{ast::*};
+use crate::parsing::{ast::*};
 use crate::elaborator::evaluation::{value::*};
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
@@ -165,7 +165,7 @@ impl Ctx {
             }
         }
 
-        return None
+        None
     }
 
     pub fn def(&self, ind: usize) -> Val {
@@ -514,10 +514,8 @@ impl Ctx {
                 }
             })
             .filter(|res| {
-                match res {
-                    Ok(_) => false,
-                    Err(_) => true,
-                }})
+                res.is_err()
+            })
             .map(|res| {
                 let Err(err) = res else {
                     panic!() // after filtering only Err() wariant there is no object of type Ok()

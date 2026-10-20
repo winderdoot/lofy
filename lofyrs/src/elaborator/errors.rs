@@ -64,12 +64,12 @@ pub enum TypeError {
         expected: CoreExpr,
         got: CoreExpr,
     },
-    #[error("Expression has type 'got', when 'expected' was expected")]
-    ExpectedStr {
-        span: SimpleSpan,
-        expected: String,
-        got: CoreExpr,
-    },
+    // #[error("Expression has type 'got', when 'expected' was expected")]
+    // ExpectedStr {
+    //     span: SimpleSpan,
+    //     expected: String,
+    //     got: CoreExpr,
+    // },
     #[error("Data type has indices that need to be provided. Can't deduce the type returned by this data constructor.")]
     DataMakerReturnTypeMissing {
         whole: SimpleSpan,
@@ -80,11 +80,9 @@ pub enum TypeError {
 
 impl ErrorMessage for TypeError {
     fn msg(&self, ctx: &mut Ctx) -> String {
-        let mut msg = "Type error:\n".to_string();
-
         match self {
             TypeError::ExpectedExpr { span, expected, got } => todo!(),
-            TypeError::ExpectedStr { span, expected, got } => todo!(),
+            //TypeError::ExpectedStr { span, expected, got } => todo!(),
             TypeError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
         }
     }
@@ -93,24 +91,24 @@ impl ErrorMessage for TypeError {
 #[derive(Error, Debug)]
 pub enum ValueError {
     /* This error needs a custom message that cannot be constructed via 'Display' */
-    #[error("Expression has value 'got', when 'expected' was expected")]
-    ExpectedExpr {
-        span: SimpleSpan,
-        expected: CoreExpr,
-        got: CoreExpr,
-    },
+    // #[error("Expression has value 'got', when 'expected' was expected")]
+    // ExpectedExpr {
+    //     span: SimpleSpan,
+    //     expected: CoreExpr,
+    //     got: CoreExpr,
+    // },
     #[error("Expression has value 'got', when 'expected' was expected")]
     ExpectedStr {
         span: SimpleSpan,
         expected: String,
         got: CoreExpr,
     },
-    #[error("Data type has indices that need to be provided. Can't deduce the type returned by this data constructor.")]
-    DataMakerReturnTypeMissing {
-        whole: SimpleSpan,
-        type_constr: SimpleSpan,
-        data_constr: SimpleSpan
-    },
+    // #[error("Data type has indices that need to be provided. Can't deduce the type returned by this data constructor.")]
+    // DataMakerReturnTypeMissing {
+    //     whole: SimpleSpan,
+    //     type_constr: SimpleSpan,
+    //     data_constr: SimpleSpan
+    // },
     #[error("Expected a function (value of type Fun), but found 'found'")]
     ExpectedFun {
         span: SimpleSpan,
@@ -123,9 +121,9 @@ impl ErrorMessage for ValueError {
         let mut msg = "Value error:\n".to_string();
 
         let suffix = match self {
-            ValueError::ExpectedExpr { span, expected, got } => todo!(),
+            //ValueError::ExpectedExpr { span, expected, got } => todo!(),
             ValueError::ExpectedStr { span, expected, got } => todo!(),
-            ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
+            //ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
             ValueError::ExpectedFun { span, found_typ: found } => {
                 let found_out = found.read_back(ctx, &Val::universe());
                 format!("Expected a function (value of type Fun), but found '{}' instead", found_out.to_string(ctx))
@@ -160,7 +158,7 @@ impl ErrorMessage for LofyError {
                 let mut msg = "Multiple errors:\n".to_string();
                 for e in lofy_errors {
                     msg.push_str(&e.msg(ctx));
-                    msg.push_str("\n");
+                    msg.push('\n');
                 }
                 msg
             }
