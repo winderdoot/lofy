@@ -1,6 +1,6 @@
 use ariadne::{ColorGenerator, Label, Report, ReportKind, Source};
 use chumsky::span::{SimpleSpan};
-use crate::elaborator::{context::Ctx, errors::{ErrorMessage, LofyError, SemanticError, TypeError}};
+use crate::elaborator::{context::Ctx, errors::{ErrorMessage, LofyError, SemanticError, TypeError, ValueError}};
 
 pub struct ErrorReporter<'a> {
     file_name: &'a str,
@@ -13,26 +13,36 @@ impl<'a> ErrorReporter<'a> {
     }
 
     pub fn report_error(&self, err: LofyError, ctx: &mut Ctx) {
-        let msg = err.msg(ctx);
-
         match err {
             LofyError::Semantic(semantic_error) => self.report_semantic(semantic_error, ctx),
-            LofyError::Type(type_error) => {
-                match type_error {
-                    TypeError::ExpectedExpr { span, expected, got } => todo!(),
-                    TypeError::ExpectedStr { span, expected, got } => todo!(),
-                    TypeError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
-                }
-            },
-            LofyError::Value(value_error) => todo!(),
+            LofyError::Type(type_error) => self.report_type(type_error, ctx),
+            LofyError::Value(value_error) => self.report_value(value_error, ctx),
             LofyError::Many(elaboration_errors) => {
                 for err in elaboration_errors {
                     self.report_error(err, ctx);
                 }
-            },
-            LofyError::Custom(_, simple_span) => {
-                self.show_error(&msg, vec![Some(simple_span)]);
-            },
+            }
+        }
+    }
+
+    pub fn report_value(&self, err: ValueError, ctx: &mut Ctx) {
+        let msg = err.msg(ctx);
+        
+        match err {
+            ValueError::ExpectedExpr { span, expected, got } => todo!(),
+            ValueError::ExpectedStr { span, expected, got } => todo!(),
+            ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
+            ValueError::ExpectedFun { span, found_typ: found } => self.show_error(&msg, vec![Some(span)])
+        }
+    }
+
+    pub fn report_type(&self, err: TypeError, ctx: &mut Ctx) {
+        let msg = err.msg(ctx);
+        
+        match err {
+            TypeError::ExpectedExpr { span, expected, got } => todo!(),
+            TypeError::ExpectedStr { span, expected, got } => todo!(),
+            TypeError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
         }
     }
 

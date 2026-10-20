@@ -58,7 +58,18 @@ impl ExprToString for CoreExpr {
                     format!("Fun(@{}: {}, {})", level, domain, range)
                 },
                 CoreExpr::App { exp, args } => todo!(),
-                CoreExpr::Lambda { num_args, body } => todo!(),
+                CoreExpr::Lambda { num_args, body } => {
+                    let mut args = "|".to_string();
+                    for i in 0..*num_args {
+                        args.push_str(&format!("@{}", level + i));
+                        if i != *num_args - 1 {
+                            args.push_str(", ")
+                        }
+                    }
+                    
+                    todo!()
+                    
+                },
                 CoreExpr::RecLambda { num_args, body } => todo!(),
                 CoreExpr::Let => todo!(),
                 CoreExpr::Match => todo!(),
