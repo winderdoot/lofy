@@ -13,3 +13,4 @@ pub mod checker;
 pub mod globals;
 
 pub mod evaluation;
+pub mod interpret;

@@ -93,13 +93,13 @@ pub type Neut = Rc<NeutKind>;
 
 /// Used to create neutrals more conveniently
 pub trait NeutMaker {
-    fn global(id: usize) -> Neut;
+    fn global(id: GlobalId) -> Neut;
     fn level(id: usize) -> Neut;
     fn app(fun: Neut, args: Rc<[TypedVal]>) -> Neut;
 }
 
 impl NeutMaker for Neut {
-    fn global(id: usize) -> Neut {
+    fn global(id: GlobalId) -> Neut {
         Rc::new(NeutKind::Global(id))
     }
 
