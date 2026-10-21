@@ -1,3 +1,5 @@
+use std::fmt::format;
+
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
@@ -83,7 +85,9 @@ pub enum TypeError {
 impl ErrorMessage for TypeError {
     fn msg(&self, _ctx: &mut Ctx) -> String {
         match self {
-            TypeError::ExpectedExpr { span: _, expected: _, got: _, names: _ } => todo!(),
+            TypeError::ExpectedExpr { span: _, expected, got, names } => {
+                format!("Expected {}, got {}", expected.to_string(names), got.to_string(names))
+            },
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
             TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _, names: _ } => todo!(),
         }
@@ -127,7 +131,7 @@ impl ErrorMessage for ValueError {
         let suffix = match self {
             //ValueError::ExpectedExpr { span, expected, got } => todo!(),
             ValueError::ExpectedStr { span: _, expected, got, names } => {
-                format!("ExpectedStr '{}' but got '{}'", expected, got.to_string(names))
+                format!("Expected {} but got '{}'", expected, got.to_string(names))
             },
             //ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
             ValueError::ExpectedFun { span: _, found_typ: found, names } => {

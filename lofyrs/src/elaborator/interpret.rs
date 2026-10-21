@@ -38,12 +38,12 @@ impl Ctx {
 
         /* We have to ensure that:
          * 1. The expression returned by a DC is a Type
-         * 2. The expressions value is a neutral application of the TC
+         * 2. The expressions value is a neutral application of the TC or a Global
          * Note: Ctx::check already ensures that the types of the values
          * in the application are correct. We still need to check that each 
          * argument that corresponds to a parameter is excatly the same as
          * in the declaration of the type. */   
-
+        
         let ValKind::Neut { typ: _, neut } = target_val.as_ref() else {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
@@ -52,10 +52,23 @@ impl Ctx {
                 names: self.get_names()
             }.into());
         };
+        
+        if let NeutKind::Global(glob) = neut.as_ref() {
+            if *glob != ct_global {
+                return Err(ValueError::ExpectedStr {
+                    span: target.span,
+                    expected: format!("global '{}'", ct_global),
+                    got: target_ret.clone(),
+                    names: self.get_names()
+                }.into());
+            }
+            return Ok(target_ret)
+        }
+
         let NeutKind::App { fun, args } = neut.as_ref() else {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
-                expected: "a neutral application".to_string(),
+                expected: "a neutral application or global".to_string(),
                 got: target_ret.clone(),
                 names: self.get_names() 
             }.into());

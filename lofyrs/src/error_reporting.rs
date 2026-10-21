@@ -37,10 +37,12 @@ impl<'a> ErrorReporter<'a> {
     }
 
     pub fn report_type(&self, err: TypeError, ctx: &mut Ctx) {
-        let _msg = err.msg(ctx);
+        let msg = err.msg(ctx);
         
         match err {
-            TypeError::ExpectedExpr { span: _, expected: _, got: _, names: _ } => todo!(),
+            TypeError::ExpectedExpr { span, expected: _, got: _, names: _ } => {
+                self.show_error(&msg, vec![Some(span)])
+            },
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
             TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _, names: _ } => todo!(),
         }
