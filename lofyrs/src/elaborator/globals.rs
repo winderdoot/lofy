@@ -18,16 +18,16 @@ pub struct DataConstr {
 /// Collection of metadata regarding global symbols,
 /// used to implement Values for data and type constructors
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
-pub struct GlobalCtx {
+pub struct Globals {
     /* Counter of global symbols */
-    globals: GlobalId,
+    globals: usize,
     pub sym_to_global: HashMap<Symbol, GlobalId>,
     pub global_to_sym: Vec<Symbol>,
     type_constructors: HashMap<GlobalId, TypeConstr>,
     data_constructors: HashMap<GlobalId, DataConstr>
 }
 
-impl GlobalCtx {
+impl Globals {
     /// Define a global symbol and return it's index.
     /// Global symbols are used to back up Neut::global values
     /// Ctx stores a mapping between Symbols and globals
