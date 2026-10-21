@@ -56,12 +56,6 @@ pub struct FunDecl {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct BracketExpr {
-    pub binds: Vec<Spanned<LetDecl>>,
-    pub val: Spanned<Expr>
-}
-
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum RawItem {
     Data(DataDecl),
     Fun(FunDecl),

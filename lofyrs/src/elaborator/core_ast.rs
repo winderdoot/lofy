@@ -73,7 +73,7 @@ impl ExprToString for CoreExpr {
                     let string_body = to_string_inner(level + num_args, body, ctx);
                     format!("|{args}| {{ {string_body} }}")
                 },
-                CoreExpr::RecLambda { num_args, body } => {
+                CoreExpr::RecLambda { num_args: _, body: _ } => {
                     "rec".to_string()
                 },
                 CoreExpr::Match => todo!(),
