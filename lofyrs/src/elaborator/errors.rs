@@ -1,3 +1,5 @@
+use std::fmt::format;
+
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
@@ -122,7 +124,9 @@ impl ErrorMessage for ValueError {
 
         let suffix = match self {
             //ValueError::ExpectedExpr { span, expected, got } => todo!(),
-            ValueError::ExpectedStr { span: _, expected: _, got: _ } => todo!(),
+            ValueError::ExpectedStr { span: _, expected, got } => {
+                format!("ExpectedStr '{}' but got '{}'", expected, got.to_string(ctx))
+            },
             //ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
             ValueError::ExpectedFun { span: _, found_typ: found } => {
                 let found_out = found.read_back(ctx, &Val::universe());
