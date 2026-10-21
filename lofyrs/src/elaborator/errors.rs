@@ -79,11 +79,11 @@ pub enum TypeError {
 }
 
 impl ErrorMessage for TypeError {
-    fn msg(&self, ctx: &mut Ctx) -> String {
+    fn msg(&self, _ctx: &mut Ctx) -> String {
         match self {
-            TypeError::ExpectedExpr { span, expected, got } => todo!(),
+            TypeError::ExpectedExpr { span: _, expected: _, got: _ } => todo!(),
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
-            TypeError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
+            TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _ } => todo!(),
         }
     }
 }
@@ -122,9 +122,9 @@ impl ErrorMessage for ValueError {
 
         let suffix = match self {
             //ValueError::ExpectedExpr { span, expected, got } => todo!(),
-            ValueError::ExpectedStr { span, expected, got } => todo!(),
+            ValueError::ExpectedStr { span: _, expected: _, got: _ } => todo!(),
             //ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
-            ValueError::ExpectedFun { span, found_typ: found } => {
+            ValueError::ExpectedFun { span: _, found_typ: found } => {
                 let found_out = found.read_back(ctx, &Val::universe());
                 format!("Expected a function (value of type Fun), but found '{}' instead", found_out.to_string(ctx))
             },

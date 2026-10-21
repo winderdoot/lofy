@@ -369,7 +369,7 @@ impl<'a> SymbolTableCtx<'a> {
                 }
             })
             .for_each(|(sym, decl)| {
-                let DataDecl { name, params, indices, makers } = decl;
+                let DataDecl { name: _, params: _, indices: _, makers } = decl;
                 makers
                     .iter()
                     .map(|m| &m.inner)

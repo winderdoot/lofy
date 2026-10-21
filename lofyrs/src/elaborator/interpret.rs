@@ -21,7 +21,7 @@ impl Ctx {
         self.define(&decl.name, bind_val, bind_typ)
     }
 
-    pub fn parse_fun_decl(&mut self, decl: &FunDecl, span: SimpleSpan, is_recursive: bool) -> Result<(), LofyError> {
+    pub fn parse_fun_decl(&mut self, decl: &FunDecl, _span: SimpleSpan, is_recursive: bool) -> Result<(), LofyError> {
         let FunDecl { name, args, target, body } = decl;
         let TypedExpr { typ: fun_typ, inner } = self.synth_fun(Some(name), args, Some(target), body, is_recursive)?;
 
@@ -115,7 +115,7 @@ impl Ctx {
         let mut param_names = vec![];
         /* Introduce all parameters and check their types */
         for spanned_arg in params {
-            let Spanned { inner: arg, span } = spanned_arg;
+            let Spanned { inner: arg, span: _ } = spanned_arg;
             let FullArg { name: arg_name, typ: arg_typ } = arg;
             let out_arg_type = self.check(arg_typ, Val::universe())?;
             let arg_typ_val = out_arg_type.eval(self.as_env());

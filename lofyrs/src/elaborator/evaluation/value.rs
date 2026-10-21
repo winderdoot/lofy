@@ -1,5 +1,5 @@
-/// TODO: Consider implementation of value comparison (it's not trivial when it comes to lambdas)
-/// Document it
+//! TODO: Consider implementation of value comparison (it's not trivial when it comes to lambdas)
+//! Document it
 
 use std::{rc::Rc, slice};
 

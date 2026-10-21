@@ -1,14 +1,5 @@
 use crate::{elaborator::{context::Ctx, symbol_order::SymbolTable}, parsing::ast::RawAst};
 
-use thiserror::Error;
-
-
-#[derive(Error, Debug)]
-pub enum NonLofyError {
-    #[error("Failed to open '{0}'")]
-    FileRead(String)
-}
-
 // error handling will be done properly after mergin with error handling branch
 impl Ctx {
     pub fn load_std_lib(&mut self, path: &str) {

@@ -91,17 +91,17 @@ impl Ctx {
         &mut self,
         f: impl FnOnce(&mut Self) -> T
     ) -> T {
-        // enter scope
+        /* Enter scope */
         self.maps.push(HashMap::new());
         
         let res = f(self);
     
-        // exit scope    
-        /* If we're in global scope, do nothing */
+        /* Try to exit scope. 
+         * If we're in global scope, do nothing */ 
         if self.maps.len() > 1 {
             let to_keep = self.current_level() - self.maps.last().unwrap().len();
             self.maps.pop();
-
+            
             self.defs.truncate(to_keep);
             self.types.truncate(to_keep);
             self.names.truncate(to_keep);

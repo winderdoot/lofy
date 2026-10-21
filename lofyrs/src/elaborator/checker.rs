@@ -98,7 +98,7 @@ impl TypeChecker for Ctx {
                 Ok(TypedExpr::new(final_type, inner))
             },
             Expr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
-            Expr::Match { target, branches } => todo!(),
+            Expr::Match { target: _, branches: _ } => todo!(),
         }
     }
 
@@ -199,7 +199,7 @@ impl Ctx {
     }
 
     /// Helper function to implement let expressions and let declarations
-    pub fn synth_let(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<TypedExpr, LofyError> {
+    pub fn synth_let(&mut self, decl: &LetDecl, _span: SimpleSpan) -> Result<TypedExpr, LofyError> {
         let LetDecl { name: _, typ: typ_hint, def } = decl;
         let TypedExpr { typ: out_typ, inner: out_exp } = self.synth(def)?;
         if let Some(typ_hint) = typ_hint {
@@ -245,7 +245,7 @@ impl Ctx {
         self.with_scope(|ctx| {
             let mut arg_types = vec![];
             for spanned_arg in args {
-                let Spanned { inner: arg, span } = spanned_arg;
+                let Spanned { inner: arg, span: _ } = spanned_arg;
                 let FullArg { name: arg_name, typ: arg_type } = arg;
                 let out_arg_type = ctx.check(arg_type, Val::universe())?;
 
