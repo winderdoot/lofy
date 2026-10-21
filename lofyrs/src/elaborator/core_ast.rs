@@ -4,44 +4,68 @@
 use itertools::Itertools;
 
 use crate::elaborator::context::{CtxNames};
+use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type}, context::Ctx}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum CoreExpr {
+pub enum Expr {
     /// De Brujin Index that is backed up by a value in the environment.
     /// Represents both global and local bindings.
     Ind(usize),
     PiType {
-        domain: Box<CoreExpr>,
-        range: Box<CoreExpr>
+        domain: Box<Type<Expr>>,
+        range: Box<Type<Expr>>
     },
     App {
-        exp: Box<CoreExpr>,
-        args: Vec<CoreExpr>
+        exp: Box<Expr>,
+        args: Vec<Expr>
     },
     Lambda {
         num_args: usize,
-        body: Box<CoreExpr>
+        body: Box<Expr>
     },
     /* Number of arguments includes the
      * recursive reference to itself */
     RecLambda {
         num_args: usize,
-        body: Box<CoreExpr>
+        body: Box<Expr>
     },
     Match,
-    Universe
+    Universe(UniId)
+}
+
+// impl ExtractUni for Expr {
+//     fn uni_id(&self) -> UniId {
+//         let Expr::Universe(i) = self else {
+//             panic!("Should never fail");
+//         };
+//         *i
+//     }
+// }
+
+impl ExtractUni for Type<Expr> {
+    fn extract_id(&self) -> UniId {
+        let Expr::Universe(i) = self.inner else {
+            panic!("Should never fail");
+        };
+        i
+    }
 }
 
 pub trait ExprToString {
     fn to_string(&self, names: &CtxNames) -> String;
 }
 
-
-impl ExprToString for CoreExpr {
+impl ExprToString for Type<Expr> {
     fn to_string(&self, names: &CtxNames) -> String {
-        fn to_string_inner(level: usize, e: &CoreExpr, names: &CtxNames) -> String {
+        self.inner.to_string(names)
+    }
+}
+
+impl ExprToString for Expr {
+    fn to_string(&self, names: &CtxNames) -> String {
+        fn to_string_inner(level: usize, e: &Expr, names: &CtxNames) -> String {
             match e {
-                CoreExpr::Ind(i) => {
+                Expr::Ind(i) => {
                     // Symbol was introduced by PiType/Lambda in a previous call `to_string_inner`
                     if *i < level {
                         format!("@{}", level - i - 1)
@@ -52,13 +76,13 @@ impl ExprToString for CoreExpr {
                         names.resolve(level, *i)
                     }
                 },
-                CoreExpr::PiType { domain, range } => {
-                    let domain = to_string_inner(level, domain, names);
-                    let range = to_string_inner(level + 1, range, names);
+                Expr::PiType { domain, range } => {
+                    let domain = to_string_inner(level, &domain.inner, names);
+                    let range = to_string_inner(level + 1, &range.inner, names);
                     // TODO: Print nested Pi types as a 'Fun(x, y, z, ..., X)'
                     format!("Fun(@{}: {}, {})", level, domain, range)
                 },
-                CoreExpr::App { exp, args } => {
+                Expr::App { exp, args } => {
                     let exp = to_string_inner(level, exp, names);
                     let args = args
                         .iter()
@@ -68,16 +92,22 @@ impl ExprToString for CoreExpr {
 
                     format!("{exp}({args})")
                 },
-                CoreExpr::Lambda { num_args, body } => {
+                Expr::Lambda { num_args, body } => {
                     let args = (0..*num_args).map(|i| { format!("@{}", level + i) }).join(", ");
                     let string_body = to_string_inner(level + num_args, body, names);
                     format!("|{args}| {{ {string_body} }}")
                 },
-                CoreExpr::RecLambda { num_args: _, body: _ } => {
+                Expr::RecLambda { num_args: _, body: _ } => {
                     "rec".to_string()
                 },
-                CoreExpr::Match => todo!(),
-                CoreExpr::Universe => "Type".to_string(),
+                Expr::Match => todo!(),
+                Expr::Universe(id) => {
+                    if *id == UniId::ZERO {
+                        "Type".to_string()
+                    } else {
+                        format!("Type({})", *id)
+                    }
+                },
             }
         } 
 

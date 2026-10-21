@@ -3,7 +3,7 @@
 
 use std::{rc::Rc, slice};
 
-use crate::elaborator::{checker::Typed, context::Env, core_ast::CoreExpr, evaluation::closure::{Closure}, globals::GlobalId};
+use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type, TypeChecker, Typed}, context::{Ctx, Env}, core_ast::Expr, evaluation::closure::Closure, globals::GlobalId}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Represents all forms of values present in the runtime.
@@ -11,6 +11,10 @@ pub enum ValKind {
     PiType {
         /// Type of the argument 
         domain: Val,
+        /// Universe the domain type occupies. 
+        /// This is only needed for eliminating neutral applications,
+        /// where we need to calculate types with no context information.
+        domain_uni: UniId,
         /// Closure that computes a type when a value of type domain is applied to it.
         range: Closure
     },
@@ -25,8 +29,9 @@ pub enum ValKind {
         typ: Val,
         neut: Neut
     },
-    /// The value of a type that describes other types
-    Universe,
+    /// The value describing type universes. The smallest universe is 'Type(0)' also known as 'Type'.
+    /// Lofy implements a hierarchy of universes meaning that 'Type(i) : Type(i+1)'.
+    Universe(UniId)
 }
 
 /// Primary type used to implement Lofy values.
@@ -36,16 +41,17 @@ pub type Val = Rc<ValKind>;
 
 /// Used to create values more conveniently
 pub trait ValMaker {
-    fn pi_type(domain: Val, range: Closure) -> Val;
+    fn pi_type(domain: Val, domain_uni: UniId, range: Closure) -> Val;
     fn lambda(closure: Closure) -> Val;
     fn rec_lambda(closure: Closure) -> Val;
     fn neut(typ: Val, neut: Neut) -> Val;
-    fn universe() -> Val;
+    fn universe(id: UniId) -> Val;
+    fn kind(kind: ValKind) -> Val;
 }
 
 impl ValMaker for Val {
-    fn pi_type(domain: Val, range: Closure) -> Val {
-        Rc::new(ValKind::PiType { domain, range })
+    fn pi_type(domain: Val, domain_uni: UniId, range: Closure) -> Val {
+        Rc::new(ValKind::PiType { domain, domain_uni, range })
     }
 
     fn lambda(closure: Closure) -> Val {
@@ -60,8 +66,21 @@ impl ValMaker for Val {
         Rc::new(ValKind::Neut { typ, neut })
     }
 
-    fn universe() -> Val {
-        Rc::new(ValKind::Universe)
+    fn universe(id: UniId) -> Val {
+        Rc::new(ValKind::Universe(id))
+    }
+    
+    fn kind(kind: ValKind) -> Val {
+        Rc::new(kind)
+    }
+}
+
+impl ExtractUni for Val {
+    fn extract_id(&self) -> UniId {
+        let ValKind::Universe(i) = &**self else {
+            panic!("Should never fail");
+        };
+        *i
     }
 }
 
@@ -82,7 +101,7 @@ pub enum NeutKind {
     /// With a A->B function this lets us construct a value of type B 
     App {
         fun: Neut,
-        args: Rc<[TypedVal]>
+        args: Rc<[Typed<Val>]>
     }
 }
 
@@ -95,7 +114,7 @@ pub type Neut = Rc<NeutKind>;
 pub trait NeutMaker {
     fn global(id: GlobalId) -> Neut;
     fn level(id: usize) -> Neut;
-    fn app(fun: Neut, args: Rc<[TypedVal]>) -> Neut;
+    fn app(fun: Neut, args: Rc<[Typed<Val>]>) -> Neut;
 }
 
 impl NeutMaker for Neut {
@@ -107,30 +126,28 @@ impl NeutMaker for Neut {
         Rc::new(NeutKind::Level(id))
     }
 
-    fn app(fun: Neut, args: Rc<[TypedVal]>) -> Neut {
+    fn app(fun: Neut, args: Rc<[Typed<Val>]>) -> Neut {
         Rc::new(NeutKind::App { fun, args })
     }
 }
 
-/// Convenient wrapper that stores both a thing and it's type
-pub type TypedVal = Typed<Val>;
-
-pub trait Eval {
-    fn eval(&self, env: &[Val]) -> Val;
+pub trait Eval<T> {
+    fn eval(&self, env: &[Val]) -> T;
 }
 
-impl Eval for CoreExpr {
+impl Eval<Val> for Expr {
     /* Fill out a branch once we decided what the CoreExpression variant looks like.
      * Type checking/elaboration goes first.  */
     fn eval(&self, env: &[Val]) -> Val {
         match self {
-            CoreExpr::Ind(i) => env.lookup(*i),
-            CoreExpr::PiType { domain, range } => {
-                let dom = domain.eval(env);
-                let clos = Closure::wrap_expr(env, 1, *range.clone());
-                Val::pi_type(dom, clos)
+            Expr::Ind(i) => env.lookup(*i),
+            Expr::PiType { domain, range } => {
+                let dom = domain.inner.eval(env);
+                let i = UniId::max(domain.uni, range.uni);
+                let clos = Closure::wrap_type_expr(env, 1, range.inner.clone(), i);
+                Val::pi_type(dom, domain.uni, clos)
             },
-            CoreExpr::App { exp, args } => {
+            Expr::App { exp, args } => {
                 let exp_val = exp.eval(env);
                 let arg_vals = args
                     .iter()
@@ -139,17 +156,25 @@ impl Eval for CoreExpr {
 
                 exp_val.elim_app(arg_vals)
             }
-            CoreExpr::Lambda { num_args, body } => {
+            Expr::Lambda { num_args, body } => {
                 let closure = Closure::wrap_expr(env, *num_args, *body.clone());
                 Val::lambda(closure)
             },
-            CoreExpr::RecLambda { num_args, body } => {
+            Expr::RecLambda { num_args, body } => {
                 let closure = Closure::wrap_expr(env, *num_args, *body.clone());
                 Val::rec_lambda(closure)
             },
-            CoreExpr::Match => todo!(),
-            CoreExpr::Universe => Val::universe(),
+            Expr::Match => todo!(),
+            Expr::Universe(id) => Val::universe(*id),
         }
+    }
+}
+
+impl Eval<Val> for Type<Expr> {
+    fn eval(&self, env: &[Val]) -> Val {
+        let inner_val = self.inner.eval(env);
+
+        inner_val
     }
 }
 
@@ -160,6 +185,7 @@ pub trait Elim
     fn elim_app(&self, args: Vec<Self>) -> Self;
 }
 
+/* TODO: Rethink this. Closures shouldn't have to store an entire copy of the context just to evaluate. */
 impl Elim for Val {
     fn elim_app(&self, mut args: Vec<Val>) -> Val {
         match self.as_ref() {  
@@ -177,24 +203,26 @@ impl Elim for Val {
                  * At the end we can return a 'f(a, b, ...)' that will be of some type 'Z'
                  * that is the range the inner most nested 'Fun'. */
 
-                let ValKind::PiType { domain, range } = &**typ else {
+                let ValKind::PiType { domain, domain_uni, range } = &**typ else {
                     panic!("Value is not callable. Type checker failed.");
                 };
 
                 /* Outer most range (B) */
                 let mut range_val = range.apply(&[args[0].clone()]);
-                /* First argument as a typed neutral */
-                let mut arg_vals = vec![TypedVal::new(domain.clone(), args[0].clone())];
+                /* Arguments must have type information */
+                let typed_domain = Type::new(domain.clone(), *domain_uni);
+                let mut arg_vals = vec![Typed::with_type(args[0].clone(), typed_domain)];
 
                 for arg in args.into_iter().skip(1) {
                     /* B is a 'Fun(C, D)' */
-                    let ValKind::PiType { ref domain, ref range } = *range_val.clone() else {
+                    let ValKind::PiType { ref domain, ref domain_uni, ref range } = *range_val.clone() else {
                         panic!("Value is not callable. Type checker failed.");
                     };
                     /* Extract 'D' */
                     range_val = range.apply(slice::from_ref(&arg));
                     /* Save arg as a 'C' */
-                    arg_vals.push(TypedVal::new(domain.clone(), arg));
+                    let typed_domain = Type::new(domain.clone(), *domain_uni);
+                    arg_vals.push(Typed::with_type(arg, typed_domain));
                 }
 
                 Val::neut(range_val, Neut::app(fun.clone(), Rc::from(arg_vals)))

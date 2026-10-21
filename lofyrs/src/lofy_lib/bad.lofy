@@ -1,0 +1,22 @@
+data Bad { 
+    bad(f: Fun(Bad, Bad)) 
+}
+
+fun unwrap(b: Bad) -> Fun(Bad, Bad) {
+    match b {
+        bad(f) => f
+    }
+}
+
+let omega = bad(|x: Bad| { unwrap(x)(x) });
+// reduces to itself forever
+let loop = unwrap(omega);
+
+// Like this:
+// unwrap(bad(|x: Bad| { unwrap(x)(x) }))(omega)
+// (|x: Bad| { unwrap(x)(x) })(omega)
+// unwrap(omega)(omega) Oh no...
+// ...
+// unwrap(omega)(omega)(omega)
+// unwrap(omega)(omega)(omega)(omega)
+// ...

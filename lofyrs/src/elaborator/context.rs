@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
+use crate::elaborator::checker::Type;
 use crate::elaborator::globals::{Globals};
 use crate::elaborator::{errors::*};
 use crate::parsing::{ast::*};
@@ -68,10 +69,6 @@ impl Default for Ctx {
 /// Basic context operations and translating De Brujin indices
 impl Ctx {
     fn insert_builtins(&mut self) {
-        let typ = self.interner.get_or_intern("Type");
-
-        self.define(&with_empty_span(typ), Val::universe(), Val::universe()).expect("Should never fail");
-
         let fst = self.interner.get_or_intern("Pair");
         let snd = self.interner.get_or_intern("pair");
 
@@ -149,10 +146,13 @@ impl Ctx {
         self.define(sym, val, typ)
     }
 
-    pub fn define_neut_fresh(&mut self, typ: Val) -> Result<Spanned<Symbol>, LofyError> {
+    /// Define a new symbol (guaranteed to be unique) with a given type and a neutral value
+    /// Return it's definition.
+    pub fn define_neut_fresh(&mut self, typ: Val) -> Val {
         let sym = self.gen_fresh_sym();
-        self.define_neut(&sym, typ)?;
-        Ok(sym)
+        self.define_neut(&sym, typ).expect("Should never fail");
+        let ind = self.sym_to_ind(sym.inner).expect("Should never fail");
+        self.def(ind)
     }
 
     pub fn sym_to_ind(&self, sym: Symbol) -> Option<usize> {

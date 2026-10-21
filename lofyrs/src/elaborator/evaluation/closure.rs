@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::{elaborator::{core_ast::CoreExpr, evaluation::{value::{Eval, Val, ValKind}}}};
+use crate::{common::universe_id::UniId, elaborator::{checker::Type, core_ast::Expr, evaluation::value::{Eval, Val, ValKind}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Used to implement lambda expressions, functions and pi types
@@ -12,17 +12,32 @@ pub struct Closure {
     pub arg_num: usize,
     // An elaborated expression where De Brujin Indices (starting at 0) link to the 
     // arguments of the closure
-    body: Box<CoreExpr>
+    body: Box<Expr>,
+    /// If the body of the closure represents a type. This is
+    /// the universe that it occupies
+    body_uni: Option<UniId>
 }
 
 impl Closure {
-    /// Wraps an elaborated CoreExpr in an n-argument closure. This binds all inner Expr::Ind(x) expressions to the corresponding
+    /// Wraps an elaborated [`Expr`] in an n-argument closure. This binds all inner Expr::Ind(x) expressions to the corresponding
     /// closure arguments.
-    pub fn wrap_expr(env: &[Val], n: usize, body: CoreExpr) -> Closure {
+    pub fn wrap_expr(env: &[Val], n: usize, body: Expr) -> Closure {
         Closure {
             env: Rc::from(env),
             arg_num: n,
-            body: Box::new(body)
+            body: Box::new(body),
+            body_uni: None
+        }
+    }
+
+    /// Wraps an elaborated [`Type<Expr>`] in an n-argument closure. This binds all inner Expr::Ind(x) expressions to the corresponding
+    /// closure arguments. Saves the universe level of [`body`]
+    pub fn wrap_type_expr(env: &[Val], n: usize, body: Expr, body_uni: UniId) -> Closure {
+        Closure {
+            env: Rc::from(env),
+            arg_num: n,
+            body: Box::new(body),
+            body_uni: Some(body_uni)
         }
     }
 
@@ -48,7 +63,9 @@ impl Closure {
                 Closure {
                     env: Rc::from(env),
                     arg_num: self.arg_num - args.len(),
-                    body: self.body.clone()
+                    body: self.body.clone(),
+                    /* The universe level does not change */
+                    body_uni: self.body_uni
                 }
             ))
         }

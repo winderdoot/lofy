@@ -2,18 +2,20 @@ use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
+use crate::common::universe_id::UniId;
 use crate::elaborator::context::Ctx;
 use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::globals::{GlobalId};
+use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
-use crate::elaborator::{core_ast::CoreExpr, checker::*, errors::*, read_back::{ReadBackVal}};
+use crate::elaborator::{core_ast::Expr, checker::*, errors::*, read_back::{ReadBackVal}};
 use crate::parsing::{ast::*};
 use crate::elaborator::evaluation::{value::*};
 
 /// Parsing language elements
 impl Ctx {
     pub fn parse_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<(), LofyError> {
-        let TypedExpr { typ: typ_out, inner: def_out  } = self.synth_let(decl, span)?;
+        let Typed { typ: typ_out, inner: def_out  } = self.synth_let(decl, span)?;
         let env = self.as_env();
         let bind_val = def_out.eval(env);
         let bind_typ = typ_out.eval(env);
@@ -23,7 +25,7 @@ impl Ctx {
 
     pub fn parse_fun_decl(&mut self, decl: &FunDecl, _span: SimpleSpan, is_recursive: bool) -> Result<(), LofyError> {
         let FunDecl { name, args, target, body } = decl;
-        let TypedExpr { typ: fun_typ, inner } = self.synth_fun(Some(name), args, Some(target), body, is_recursive)?;
+        let Typed { typ: fun_typ, inner } = self.synth_fun(Some(name), args, Some(target), body, is_recursive)?;
 
         let fun_val = inner.eval(self.as_env());
         let fun_typ_val = fun_typ.eval(self.as_env());
@@ -32,14 +34,14 @@ impl Ctx {
     }
 
     fn match_expr_to_data_type(
-        &mut self, target: &Spanned<Expr>, 
+        &mut self, target: &Spanned<RawExpr>, 
         ct_global: GlobalId, 
         params: &[Symbol],
         indices_num: usize
-    ) -> Result<CoreExpr, LofyError> {
-        let target_out = self.check(target, Val::universe())?;
+    ) -> Result<Type<Expr>, LofyError> {
+        let target_out = self.check_type(target)?;
         let target_val = target_out.eval(self.as_env());
-        let target_ret = target_val.read_back(self, &Val::universe());
+        let target_ret = target_val.read_back_type(self);
 
         /* We have to ensure that:
          * 1. The expression returned by a DC is a Type
@@ -53,7 +55,7 @@ impl Ctx {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: "type that is being defined".to_string(),
-                got: target_ret.clone(),
+                got: target_ret.inner.clone(),
                 names: self.get_names()
             }.into());
         };
@@ -63,7 +65,7 @@ impl Ctx {
                 return Err(ValueError::ExpectedStr {
                     span: target.span,
                     expected: format!("global '{}'", ct_global),
-                    got: target_ret.clone(),
+                    got: target_ret.inner.clone(),
                     names: self.get_names()
                 }.into());
             }
@@ -74,7 +76,7 @@ impl Ctx {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: "a neutral application or global".to_string(),
-                got: target_ret.clone(),
+                got: target_ret.inner.clone(),
                 names: self.get_names() 
             }.into());
         };
@@ -82,7 +84,7 @@ impl Ctx {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: format!("global '{}'", ct_global),
-                got: target_ret.clone(),
+                got: target_ret.inner.clone(),
                 names: self.get_names()
             }.into());
         };
@@ -91,7 +93,7 @@ impl Ctx {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: format!("global '{}'", ct_global),
-                got: target_ret.clone(),
+                got: target_ret.inner.clone(),
                 names: self.get_names()
             }.into());
         }
@@ -100,7 +102,7 @@ impl Ctx {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: format!("'{}' parameters", params.len()),
-                got: target_ret.clone(),
+                got: target_ret.inner.clone(),
                 names: self.get_names()
             }.into());
         }
@@ -110,12 +112,12 @@ impl Ctx {
             .zip(params.iter())
             .filter_map(|(arg, param)| {
                 let i = self.sym_to_ind(*param).unwrap();
-                let expected = TypedVal::new(self.typ(i), self.def(i));
-                if *arg != expected {
+                let expected = self.def(i);
+                if arg.inner != expected {
                     return Some(ValueError::ExpectedStr {
                         span: target.span,
                         expected: format!("'{}' parameters", params.len()),
-                        got: target_ret.clone(),
+                        got: target_ret.inner.clone(),
                         names: self.get_names()
                     }.into());
                 }
@@ -153,27 +155,28 @@ impl Ctx {
             for spanned_arg in params {
                 let Spanned { inner: arg, span: _ } = spanned_arg;
                 let FullArg { name: arg_name, typ: arg_typ } = arg;
-                let out_arg_type = ctx.check(arg_typ, Val::universe())?;
+                let out_arg_type = ctx.check_type(arg_typ)?;
                 let arg_typ_val = out_arg_type.eval(ctx.as_env());
 
                 ctx.define_neut(arg_name, arg_typ_val.clone())?;
 
-                arg_types.push(arg_typ_val);
+                arg_types.push(Type::new(arg_typ_val, out_arg_type.uni));
                 param_names.push(arg_name.inner);
             }
             /* Indices are not brought into scope, but still need their types checked */
             for arg_typ in indices {
-                let out_arg_type = ctx.check(arg_typ, Val::universe())?;
+                let out_arg_type = ctx.check_type(arg_typ)?;
                 let arg_typ_val = out_arg_type.eval(ctx.as_env());
                 
-                arg_types.push(arg_typ_val);
+                arg_types.push(Type::new(arg_typ_val, out_arg_type.uni));
             }
 
             let tconstr_glob = ctx.globals.define(**name);
             let tconstr_typ = if !arg_types.is_empty() {
-                ctx.calc_fun_type(&prev_env, &arg_types, &CoreExpr::Universe)
+                /* TODO: Algorithm to calculate universe of the tconstr application */
+                ctx.calc_fun_type(&prev_env, &arg_types, &Type::new(Expr::Universe(UniId::ZERO), UniId::ONE))
             } else {
-                Val::universe()
+                Val::universe(UniId::ZERO)
             };
             let tconstr_val = Val::neut(tconstr_typ.clone(), Neut::global(tconstr_glob));
 
@@ -200,8 +203,9 @@ impl Ctx {
                 let DataMaker { name: maker_name, args, target } = &**maker;
                 
                 if args.is_empty() {
+                    /* FIX THIS for vnil(E) */
                     let dconstr_glob = ctx.globals.define(**maker_name);
-                    let dconstr_typ = Val::neut(Val::universe(), Neut::global(tconstr_glob));
+                    let dconstr_typ = Val::neut(Val::universe(UniId::ZERO), Neut::global(tconstr_glob));
                     let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
 
                     /* Save information about each data constructor so that they can be remade after we exit the declaration scope. */
@@ -220,14 +224,14 @@ impl Ctx {
                         for arg in args {
                             let Spanned { inner, span: _ } = arg;
                             let AnonArg { name, typ } = inner;
-                            let out_arg_type = ctx.check(typ, Val::universe())?;
+                            let out_arg_type = ctx.check_type(typ)?;
                             let arg_typ_val = out_arg_type.eval(ctx.as_env());
 
                             if let Some(name) = name {
                                 ctx.define_neut(name, arg_typ_val.clone())?;
                             }
 
-                            maker_arg_types.push(arg_typ_val);
+                            maker_arg_types.push(Type::new(arg_typ_val, out_arg_type.uni));
                         }
 
                         /* If provided, get the returned type of the data constructor */
@@ -238,7 +242,7 @@ impl Ctx {
                             })
                             /* If not, get it by taking the value of the type constructor
                             * and applying a list of it's parameters to itself */
-                            .unwrap_or_else(|| -> Result<CoreExpr, LofyError> {
+                            .unwrap_or_else(|| -> Result<Type<Expr>, LofyError> {
                                 if !indices.is_empty() {
                                     return Err(TypeError::DataMakerReturnTypeMissing {
                                         whole: span,
@@ -252,19 +256,20 @@ impl Ctx {
                                     .iter()
                                     .map(|name| {
                                         let i = ctx.sym_to_ind(*name).unwrap();
-                                        TypedVal::new(ctx.typ(i), ctx.def(i))
+                                        let typ = ctx.typ(i);
+                                        Typed::new(ctx.def(i), typ.clone(), ctx.expect_uni(&typ))
                                     })
                                     .collect::<Vec<_>>();
                                 
                                 let target_val = if param_names.is_empty() {
-                                    Val::neut(Val::universe(), Neut::global(tconstr_glob))
+                                    Val::neut(Val::universe(UniId::ZERO), Neut::global(tconstr_glob))
                                 } else {
                                     Val::neut(
-                                        Val::universe(), 
+                                        Val::universe(UniId::ZERO), 
                                         Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params))
                                     )
                                 };
-                                let target_out = target_val.read_back(ctx, &Val::universe());     
+                                let target_out = target_val.read_back_type(ctx);     
                                 Ok(target_out)
                             })?;
 
@@ -380,10 +385,10 @@ impl Ctx {
                 let cloned = Spanned { inner: e.inner.clone(), span: e.span };
 
                 match self.synth(&cloned) {
-                    Ok(TypedExpr { typ, inner: exp }) => {
+                    Ok(Typed { typ, inner: exp }) => {
 
                         let typ_val = typ.eval(&env);
-                        let typ_out = typ_val.read_back(self, &Val::universe());
+                        let typ_out = typ_val.read_back_type(self);
                         let exp_out = exp.eval(&env).read_back(self, &typ_val);
 
                         println!("{}: {}", exp_out.to_string(&self.get_names()), typ_out.to_string(&self.get_names()));
