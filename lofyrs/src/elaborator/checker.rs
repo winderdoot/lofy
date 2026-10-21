@@ -113,7 +113,12 @@ impl TypeChecker for Ctx {
         if evaled_type == t {
             Ok(synthed.inner)
         } else {
-            todo!("Types not equal error")
+            Err(TypeError::ExpectedExpr { 
+                span: e.span, 
+                expected: t.read_back(self, &Val::universe()), 
+                got: evaled_type.read_back(self, &Val::universe()), 
+                names: self.get_names() 
+            }.into())
         }
     }
 }
