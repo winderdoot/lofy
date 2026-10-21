@@ -11,7 +11,7 @@ use itertools::Itertools;
 
 enum Action<'a> {
     PushLocal(Symbol),
-    ProcessExpr(&'a Expr),
+    ProcessExpr(&'a RawExpr),
     TruncLocals(usize)
 }
 
@@ -22,7 +22,7 @@ struct SymbolCollector<'a> {
 }
 
 impl<'a> SymbolCollector<'a> {
-    fn process_let_expr(&mut self, bind: &'a LetDecl, exp: &'a Expr, locals: &mut [Symbol]) {
+    fn process_let_expr(&mut self, bind: &'a LetDecl, exp: &'a RawExpr, locals: &mut [Symbol]) {
         self.stack.push(Action::TruncLocals(locals.len()));
         self.stack.push(Action::ProcessExpr(exp));
 
@@ -34,7 +34,7 @@ impl<'a> SymbolCollector<'a> {
         self.stack.push(Action::ProcessExpr(def));
     }
 
-    fn process_match(&mut self, target: &'a Expr, branches: &'a [Spanned<MatchBranch>], locals: &mut [Symbol]) {
+    fn process_match(&mut self, target: &'a RawExpr, branches: &'a [Spanned<MatchBranch>], locals: &mut [Symbol]) {
         branches
             .iter()
             .rev()
@@ -59,7 +59,7 @@ impl<'a> SymbolCollector<'a> {
         self.stack.push(Action::ProcessExpr(target));
     }
 
-    fn process_lambda(&mut self, args: &'a [Spanned<FullArg>], target: Option<&'a Expr>, body: &'a Expr, locals: &mut [Symbol]) {
+    fn process_lambda(&mut self, args: &'a [Spanned<FullArg>], target: Option<&'a RawExpr>, body: &'a RawExpr, locals: &mut [Symbol]) {
         self.stack.push(Action::TruncLocals(locals.len()));
         self.stack.push(Action::ProcessExpr(body));
         if let Some(target) = target {
@@ -74,17 +74,18 @@ impl<'a> SymbolCollector<'a> {
             });
     }
 
-    fn process_expr(&mut self, exp: &'a Expr, locals: &mut [Symbol]) {
+    fn process_expr(&mut self, exp: &'a RawExpr, locals: &mut [Symbol]) {
         match exp {
-            Expr::Ident(symbol) => {
+            RawExpr::Universe(_) => {},
+            RawExpr::Ident(symbol) => {
                 if !locals.contains(symbol) {
                     self.symbols.insert(*symbol);
                 }
             },
-            Expr::Let { bind, exp } => {
+            RawExpr::Let { bind, exp } => {
                 self.process_let_expr(bind, exp, locals);
             },
-            Expr::Application { exp, args } => {
+            RawExpr::Application { exp, args } => {
                 args
                     .iter()
                     .rev()
@@ -92,7 +93,7 @@ impl<'a> SymbolCollector<'a> {
 
                 self.stack.push(Action::ProcessExpr(exp));
             },
-            Expr::PiType { args, target } => {
+            RawExpr::PiType { args, target } => {
                 self.stack.push(Action::TruncLocals(locals.len()));
                 self.stack.push(Action::ProcessExpr(target));
                 args
@@ -115,20 +116,20 @@ impl<'a> SymbolCollector<'a> {
             //         self.stack.push(Action::PushLocal(symbol.inner));
             //     }
             // },
-            Expr::Match { target, branches } => self.process_match(target, branches, locals),
-            Expr::Lambda { args, target, body } => {
+            RawExpr::Match { target, branches } => self.process_match(target, branches, locals),
+            RawExpr::Lambda { args, target, body } => {
                 self.process_lambda(args, target.as_ref().map(|t| &t.inner), body, locals)
             }
-            Expr::Pair { fst, snd } => {
+            RawExpr::Pair { fst, snd } => {
                 self.stack.push(Action::ProcessExpr(snd));
                 self.stack.push(Action::ProcessExpr(fst));
-            },
+            }
         }
     }
 }
 
 /// Locals is unchanged by the time the function returns
-pub fn collect_symbols(expr: &Expr, locals: &mut Vec<Symbol>) -> Vec<Symbol> {
+pub fn collect_symbols(expr: &RawExpr, locals: &mut Vec<Symbol>) -> Vec<Symbol> {
     let mut collector = SymbolCollector { symbols: HashSet::new(), stack: Vec::new() };
 
     collector.stack.push(Action::ProcessExpr(expr));
@@ -201,7 +202,7 @@ pub struct SymbolTable<'a> {
        Symbols should be analyzed in this order. */
     pub order: Vec<Symbol>,
     /* List of expressions to be evaluated after all definitions are checked */
-    pub expressions: Vec<Spanned<&'a Expr>>,
+    pub expressions: Vec<Spanned<&'a RawExpr>>,
     /* Set of recursive functions */
     pub recursive: HashSet<Symbol>
 }
@@ -386,7 +387,7 @@ impl<'a> SymbolTable<'a> {
     pub fn from_program(p: &'a RawAst) -> Result<Self, LofyError> {
         let mut ctx = SymbolTableCtx::new();
         let mut order = Vec::<Symbol>::new();
-        let mut expressions = Vec::<Spanned<&Expr>>::new();
+        let mut expressions = Vec::<Spanned<&RawExpr>>::new();
 
         p.items
             .iter()

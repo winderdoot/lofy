@@ -1,6 +1,6 @@
 use chumsky::{Parser, extra::{SimpleState}, input::MapExtra, prelude::*};
 
-use crate::{common::interner::{Interner, Symbol}, elaborator::context::Ctx};
+use crate::{common::{interner::{Interner, Symbol}, universe_id::UniId}, elaborator::context::Ctx};
 
 pub const ZERO: &str = "Z";
 pub const SUCC: &str = "S";
@@ -8,7 +8,7 @@ pub const ADD: &str = "add";
 pub const MUL: &str = "mul";
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct Arg<N = Symbol, T = Expr> {
+pub struct Arg<N = Symbol, T = RawExpr> {
     pub name: N,
     pub typ: T,
 }
@@ -19,31 +19,31 @@ impl<N, T> Arg<N, T> {
     }
 }
 
-pub type FullArg = Arg<Spanned<Symbol>, Spanned<Expr>>;
+pub type FullArg = Arg<Spanned<Symbol>, Spanned<RawExpr>>;
 
-pub type AnonArg = Arg<Option<Spanned<Symbol>>, Spanned<Expr>>;
+pub type AnonArg = Arg<Option<Spanned<Symbol>>, Spanned<RawExpr>>;
 
-pub type UntypedArg = Arg<Spanned<Symbol>, Option<Spanned<Expr>>>;
+pub type UntypedArg = Arg<Spanned<Symbol>, Option<Spanned<RawExpr>>>;
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct DataMaker {
     pub name: Spanned<Symbol>,
     pub args: Vec<Spanned<AnonArg>>,
-    pub target: Option<Spanned<Expr>>
+    pub target: Option<Spanned<RawExpr>>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct LetDecl {
     pub name: Spanned<Symbol>,
-    pub typ: Option<Spanned<Expr>>,
-    pub def: Spanned<Expr>
+    pub typ: Option<Spanned<RawExpr>>,
+    pub def: Spanned<RawExpr>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct DataDecl {
     pub name: Spanned<Symbol>,
     pub params: Vec<Spanned<FullArg>>,
-    pub indices: Vec<Spanned<Expr>>,
+    pub indices: Vec<Spanned<RawExpr>>,
     pub makers: Vec<Spanned<DataMaker>>
 }
 
@@ -51,8 +51,8 @@ pub struct DataDecl {
 pub struct FunDecl {
     pub name: Spanned<Symbol>,
     pub args: Vec<Spanned<FullArg>>,
-    pub target: Spanned<Expr>,
-    pub body: Spanned<Expr>
+    pub target: Spanned<RawExpr>,
+    pub body: Spanned<RawExpr>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -60,14 +60,14 @@ pub enum RawItem {
     Data(DataDecl),
     Fun(FunDecl),
     Let(LetDecl),
-    Expr(Expr)
+    Expr(RawExpr)
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct MatchBranch {
     pub name: Spanned<Symbol>,
     pub args: Vec<Spanned<UntypedArg>>,
-    pub body: Spanned<Expr>
+    pub body: Spanned<RawExpr>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -77,19 +77,20 @@ pub enum BinOp {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub enum Expr {
+pub enum RawExpr {
+    Universe(UniId),
     Ident(Symbol),
     Let {
         bind: Box<Spanned<LetDecl>>,
-        exp: Box<Spanned<Expr>>
+        exp: Box<Spanned<RawExpr>>
     },
     Application {
-        exp: Box<Spanned<Expr>>,
-        args: Vec<Spanned<Expr>>
+        exp: Box<Spanned<RawExpr>>,
+        args: Vec<Spanned<RawExpr>>
     },
     PiType {
         args: Vec<Spanned<AnonArg>>,
-        target: Box<Spanned<Expr>>
+        target: Box<Spanned<RawExpr>>
     },
     /* For now, SigmaType syntax has been removed in favour
      * of defining the Pair type in lofy_lib/pair.lofy  */
@@ -98,28 +99,28 @@ pub enum Expr {
     //     target: Box<Spanned<Expr>>
     // },
     Match {
-        target: Box<Spanned<Expr>>,
+        target: Box<Spanned<RawExpr>>,
         branches: Vec<Spanned<MatchBranch>>
     },
     Lambda {
         args: Vec<Spanned<FullArg>>,
-        target: Option<Box<Spanned<Expr>>>,
-        body: Box<Spanned<Expr>>
+        target: Option<Box<Spanned<RawExpr>>>,
+        body: Box<Spanned<RawExpr>>
     },
     Pair {
-        fst: Box<Spanned<Expr>>,
-        snd: Box<Spanned<Expr>>
+        fst: Box<Spanned<RawExpr>>,
+        snd: Box<Spanned<RawExpr>>
     }
 }
 
-impl Expr {
-    pub fn num_lit(n: u64, span: SimpleSpan, state: &mut SimpleState<&mut Interner>) -> Spanned<Expr> {
-        let mut res = with_span(Expr::Ident(state.get_or_intern(ZERO)), &span);
+impl RawExpr {
+    pub fn num_lit(n: u64, span: SimpleSpan, state: &mut SimpleState<&mut Interner>) -> Spanned<RawExpr> {
+        let mut res = with_span(RawExpr::Ident(state.get_or_intern(ZERO)), &span);
 
         for _ in 0..n {
             res = with_span(
-                Expr::Application {
-                    exp: Box::new(with_span(Expr::Ident(state.get_or_intern(SUCC)), &span)),
+                RawExpr::Application {
+                    exp: Box::new(with_span(RawExpr::Ident(state.get_or_intern(SUCC)), &span)),
                     args: vec![res]
                 },
                 &span
@@ -128,13 +129,13 @@ impl Expr {
         res
     }
 
-    pub fn binop(op: &BinOp, left: Spanned<Expr>, right: Spanned<Expr>, span: SimpleSpan, state: &mut SimpleState<&mut Interner>) -> Spanned<Expr> {
+    pub fn binop(op: &BinOp, left: Spanned<RawExpr>, right: Spanned<RawExpr>, span: SimpleSpan, state: &mut SimpleState<&mut Interner>) -> Spanned<RawExpr> {
         let op_name = match op {
             BinOp::Add => state.get_or_intern(ADD),
             BinOp::Mul => state.get_or_intern(MUL),
         };
-        let op_expr = Expr::Application { 
-            exp: Box::new(with_span(Expr::Ident(op_name), &span)),
+        let op_expr = RawExpr::Application { 
+            exp: Box::new(with_span(RawExpr::Ident(op_name), &span)),
             args: vec![left, right]
         };
         with_span(op_expr, &span)

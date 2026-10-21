@@ -1,15 +1,57 @@
-use crate::elaborator::{context::Ctx, core_ast::CoreExpr, evaluation::{closure::{Closure}, value::{Elim, Neut, NeutKind, Val, ValKind, ValMaker}}};
+use crate::{
+    common::universe_id::UniId, elaborator::{
+        checker::{ExtractUni, Type}, context::Ctx, core_ast::Expr, evaluation::{closure::Closure, value::{Elim, Neut, NeutKind, Val, ValKind, ValMaker}}
+    }
+};
 
 pub trait ReadBackVal {
-    fn read_back(&self, ctx: &mut Ctx, t: &Val) -> CoreExpr;
+    fn read_back(&self, ctx: &mut Ctx, t: &Val) -> Expr;
+}
+
+pub trait ReadBackType {
+    /// Read back a value that is a type. The level of the universe does not matter.
+    fn read_back_type(&self, ctx: &mut Ctx) -> Type<Expr>;
 }
 
 pub trait ReadBackNeut {
-    fn read_back(&self, ctx: &mut Ctx) -> CoreExpr;
+    fn read_back(&self, ctx: &mut Ctx) -> Expr;
+}
+
+impl ReadBackType for Type<Val> {
+    fn read_back_type(&self, ctx: &mut Ctx) -> Type<Expr> {
+        self.inner.read_back_type(ctx)
+    }
+}
+
+impl ReadBackType for Val {
+    fn read_back_type(&self, ctx: &mut Ctx) -> Type<Expr> {
+        match &**self {
+            ValKind::PiType { domain, domain_uni: _, range } => {
+                let dom = domain.read_back_type(ctx); // we know that t is Universe
+                let range = ctx.with_scope(|ctx| {
+                    let y = ctx.define_neut_fresh(domain.clone());
+                    let val = range.apply(&[y]);
+                    val.read_back_type(ctx)
+                });
+                let i = UniId::max(dom.uni, range.uni);
+                let out = Expr::PiType { 
+                    domain: Box::new(dom),
+                    range: Box::new(range) 
+                };
+                Type::new(out, i)
+            },
+            ValKind::Neut { typ, neut } => {
+                let out = neut.read_back(ctx);
+                Type::new(out, typ.extract_id())
+            },
+            ValKind::Universe(i) => Type::new(Expr::Universe(*i), *i + 1),
+            _ => panic!("Value '{:#?}' is not a type!", self)
+        }
+    }
 }
 
 impl ReadBackNeut for Neut {
-    fn read_back(&self, ctx: &mut Ctx) -> CoreExpr {
+    fn read_back(&self, ctx: &mut Ctx) -> Expr {
         match &**self {
             NeutKind::Global(v) => {
                 let sym = ctx.globals.global_to_sym[*v];
@@ -17,59 +59,47 @@ impl ReadBackNeut for Neut {
                     // TODO: should this crash?
                     panic!("Symbol that should be in context is not")
                 };
-                CoreExpr::Ind(ind) 
+                Expr::Ind(ind) 
             },
             /* Translate the neutral value back into it's de brujin index.
              * Since the binder was introduced at depth i, it's current index should be:
              * context_depth - i - 1*/
-            NeutKind::Level(i) => CoreExpr::Ind(ctx.current_level() - i - 1),
+            NeutKind::Level(i) => Expr::Ind(ctx.current_level() - i - 1),
             NeutKind::App { fun, args } => {
                 let func = Box::new(fun.read_back(ctx));
                 let mut params = Vec::new();
                 for arg in &**args {
-                    params.push(arg.inner.read_back(ctx, &arg.typ));
+                    params.push(arg.inner.read_back(ctx, &arg.typ.inner));
                 }
-                CoreExpr::App { exp: func, args: params }
-            },
+                Expr::App { exp: func, args: params }
+            }
         }
     }
 }
 
 impl ReadBackVal for Val {
-    fn read_back(&self, ctx: &mut Ctx, t: &Val) -> CoreExpr {
+    fn read_back(&self, ctx: &mut Ctx, t: &Val) -> Expr {
         match (&**self, &**t) {
-            (ValKind::PiType { domain, range }, ValKind::Universe) => {
-                let dom = domain.read_back(ctx, t); // we know that t is Universe
-                let range = ctx.with_scope(|ctx| {
-                    let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
-                        todo!("No error handling in readback")
-                    };
-                    let y = ctx.def(ctx.sym_to_ind(sym.inner).unwrap());
-                    let val = range.apply(&[y]);
-                    let final_val = val.read_back(ctx, t); 
-                    Box::new(final_val)
-                });
-                CoreExpr::PiType { domain: Box::new(dom), range }
+            (kind, ValKind::Universe(_)) => {
+                Val::kind(kind.clone()).read_back_type(ctx).inner
             },
-            (ValKind::Lambda(closure), ValKind::PiType { domain, range }) => {
-                let lam = Val::lambda(closure.clone());
+            (ValKind::Lambda(closure), ValKind::PiType { domain, domain_uni: _, range }) => {
+                let lam = Val::lambda(closure.clone()); // TODO: maybe mutable self?
                 let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
-                CoreExpr::Lambda { num_args: closure.arg_num, body }
+                Expr::Lambda { num_args: closure.arg_num, body }
             },
-            (ValKind::RecLambda(closure), ValKind::PiType { domain, range }) => {
-                let lam = Val::rec_lambda(closure.clone());
+            (ValKind::RecLambda(closure), ValKind::PiType { domain, domain_uni: _, range }) => {
+                let lam = Val::rec_lambda(closure.clone()); // TODO: maybe mutable self?
                 let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
-                CoreExpr::RecLambda { num_args: closure.arg_num, body }
+                Expr::RecLambda { num_args: closure.arg_num, body }
             },
             (ValKind::Neut { typ: _, neut }, _) => neut.read_back(ctx),
-            // Temporary: universe should not be of type universe
-            (ValKind::Universe, ValKind::Universe) => CoreExpr::Universe,
             _ => panic!("Value '{:#?}' can't be of type '{:#?}'", self, t)
         }
     }
 }
 
-fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, mut arg_num: usize) -> Box<CoreExpr> {
+fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, mut arg_num: usize) -> Box<Expr> {
     /* We have a lambda f : Fun(A, B).
      * We will introduce all it's arguments and turn it's body into
      * a neutral value f(a, b, ...).
@@ -88,17 +118,14 @@ fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, 
     }
     
     let calc_range = |ctx: &mut Ctx, domain: &Val, range: &Closure, args: &mut Vec<Val>| {
-        let Ok(sym) = ctx.define_neut_fresh(domain.clone()) else {
-            todo!("No error handling in readback")
-        };
-        args.push(ctx.def(ctx.sym_to_ind(sym.inner).unwrap()));
+        args.push(ctx.define_neut_fresh(domain.clone()));
 
         /* Return new range */
         range.apply(&[args.last().unwrap().clone()])
     };
 
     let unpack_range = |range: &Val| {
-        let ValKind::PiType { domain, range } = range.as_ref() else {
+        let ValKind::PiType { domain, domain_uni: _, range } = range.as_ref() else {
             panic!("Value is not callable. Type checker failed.");
         };
         (domain.clone(), range.clone())

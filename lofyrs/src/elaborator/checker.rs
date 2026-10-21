@@ -1,61 +1,110 @@
-use core::slice;
 use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 
+use crate::common::universe_id::UniId;
 use crate::elaborator::context::LofyBuiltin;
 use crate::common::interner::Symbol;
 use crate::elaborator::evaluation::value::ValKind;
-use crate::parsing::ast::{AnonArg, Expr, FullArg, LetDecl};
-use crate::elaborator::evaluation::{value::{Eval, Neut, NeutMaker, TypedVal, Val, ValMaker}, closure::Closure};
-use crate::elaborator::{context::Ctx, core_ast::CoreExpr, errors::*, read_back::{ReadBackVal}};
+use crate::elaborator::read_back::ReadBackType;
+use crate::parsing::ast::{AnonArg, RawExpr, FullArg, LetDecl};
+use crate::elaborator::evaluation::{value::{Eval, Neut, NeutMaker, Val, ValMaker}, closure::Closure};
+use crate::elaborator::{context::Ctx, core_ast::Expr, errors::*, read_back::{ReadBackVal}};
+
+/// Used to hold an object that is a type. Holds the level of the universe that the type occupies.
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
+pub struct Type<T> {
+    pub inner: T,
+    pub uni: UniId
+}
+
+impl<T> Type<T> {
+    pub fn new(inner: T, uni: UniId) -> Self {
+        Self {
+            inner,
+            uni
+        }
+    }
+}
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
-/// Convenient wrapper that stores both a thing and it's type
+/// Stores both a an object and it's type as `T`
 pub struct Typed<T>
 {
-    pub typ: T,
-    pub inner: T
+    pub inner: T,
+    pub typ: Type<T>
 }
 
 impl<T> Typed<T> {
-    pub fn new(typ: T, inner: T) -> Self {
+    pub fn new(inner: T, typ: T, uni: UniId) -> Self {
         Self {
-            typ,
+            typ: Type::new(typ, uni),
+            inner,
+        }
+    }
+
+    pub fn with_type(inner: T, typ: Type<T>) -> Self {
+        Self {
+            typ: typ,
             inner,
         }
     }
 }
 
-/// Convenient wrapper that stores both a [`CoreExpr`] and it's type
-pub type TypedExpr = Typed<CoreExpr>;
+pub trait ExtractUni {
+    /// Treat object as an universe and extract it's id
+    fn extract_id(&self) -> UniId;
+}
 
 pub trait TypeChecker {
     /// Elaborates raw expression and discovers it's type. Returns elaborated version of the
     /// expression and it's type.
-    fn synth(&mut self, e: &Spanned<Expr>) -> Result<TypedExpr, LofyError>;
-    /// Elaborates raw expression and check's it's type. Returns elaborated version of the expression.
-    fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, LofyError>;
+    fn synth(&mut self, e: &Spanned<RawExpr>) -> Result<Typed<Expr>, LofyError>;
+
+    // Checks that a `t1` is a subtype of `t2`. For most types this means that they're syntactically the same.
+    // This also includes subtyping under a bigger type universe.
+    fn is_subtype(&mut self, t1: &Val, t2: &Val) -> bool;
+
+    /// Elaborates raw expression and check's that it's type is a subtype of `t`.
+    /// This is the same as checking `e` has type `t` but generalized for universe hierarchies.
+    /// Returns elaborated version of the expression.
+    fn check(&mut self, e: &Spanned<RawExpr>, t: &Val) -> Result<Expr, LofyError>;
+
+    /// Elaborates a raw expression and check's that it's a type. Returns elaborated version of the
+    /// expression and it's universe id.
+    fn check_type(&mut self, e: &Spanned<RawExpr>) -> Result<Type<Expr>, LofyError>;
+
+    /// Check's if value `t` is a type and returns the id of the universe it inhabits. 
+    /// Return none if `t` is not a type
+    fn get_uni(&mut self, t: &Val) -> Option<UniId>;
+
+    /// Assert that `t` is a type and get the id of the universe it inhabits. 
+    /// Non failing version of [`Self::get_uni`]. Panics if t is not a type
+    fn expect_uni(&mut self, t: &Val) -> UniId;
 }
 
 impl TypeChecker for Ctx {
-    fn synth(&mut self, e: &Spanned<Expr>) -> Result<TypedExpr, LofyError> {
+    fn synth(&mut self, e: &Spanned<RawExpr>) -> Result<Typed<Expr>, LofyError> {
         match &e.inner {
-            Expr::Ident(symbol) => {
+            RawExpr::Universe(ind) => {
+                let typ = Expr::Universe(*ind + 1);
+                let exp = Expr::Universe(*ind);
+                Ok(Typed::new(exp, typ, *ind + 1))
+            },
+            RawExpr::Ident(symbol) => {
                 /* Lookup De Brujin Index */
                 let Some(ind) = self.sym_to_ind(*symbol) else {
                     return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
                 };
                 let typ_val = self.typ(ind);
-                let typ_out = typ_val.clone().read_back(self, &Val::universe());
+                let typ_out = typ_val.read_back_type(self);
                 let expr_out = self.def(ind).read_back(self, &typ_val);
-                Ok(TypedExpr::new(typ_out, expr_out))
+                Ok(Typed::with_type(expr_out, typ_out))
             },
-            Expr::Let { bind, exp } => {
-                let TypedExpr { typ: typ_out, inner: def_out  } = self.synth_let(&bind.inner, e.span)?;
-                let env = self.as_env();
-                let bind_val = def_out.eval(env);
-                let bind_typ = typ_out.eval(env);
+            RawExpr::Let { bind, exp } => {
+                let Typed { typ: typ_out, inner: def_out  } = self.synth_let(&bind.inner, e.span)?;
+                let bind_val = def_out.eval(self.as_env());
+                let bind_typ = typ_out.eval(self.as_env());
 
                 self.with_scope(|ctx| {
                     ctx.define(&bind.name, bind_val, bind_typ)?;
@@ -63,85 +112,136 @@ impl TypeChecker for Ctx {
                     Ok(expr_out)
                 })
             },
-            Expr::PiType { args, target } => {
+            RawExpr::PiType { args, target } => {
                 self.synth_pi_type(args, target)
             },
-            Expr::Lambda { args, target, body } => {
+            RawExpr::Lambda { args, target, body } => {
                 Ok(self.synth_fun(None, args, target.as_deref(), body, false)?)
             },
-            Expr::Application { exp, args } => {
-                let rator: Typed<CoreExpr> = self.synth(exp)?;
-                let mut elaborated_args = Vec::new();
-                let mut working_type = rator.typ.eval(self.as_env());
-                /* This value should always be set in a loop that comes after it.
-                 * As compiler can't verify if it will always be initizalied, I use 'None' as placeholder
-                 * and later check that there is no error in the loop and it was actually set there to Some. */
-                let mut final_type = None; 
+            RawExpr::Application { exp, args } => {
+                let rator: Typed<Expr> = self.synth(exp)?;
+                let mut rator_type = rator.typ.inner.eval(self.as_env());
+                let mut elab_args = Vec::with_capacity(args.len());
 
-                for (i, arg) in args.iter().enumerate() {
-                    match working_type.as_ref() {
-                        ValKind::PiType { domain, range } => {
-                            let elab_arg = self.check(arg, domain.clone())?;
-                            elaborated_args.push(elab_arg.clone());
+                for arg in args.iter() {
+                    match rator_type.as_ref() {
+                        ValKind::PiType { domain, domain_uni: _ , range } => {
+                            let elab_arg = self.check(arg, &domain)?;
+                            elab_args.push(elab_arg.clone());
+
                             let eval_arg = elab_arg.eval(self.as_env());
-                            let clos_result = range.apply(&[eval_arg]);
-                            if i == args.len() - 1 {
-                                final_type = Some(clos_result.read_back(self, &Val::universe()));
-                            } else {
-                                working_type = clos_result.clone();
-                            }
-                        },
+                            rator_type = range.apply(&[eval_arg]);
+                        }
                         _ => return Err(ValueError::ExpectedFun { 
-                            span: exp.span, 
-                            found_typ: working_type,
-                            names: self.get_names()
+                            span: exp.span,
+                            found_typ: rator_type,
+                            names: self.get_names() 
                         }.into())
                     }
                 }
 
-                let inner = CoreExpr::App { exp: Box::new(rator.inner), args: elaborated_args };
+                let final_type = rator_type.read_back_type(self);
 
-                let ret_type = match final_type {
-                    Some(typ) => typ,
-                    None => panic!("final_type unitialized"),
-                };
-
-                Ok(TypedExpr::new(ret_type, inner))
+                let inner = Expr::App { exp: Box::new(rator.inner), args: elab_args };
+                Ok(Typed::with_type(inner, final_type))
             },
-            Expr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
-            Expr::Match { target: _, branches: _ } => todo!(),
+            RawExpr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
+            RawExpr::Match { target: _, branches: _ } => todo!()
         }
     }
 
-    fn check(&mut self, e: &Spanned<Expr>, t: Val) -> Result<CoreExpr, LofyError> {
-        let synthed = self.synth(e)?;
-        let evaled_type = synthed.typ.eval(self.as_env());
+    fn is_subtype(&mut self, t1: &Val, t2: &Val) -> bool {
+        match (t1.as_ref(), t2.as_ref()) {
+            /* Universe cumulativity */
+            (ValKind::Universe(i), ValKind::Universe(j)) => *i <= *j,
+            (ValKind::PiType { domain: d1, domain_uni: _, range: r1 }, ValKind::PiType { domain: d2, domain_uni: _, range: r2 }) => {
+                /* Check that domains are the same */
+                if *d1 != *d2 {
+                    return false;
+                }
+                /* 2. Once the argument is introduced, check that r1 is subtype of r2 */
+                self.with_scope(|ctx| {
+                    let x = ctx.define_neut_fresh(d1.clone());
+                    let r1_val = r1.apply(&[x.clone()]);
+                    let r2_val = r2.apply(&[x]);
+                    ctx.is_subtype(&r1_val, &r2_val)
+                })
+            },
+            /* In all other cases, normal forms need to be the same */
+            (t1, t2) => *t1 == *t2
+        }
+    }
 
-        if evaled_type == t {
+    fn check(&mut self, e: &Spanned<RawExpr>, t: &Val) -> Result<Expr, LofyError> {
+        let synthed = self.synth(e)?;
+        let typ_val = synthed.typ.inner.eval(self.as_env());
+
+        /* We can't directly compare the values yet. Due to universe
+         * hierarchies, we need to check if typ_val is a `subtype` of t.
+         * For example, Type(i) is a subtype of Type(j) for all j >= i.
+         * This means that if x : Type(i) then also x : Type(j) */
+        if self.is_subtype(&typ_val, &t) {
             Ok(synthed.inner)
-        } else {
+        }
+        else {
             Err(TypeError::ExpectedExpr { 
                 span: e.span, 
-                expected: t.read_back(self, &Val::universe()), 
-                got: evaled_type.read_back(self, &Val::universe()), 
-                names: self.get_names() 
+                expected: t.read_back_type(self), 
+                got: typ_val.read_back_type(self) ,
+                names: self.get_names()
             }.into())
         }
+    }
+
+    fn check_type(&mut self, e: &Spanned<RawExpr>) -> Result<Type<Expr>, LofyError> {
+        let synthed = self.synth(e)?;
+        let inner_val = synthed.inner.eval(self.as_env());
+        let Some(uni_id) = self.get_uni(&inner_val) else {
+            return Err(TypeError::ExpectedType { span: e.span, names: self.get_names() }.into())
+        };
+        Ok(Type::new(synthed.inner, uni_id))
+    }
+    
+    fn get_uni(&mut self, t: &Val) -> Option<UniId>  {
+        match &**t {
+            /* Type(i) : Type(i+1) */
+            ValKind::Universe(i) => Some(*i + 1),
+            /* Fun(x: A, B) : Type(max(level(A), level(B)))  */
+            ValKind::PiType { domain, domain_uni: _, range } => {
+                let i = self.expect_uni(domain);
+                self.with_scope(|ctx| {
+                    let x = ctx.define_neut_fresh(domain.clone());
+                    let range_val = range.apply(&[x]);
+                    let j = ctx.expect_uni(&range_val);
+                    Some(UniId::max(i, j))
+                })
+            },
+            /* Since neutrals contain type information, we can use it */
+            ValKind::Neut { typ, neut: _ } => {
+                let ValKind::Universe(i) = &**typ else {
+                    panic!("Value '{:#?}' was expected to be a type", t)
+                };
+                Some(*i)
+            },
+            _ => None
+        }
+    }
+    
+    fn expect_uni(&mut self, t: &Val) -> UniId {
+        self.get_uni(t).expect("Called expect_uni() on a non type")
     }
 }
 
 impl Ctx {
-    // Only allows synthesizing non dependent pairs
-    fn synth_pair_constr(&mut self, fst: &Spanned<Expr>, snd: &Spanned<Expr>) -> Result<TypedExpr, LofyError> {
-        let TypedExpr { typ: fst_typ, inner: fst_out } = self.synth(fst)?;
-        let TypedExpr { typ: snd_typ, inner: snd_out } = self.synth(snd)?;
+    /// Synthesize a non dependent pair type out of a (x: X, y: Y)
+    fn synth_pair_constr(&mut self, fst: &Spanned<RawExpr>, snd: &Spanned<RawExpr>) -> Result<Typed<Expr>, LofyError> {
+        let Typed { typ: fst_typ, inner: fst_out } = self.synth(fst)?;
+        let Typed { typ: snd_typ, inner: snd_out } = self.synth(snd)?;
 
-        let env = self.as_env();
-        
-        let fst_typ_val = fst_typ.eval(env);
-        let fst_val = fst_out.eval(env);
-        let snd_typ_val = snd_typ.eval(env);
-        let snd_val = snd_out.eval(env);
+        let fst_typ_val = fst_typ.eval(self.as_env());
+        let fst_val = fst_out.eval(self.as_env());
+        let snd_typ_val = snd_typ.eval(self.as_env());
+        let snd_val = snd_out.eval(self.as_env());
 
         let dctr_sym = self.builtin_to_sym(&LofyBuiltin::PairDCtr);
         let dcts_glob = self.globals.sym_to_global[&dctr_sym];
@@ -150,51 +250,70 @@ impl Ctx {
         let tctr_glob = self.globals.sym_to_global[&tctr_sym];
 
         /* Construct the non dependent pair type */
-        /* Fun(X, Type) as a val */
-        let f_typ = self.calc_fun_type(&self.rc_env(), slice::from_ref(&fst_typ_val), &CoreExpr::Universe);
-        /* f as |x: X| -> Type { Y } */
-        let f_val = Val::lambda(Closure::wrap_expr(&self.rc_env(), 1, snd_val.clone().read_back(self, &fst_typ_val)));
-        let args = [TypedVal::new(Val::universe(), fst_typ_val.clone()), TypedVal::new(f_typ, f_val)];
-        /* Pair(X, f) */
-        let typ_val = Val::neut(Val::universe(), Neut::app(Neut::global(tctr_glob), Rc::new(args.clone())));
+
+        /* Fun(X, Type(snd_typ.uni)) as a val. */
+        let f_typ = self.calc_fun_type(
+            &self.rc_env(), 
+            &[Type::new(fst_typ_val.clone(), fst_typ.uni)], 
+            &Type::new(Expr::Universe(snd_typ.uni), snd_typ.uni + 1)
+        );
+        /* f as |x: X| -> Type(...) { Y } */
+        let f_val = Val::lambda(Closure::wrap_type_expr(&self.rc_env(), 1, snd_typ_val.read_back_type(self).inner, snd_typ.uni));
+        /* X : Type(i) */
+        let i = fst_typ.uni;
+        let fst_typ = Typed::with_type(fst_typ_val.clone(), Type::new(Val::universe(i), i + 1));
+        let args = [
+            fst_typ.clone(),
+            Typed::with_type(f_val, Type::new(f_typ.clone(), self.expect_uni(&f_typ)))
+        ];
+        /* Pair(X, f) : Type(0) */
+        let typ_val = Val::neut(Val::universe(UniId::ZERO), Neut::app(Neut::global(tctr_glob), Rc::new(args.clone())));
 
         /* Construct the value of the pair */
         /* pair(X, f, x, y) */
-        let args = [args[0].clone(), args[1].clone(), TypedVal::new(fst_typ_val.clone(), fst_val), TypedVal::new(snd_typ_val, snd_val)];
+        let args = [
+            args[0].clone(),
+            args[1].clone(),
+            Typed::with_type(fst_val, Type::new(fst_typ_val, i)),
+            Typed::with_type(snd_val, Type::new(snd_typ_val, snd_typ.uni))
+        ];
         let val = Val::neut(typ_val.clone(), Neut::app(Neut::global(dcts_glob), Rc::new(args)));
         
-        let typ = typ_val.read_back(self, &Val::universe());
+        let typ = typ_val.read_back_type(self);
         let pair = val.read_back(self, &typ_val);
 
-        Ok(TypedExpr::new(typ, pair))
+        Ok(Typed::with_type(pair, typ))
     }
 
     fn synth_pi_type(
             &mut self,
             args: &Vec<Spanned<AnonArg>>,
-            target: &Spanned<Expr>
-        ) -> Result<TypedExpr, LofyError> {
+            target: &Spanned<RawExpr>
+        ) -> Result<Typed<Expr>, LofyError> {
         self.with_scope(|ctx| {
 
             let mut arg_types = vec![];
-            for arg in args {
-            let Spanned { inner: arg, span: _ } = arg;
-            let AnonArg { name, typ } = arg;
-            let out_arg_type = ctx.check(typ, Val::universe())?;
-
-            let env = ctx.as_env();
-            let arg_typ = out_arg_type.eval(env);
-
-            if let Some(name) = name {
-                ctx.define_neut(name, arg_typ.clone())?;
-            }
+            let mut max_i = UniId::ZERO;
             
-            arg_types.push(out_arg_type);
+            for arg in args {
+                let Spanned { inner: arg, span: _ } = arg;
+                let AnonArg { name, typ } = arg;
+                let out_arg_type = ctx.check_type(typ)?;
+                max_i = UniId::max(max_i, out_arg_type.uni);
 
+                let arg_typ = out_arg_type.eval(ctx.as_env());
+
+                if let Some(name) = name {
+                    ctx.define_neut(name, arg_typ.clone())?;
+                }
+                
+                arg_types.push(out_arg_type);
             }
 
-            let range = ctx.check(target, Val::universe())?;
-            let inner = CoreExpr::PiType {
+            let range = ctx.check_type(target)?;
+
+            let inner_uni = UniId::max(max_i, range.uni);
+            let inner = Expr::PiType {
                 domain: Box::new(arg_types.last().unwrap().clone()),
                 range: Box::new(range)
             };
@@ -203,23 +322,29 @@ impl Ctx {
                 .into_iter()
                 .rev()
                 .skip(1)
-                .fold(inner, |acc, item| {
-                    CoreExpr::PiType {
+                .fold(Type::new(inner, inner_uni), |acc, item| {
+                    let uni = UniId::max(item.uni, acc.uni);
+
+                    let inner = Expr::PiType {
                         domain: Box::new(item),
                         range: Box::new(acc),
-                    }
+                    };
+
+                    Type::new(inner, uni)
                 });
-            Ok(TypedExpr::new(CoreExpr::Universe, pi_type))
+
+            let type_of_pi = Type::new(Expr::Universe(pi_type.uni), pi_type.uni + 1);
+            Ok(Typed::with_type(pi_type.inner, type_of_pi))
         })
         
     }
 
     /// Helper function to implement let expressions and let declarations
-    pub fn synth_let(&mut self, decl: &LetDecl, _span: SimpleSpan) -> Result<TypedExpr, LofyError> {
+    pub fn synth_let(&mut self, decl: &LetDecl, _span: SimpleSpan) -> Result<Typed<Expr>, LofyError> {
         let LetDecl { name: _, typ: typ_hint, def } = decl;
-        let TypedExpr { typ: out_typ, inner: out_exp } = self.synth(def)?;
+        let Typed { typ: out_typ, inner: out_exp } = self.synth(def)?;
         if let Some(typ_hint) = typ_hint {
-            let out_hint = self.check(typ_hint, Val::universe())?;
+            let out_hint = self.check_type(typ_hint)?;
             if out_hint != out_typ {
                 return Err(TypeError::ExpectedExpr {
                     span: def.span, 
@@ -230,14 +355,17 @@ impl Ctx {
             }
         }
         
-        Ok(TypedExpr::new(out_typ, out_exp))
+        Ok(Typed::with_type(out_exp, out_typ))
     }
 
     /// Returns a nested PiType based on a CoreExpr return type (that uses Introduced De Brujin Indices)
-    pub fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Val], range: &CoreExpr) -> Val {
+    pub fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Type<Val>], range: &Type<Expr>) -> Val {
+        let last_arg = arg_types.last().unwrap();
+
         let inner_pitype = Val::pi_type( 
-            arg_types.last().unwrap().clone(),
-            Closure::wrap_expr(clean_env, 1, range.clone())
+            last_arg.inner.clone(),
+            last_arg.uni,
+            Closure::wrap_type_expr(clean_env, 1, range.inner.clone(), range.uni)
         );
 
         arg_types
@@ -245,9 +373,12 @@ impl Ctx {
             .rev()
             .skip(1)
             .fold(inner_pitype, |acc, typ| {
+                let acc_out = acc.read_back_type(self);
+
                 Val::pi_type(
-                    typ.clone(),
-                    Closure::wrap_expr(clean_env, 1, acc.read_back(self, &Val::universe()))
+                    typ.inner.clone(),
+                    typ.uni,
+                    Closure::wrap_type_expr(clean_env, 1, acc_out.inner, acc_out.uni)
                 )
             })
     }
@@ -256,10 +387,10 @@ impl Ctx {
         &mut self,
         name: Option<&Spanned<Symbol>>,
         args: &Vec<Spanned<FullArg>>,
-        target: Option<&Spanned<Expr>>,
-        body: &Spanned<Expr>,
+        target: Option<&Spanned<RawExpr>>,
+        body: &Spanned<RawExpr>,
         is_recursive: bool
-    ) -> Result<TypedExpr, LofyError> {
+    ) -> Result<Typed<Expr>, LofyError> {
         let prev_env = self.as_env().to_vec();
 
         /* Begin new scope and introduce all function arguments, checking their types */
@@ -268,20 +399,19 @@ impl Ctx {
             for spanned_arg in args {
                 let Spanned { inner: arg, span: _ } = spanned_arg;
                 let FullArg { name: arg_name, typ: arg_type } = arg;
-                let out_arg_type = ctx.check(arg_type, Val::universe())?;
+                let out_type = ctx.check_type(arg_type)?;
 
                 /* Neutral binder values contain the de Brujin index. 
                 * After introducing a new binder to the context, it's de brujin index is always 0. */
-                let env = ctx.as_env();
-                let arg_typ = out_arg_type.eval(env);
-                ctx.define_neut(arg_name, arg_typ.clone())?;
+                let typ_val = out_type.eval(ctx.as_env());
+                ctx.define_neut(arg_name, typ_val.clone())?;
 
-                arg_types.push(arg_typ);
+                arg_types.push(Type::new(typ_val, out_type.uni));
             }
 
             /* If function provides a return type hint, check that it's a 'Type'. */
             let out_target = target
-                .map(|t| ctx.check(t, Val::universe()))
+                .map(|t| ctx.check_type(t))
                 .transpose()?;
             
             /* If return type is available, then calculate function type as a nested Val::PiType */
@@ -298,14 +428,15 @@ impl Ctx {
             
             /* If there is a type hint we type check the body against it,
             * if not, we have to synthesize the type of the body */
-            let TypedExpr { typ: out_body_typ, inner: out_body } = out_target
+            let Typed { typ: out_body_typ, inner: out_body } = out_target
                 .map(|out_t| {
-                    let typ_val = out_t
-                        .clone()
-                        .eval(ctx.as_env());
+                    let typ_val = out_t.eval(ctx.as_env());
                     ctx
-                        .check(body, typ_val.clone())
-                        .map(|body| TypedExpr::new(typ_val.read_back(ctx, &Val::universe()), body))
+                        .check(body, &typ_val)
+                        .map(|body| {
+                            let out_target = typ_val.read_back_type(ctx);
+                            Typed::with_type(body, out_target)
+                        })
                 })
                 .unwrap_or(ctx.synth(body))?;
 
@@ -314,19 +445,19 @@ impl Ctx {
             * that is a copy themselves. */
             let lambda_expr = 
             if is_recursive {
-                CoreExpr::RecLambda { num_args: args.len() + 1, body: Box::new(out_body) }
+                Expr::RecLambda { num_args: args.len() + 1, body: Box::new(out_body) }
             } else {
-                CoreExpr::Lambda { num_args: args.len(), body: Box::new(out_body) }
+                Expr::Lambda { num_args: args.len(), body: Box::new(out_body) }
             };
 
             /* If PiType not yet calculated, get it out of the function body */
-            let fun_type = fun_type.unwrap_or(ctx.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back(ctx, &Val::universe());
+            let fun_type = fun_type.unwrap_or(ctx.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back_type(ctx);
 
             /* Here we exit the function declaration scope.
             * fun_typ still uses indices that belong to this scope, but it's built up by
             * nesting closures that bind to those indices, so the resulting values are meaningfull. */
             // self.exit_scope()
-            Ok(TypedExpr::new(fun_type, lambda_expr))
+            Ok(Typed::with_type(lambda_expr, fun_type))
         })
 
     }

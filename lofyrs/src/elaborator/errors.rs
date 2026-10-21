@@ -1,9 +1,7 @@
-use std::fmt::format;
-
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
-use crate::{common::interner::Symbol, elaborator::{context::{Ctx, CtxNames}, core_ast::{CoreExpr, ExprToString}, evaluation::value::{Val, ValMaker}, read_back::ReadBackVal}};
+use crate::{common::interner::Symbol, elaborator::{checker::Type, context::{Ctx, CtxNames}, core_ast::{Expr, ExprToString}, evaluation::value::Val, read_back::ReadBackType}};
 
 pub trait ErrorMessage {
     fn msg(&self, ctx: &mut Ctx) -> String;
@@ -62,10 +60,10 @@ impl ErrorMessage for SemanticError {
 pub enum TypeError {
     #[error("Expression has type 'got', when 'expected' was expected")]
     ExpectedExpr {
+        names: CtxNames,
         span: SimpleSpan,
-        expected: CoreExpr,
-        got: CoreExpr,
-        names: CtxNames
+        expected: Type<Expr>,
+        got: Type<Expr>
     },
     // #[error("Expression has type 'got', when 'expected' was expected")]
     // ExpectedStr {
@@ -79,17 +77,27 @@ pub enum TypeError {
         type_constr: SimpleSpan,
         data_constr: SimpleSpan,
         names: CtxNames
+    },
+    #[error("Expression 'span' was expected to be a type")]
+    ExpectedType {
+        span: SimpleSpan,
+        names: CtxNames
     }
 }
 
 impl ErrorMessage for TypeError {
     fn msg(&self, _ctx: &mut Ctx) -> String {
+        let pref = "Value error:".to_string();
+
         match self {
             TypeError::ExpectedExpr { span: _, expected, got, names } => {
                 format!("Expected {}, got {}", expected.to_string(names), got.to_string(names))
             },
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
             TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _, names: _ } => todo!(),
+            TypeError::ExpectedType { span: _ , names: _} => {
+                format!("{pref} Expected a type here")
+            }
         }
     }
 }
@@ -107,7 +115,7 @@ pub enum ValueError {
     ExpectedStr {
         span: SimpleSpan,
         expected: String,
-        got: CoreExpr,
+        got: Expr,
         names: CtxNames
     },
     // #[error("Data type has indices that need to be provided. Can't deduce the type returned by this data constructor.")]
@@ -126,23 +134,19 @@ pub enum ValueError {
 
 impl ErrorMessage for ValueError {
     fn msg(&self, ctx: &mut Ctx) -> String {
-        let mut msg = "Value error:\n".to_string();
+        let pref = "Value error:".to_string();
 
-        let suffix = match self {
+        match self {
             //ValueError::ExpectedExpr { span, expected, got } => todo!(),
             ValueError::ExpectedStr { span: _, expected, got, names } => {
                 format!("Expected {} but got '{}'", expected, got.to_string(names))
             },
             //ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
             ValueError::ExpectedFun { span: _, found_typ: found, names } => {
-                let found_out = found.read_back(ctx, &Val::universe());
-                format!("Expected a function (value of type Fun), but found '{}' instead", found_out.to_string(names))
-            },
-        };
-
-        msg.push_str(&suffix);
-
-        msg
+                let found_out = found.read_back_type(ctx);
+                format!("{pref} Expected a function (value of type Fun), but found '{}' instead", found_out.to_string(names))
+            }
+        }
     }
 }
 

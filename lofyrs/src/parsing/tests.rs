@@ -3,7 +3,7 @@ mod test {
     use chumsky::{Parser, extra::{SimpleState}};
 
     use crate::{common::interner::{Interner}};
-    use crate::parsing::ast::{Expr, SUCC, ZERO};
+    use crate::parsing::ast::{RawExpr, SUCC, ZERO};
     use std::assert_matches;
     use crate::parsing::parser::*;
     use test_case::test_case;
@@ -15,19 +15,19 @@ mod test {
     };
 }
 
-    fn assert_ident(exp: &Expr, string: &str, state: &mut SimpleState<&mut Interner>) {
+    fn assert_ident(exp: &RawExpr, string: &str, state: &mut SimpleState<&mut Interner>) {
         match exp {
-            Expr::Ident(symbol) => {
+            RawExpr::Ident(symbol) => {
                 assert_eq!(state.resolve(&symbol), string, "Expected identifier '{}'", string)
             },
             _ => panic!("Expected identifier '{string}', got {:?}", exp)
         }
     }
 
-    fn assert_num(mut exp: &Expr, mut expected: u64, state: &mut SimpleState<&mut Interner>) {
+    fn assert_num(mut exp: &RawExpr, mut expected: u64, state: &mut SimpleState<&mut Interner>) {
         while expected != 0 {
             exp = match exp {
-                Expr::Application { exp, args } => {
+                RawExpr::Application { exp, args } => {
                     assert_ident(exp.as_ref(), SUCC, state);
                     assert_eq!(args.len(), 1);
                     &args[0]
@@ -50,7 +50,7 @@ mod test {
 
         assert!(!result.has_errors());
         assert!(result.has_output());
-        assert_matches!(*result.unwrap(), Expr::Ident(_));
+        assert_matches!(*result.unwrap(), RawExpr::Ident(_));
     }
 
     #[test_case("  abc123")]
@@ -72,7 +72,7 @@ mod test {
 
         assert!(!result.has_errors());
         assert!(result.has_output());
-        assert_eq!(*result.unwrap(), Expr::Ident(state.get_or_intern(e)));
+        assert_eq!(*result.unwrap(), RawExpr::Ident(state.get_or_intern(e)));
     }
 
     #[test_case("fun_name()"   ; "v1")]
@@ -100,7 +100,7 @@ mod test {
         assert!(result.has_output());
 
         match result.unwrap().inner {
-            Expr::Application { exp, args } => {
+            RawExpr::Application { exp, args } => {
                 assert_ident(&exp, "fun_name", &mut state);
                 
                 for i in 1..=3 {
@@ -122,12 +122,12 @@ mod test {
         assert!(!result.has_errors());
         assert!(result.has_output());
 
-        let Expr::Application { exp, args } = result.unwrap().inner else {
+        let RawExpr::Application { exp, args } = result.unwrap().inner else {
             panic!();
         };
         assert_ident(&exp.inner, "fun_name", &mut state);
         assert_eq!(args.len(), 2);
-        let Expr::Pair { fst, snd } = &args[0].inner else {
+        let RawExpr::Pair { fst, snd } = &args[0].inner else {
             panic!();
         };
         assert_ident(fst.as_ref(), "arg1", &mut state);
@@ -145,12 +145,12 @@ mod test {
         assert!(!result.has_errors());
         assert!(result.has_output());
 
-        let Expr::Application { exp, args } = result.unwrap().inner else {
+        let RawExpr::Application { exp, args } = result.unwrap().inner else {
             panic!();
         };
         assert_ident(&exp.inner, "fun_name", &mut state);
         assert_eq!(args.len(), 1);
-        let Expr::Pair { fst, snd } = &args[0].inner else {
+        let RawExpr::Pair { fst, snd } = &args[0].inner else {
             panic!();
         };
         assert_ident(fst.as_ref(), "arg1", &mut state);
@@ -167,11 +167,11 @@ mod test {
         assert!(!result.has_errors());
         assert!(result.has_output());
 
-        let Expr::Application { exp, args } = result.unwrap().inner else {
+        let RawExpr::Application { exp, args } = result.unwrap().inner else {
             panic!();
         };
         {
-            let Expr::Pair { fst, snd } = exp.inner else {
+            let RawExpr::Pair { fst, snd } = exp.inner else {
                 panic!();
             };
             assert_ident(&fst.inner, "a", &mut state);
@@ -203,14 +203,14 @@ mod test {
         assert!(!result.has_errors());
         assert!(result.has_output());
 
-        let Expr::Application { exp, args } = result.unwrap().inner else {
+        let RawExpr::Application { exp, args } = result.unwrap().inner else {
             panic!();
         };
         {
-            let Expr::Application { exp, args } = exp.inner else {
+            let RawExpr::Application { exp, args } = exp.inner else {
                 panic!();
             };
-            let Expr::Pair { fst, snd } = exp.inner else {
+            let RawExpr::Pair { fst, snd } = exp.inner else {
                 panic!();
             };
             assert_ident(&fst.inner, "a", &mut state);
@@ -236,15 +236,15 @@ mod test {
         assert!(!result.has_errors());
         assert!(result.has_output());
 
-        let Expr::Application { exp, args } = result.unwrap().inner else {
+        let RawExpr::Application { exp, args } = result.unwrap().inner else {
             panic!();
         };
         {
             assert_eq!(args.len(), 1);
-            let Expr::Application { exp, args } = &args[0].inner else {
+            let RawExpr::Application { exp, args } = &args[0].inner else {
                 panic!();
             };
-            let Expr::Pair { fst, snd } = &exp.inner else {
+            let RawExpr::Pair { fst, snd } = &exp.inner else {
                 panic!();
             };
             assert_ident(&fst.inner, "c", &mut state);
@@ -254,7 +254,7 @@ mod test {
             assert_ident(&args[0].inner, "e", &mut state);
             assert_ident(&args[1].inner, "f", &mut state);
         }
-        let Expr::Pair { fst, snd } = &exp.inner else {
+        let RawExpr::Pair { fst, snd } = &exp.inner else {
             panic!();
         };
         assert_ident(&fst.inner, "a", &mut state);
@@ -272,13 +272,13 @@ mod test {
         let output = result.unwrap();
 
         // (fun_name(arg1, arg2)) is the caller
-        let Expr::Application { exp: outer_exp, args: outer_args } = output.inner else { 
+        let RawExpr::Application { exp: outer_exp, args: outer_args } = output.inner else { 
             panic!();
         };
         
         {
             // fun_name is the caller
-            let Expr::Application { exp: left_exp, args: left_args } = outer_exp.inner else { 
+            let RawExpr::Application { exp: left_exp, args: left_args } = outer_exp.inner else { 
                 panic!();
             };
             assert_ident(&left_exp, "fun_name", &mut state);
@@ -289,7 +289,7 @@ mod test {
 
         // inner_fun is the caller
         assert_eq!(outer_args.len(), 1);
-        let Expr::Application { exp: right_exp, args: right_args } = &outer_args[0].inner else { 
+        let RawExpr::Application { exp: right_exp, args: right_args } = &outer_args[0].inner else { 
             panic!();
         };
         
@@ -311,13 +311,13 @@ mod test {
         let output = result.unwrap();
 
         // fun_name(arg1, arg2) is the caller
-        let Expr::Application { exp: outer_exp, args: outer_args } = output.inner else { 
+        let RawExpr::Application { exp: outer_exp, args: outer_args } = output.inner else { 
             panic!();
         };
         
         {
             // fun_name is the caller
-            let Expr::Application { exp: left_exp, args: left_args } = outer_exp.inner else { 
+            let RawExpr::Application { exp: left_exp, args: left_args } = outer_exp.inner else { 
                 panic!();
             };
             assert_ident(&left_exp, "fun_name", &mut state);
@@ -328,7 +328,7 @@ mod test {
 
         // inner_fun is the caller
         assert_eq!(outer_args.len(), 1);
-        let Expr::Application { exp: right_exp, args: right_args } = &outer_args[0].inner else { 
+        let RawExpr::Application { exp: right_exp, args: right_args } = &outer_args[0].inner else { 
             panic!();
         };
         
@@ -349,12 +349,12 @@ mod test {
         assert!(result.has_output());
         let output = result.unwrap();
 
-        let Expr::Application { exp: outer_exp, args: outer_args } = output.inner else { 
+        let RawExpr::Application { exp: outer_exp, args: outer_args } = output.inner else { 
             panic!();
         };
         
         {
-            let Expr::Application { exp: inner_exp, args: inner_args } = outer_exp.inner else { 
+            let RawExpr::Application { exp: inner_exp, args: inner_args } = outer_exp.inner else { 
                 panic!();
             };
             assert_ident(&inner_exp, "fun_name", &mut state);
@@ -378,28 +378,28 @@ mod test {
         let output = result.unwrap();
 
         // apply (arg4)
-        let Expr::Application { exp: exp4, args: args4 } = output.inner else { 
+        let RawExpr::Application { exp: exp4, args: args4 } = output.inner else { 
             panic!();
         };
         assert_eq!(args4.len(), 1);
         assert_ident(&args4[0], "arg4", &mut state);
 
         // apply (arg5)
-        let Expr::Application { exp: exp3, args: args3 } = exp4.inner else { 
+        let RawExpr::Application { exp: exp3, args: args3 } = exp4.inner else { 
             panic!();
         };
         assert_eq!(args3.len(), 1);
         assert_ident(&args3[0], "arg5", &mut state);
 
         // apply (arg2)
-        let Expr::Application { exp: exp2, args: args2 } = exp3.inner else { 
+        let RawExpr::Application { exp: exp2, args: args2 } = exp3.inner else { 
             panic!();
         };
         assert_eq!(args2.len(), 1);
         assert_ident(&args2[0], "arg2", &mut state);
 
         // apply (arg1, arg2) to fun_name
-        let Expr::Application { exp: exp1, args: args1 } = exp2.inner else { 
+        let RawExpr::Application { exp: exp1, args: args1 } = exp2.inner else { 
             panic!();
         };
         assert_ident(&exp1, "fun_name", &mut state);
@@ -459,7 +459,7 @@ mod test {
         assert!(result.has_output());
         let output = result.unwrap();
 
-        let Expr::PiType { args, target } = output.inner else {
+        let RawExpr::PiType { args, target } = output.inner else {
             panic!("Expected PiType");
         };
 
@@ -469,22 +469,22 @@ mod test {
             let AnonArg { name, typ } = &args[i].inner;
 
             assert_eq!(state.resolve(&name.unwrap()), named_args[i].0);
-            let Expr::Ident(arg_type) = typ.inner else {
+            let RawExpr::Ident(arg_type) = typ.inner else {
                 panic!("Expected ident");
             };
             assert_eq!(state.resolve(&arg_type), named_args[i].1);
         }
 
-        let Expr::Application { exp, args } = target.inner else {
+        let RawExpr::Application { exp, args } = target.inner else {
             panic!("Expected application");
         };
-        let Expr::Ident(vec) = exp.inner else {
+        let RawExpr::Ident(vec) = exp.inner else {
             panic!("Expected ident");
         };
-        let Expr::Ident(bol) = args[0].inner else {
+        let RawExpr::Ident(bol) = args[0].inner else {
             panic!("Expected ident");
         };
-        let Expr::Ident(n) = args[1].inner else {
+        let RawExpr::Ident(n) = args[1].inner else {
             panic!("Expected ident");
         };
         assert_eq!(state.resolve(&vec), "Vec");
@@ -536,7 +536,7 @@ mod test {
                     let DataMaker { name, args, target } = &makers[0].inner;
                     assert_eq!(state.resolve(&name), "vnil");
                     assert_eq!(args.len(), 0);
-                    let Expr:: Application { exp, args } = target.clone().unwrap().inner else {
+                    let RawExpr:: Application { exp, args } = target.clone().unwrap().inner else {
                         panic!("Expected application");
                     };
                     assert_ident(&exp.inner, "Vec", &mut state);
@@ -562,7 +562,7 @@ mod test {
                         let AnonArg { name, typ } = &args[2].inner;
                         assert_matches!(name, None);
 
-                        let Expr::Application { exp, args } = &typ.inner else {
+                        let RawExpr::Application { exp, args } = &typ.inner else {
                             panic!("Expected application");
                         };
                         assert_ident(&exp, "Vec", &mut state);
@@ -571,14 +571,14 @@ mod test {
                         assert_ident(&args[1], "n", &mut state);
                     }
 
-                    let Expr:: Application { exp, args } = target.clone().unwrap().inner else {
+                    let RawExpr:: Application { exp, args } = target.clone().unwrap().inner else {
                         panic!("Expected application");
                     };
                     assert_ident(&exp.inner, "Vec", &mut state);
                     assert_eq!(args.len(), 2);
                     assert_ident(&args[0], "E", &mut state);
                     {
-                        let Expr::Application { exp, args } = &args[1].inner else {
+                        let RawExpr::Application { exp, args } = &args[1].inner else {
                             panic!("Expected application");
                         };
                         assert_ident(&exp, "S", &mut state);
@@ -671,7 +671,7 @@ mod test {
         let LetDecl { name, typ, def } = result.unwrap().inner;
         assert_eq!(state.resolve(&name), "ident_name");
 
-        let Expr::PiType { args, target } = typ.clone().unwrap().inner else {
+        let RawExpr::PiType { args, target } = typ.clone().unwrap().inner else {
             panic!("Expected PiType");
         };
         assert_eq!(args.len(), 1);
@@ -715,7 +715,7 @@ mod test {
 
             assert_ident(&target, "Nat", &mut state);
 
-            let Expr::Let { bind, exp } = def.inner else {
+            let RawExpr::Let { bind, exp } = def.inner else {
                 panic!();
             };
 
@@ -726,7 +726,7 @@ mod test {
                 assert_matches!(typ, None);
             }
 
-            let Expr::Let { bind, exp } = &**exp else {
+            let RawExpr::Let { bind, exp } = &**exp else {
                 panic!();
             };
             {
@@ -736,7 +736,7 @@ mod test {
                 assert_matches!(typ, None);
             }
 
-            let Expr::Application { exp, args } = &exp.inner else {
+            let RawExpr::Application { exp, args } = &exp.inner else {
                 panic!("Expected appl");
             };
             assert_ident(&exp, "add", &mut state);
@@ -776,7 +776,7 @@ mod test {
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let Expr::Match { target, branches } = result.unwrap().inner else {
+            let RawExpr::Match { target, branches } = result.unwrap().inner else {
                 panic!();
             };
             assert_ident(&target, "vec", &mut state);
@@ -798,7 +798,7 @@ mod test {
                     assert_eq!(state.resolve(&a.name), n);
                 }
 
-                let Expr::Application { exp, args } = &val.inner else {
+                let RawExpr::Application { exp, args } = &val.inner else {
                     panic!();
                 };
                 assert_ident(&exp, "add", &mut state);
@@ -806,7 +806,7 @@ mod test {
 
                 assert_ident(&args[0], "e", &mut state);
 
-                let Expr::Application { exp, args } = &args[1].inner else {
+                let RawExpr::Application { exp, args } = &args[1].inner else {
                     panic!();
                 };
                 assert_ident(&exp, "sum", &mut state);
@@ -838,7 +838,7 @@ mod test {
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let Expr::Match { target, branches } = result.unwrap().inner else {
+            let RawExpr::Match { target, branches } = result.unwrap().inner else {
                 panic!();
             };
             assert_ident(&target, "vec", &mut state);
@@ -872,7 +872,7 @@ mod test {
                     panic!();
                 };
                 assert_eq!(state.resolve(&args[2].name), "es");
-                let Expr::Application { exp, args } = &typ.inner else {
+                let RawExpr::Application { exp, args } = &typ.inner else {
                     panic!();
                 };
                 assert_ident(&exp, "Vec", &mut state);
@@ -880,7 +880,7 @@ mod test {
                 assert_ident(&args[0], "E", &mut state);
                 assert_ident(&args[1], "n", &mut state);
 
-                let Expr::Application { exp, args } = &val.inner else {
+                let RawExpr::Application { exp, args } = &val.inner else {
                     panic!();
                 };
                 assert_ident(&exp, "add", &mut state);
@@ -888,7 +888,7 @@ mod test {
 
                 assert_ident(&args[0], "e", &mut state);
 
-                let Expr::Application { exp, args } = &args[1].inner else {
+                let RawExpr::Application { exp, args } = &args[1].inner else {
                     panic!();
                 };
                 assert_ident(&exp, "sum", &mut state);
@@ -911,7 +911,7 @@ mod test {
             prepare_state!(interner, state);
             let result = lambda_expr(expr().boxed()).parse_with_state(i, &mut state);
 
-            let Expr::Lambda { args, target, body } = result.unwrap().inner else {
+            let RawExpr::Lambda { args, target, body } = result.unwrap().inner else {
                 panic!();
             };
             assert_eq!(args.len(), 2);
@@ -923,7 +923,7 @@ mod test {
                 panic!();
             };
             assert_ident(&target, "Nat", &mut state);
-            let Expr::Application { exp, args } = &body.inner else {
+            let RawExpr::Application { exp, args } = &body.inner else {
                 panic!();
             };
             assert_ident(&exp, "add", &mut state);
@@ -941,7 +941,7 @@ mod test {
         assert!(!result.has_errors());
         let output = result.unwrap();
 
-        let Expr::Application { exp, args } = output.inner else {
+        let RawExpr::Application { exp, args } = output.inner else {
             panic!();
         };
         assert_ident(exp.as_ref(), "add", &mut state);
@@ -959,14 +959,14 @@ mod test {
         assert!(!result.has_errors());
         let output = result.unwrap();
 
-        let Expr::Application { exp, args } = output.inner else {
+        let RawExpr::Application { exp, args } = output.inner else {
             panic!();
         };
         assert_ident(exp.as_ref(), "add", &mut state);
         assert_eq!(args.len(), 2);
         assert_ident(&args[0], "a", &mut state);
         
-        let Expr::Application { exp, args } = &*args[1] else {
+        let RawExpr::Application { exp, args } = &*args[1] else {
             panic!();
         };
         assert_ident(exp.as_ref(), "mul", &mut state);
@@ -984,14 +984,14 @@ mod test {
         assert!(!result.has_errors());
         let output = result.unwrap();
 
-        let Expr::Application { exp, args } = output.inner else {
+        let RawExpr::Application { exp, args } = output.inner else {
             panic!();
         };
         assert_ident(exp.as_ref(), "mul", &mut state);
         assert_eq!(args.len(), 2);
         assert_num(&args[1], 3, &mut state);
         
-        let Expr::Application { exp, args } = &*args[0] else {
+        let RawExpr::Application { exp, args } = &*args[0] else {
             panic!();
         };
         assert_ident(exp.as_ref(), "add", &mut state);
@@ -1010,14 +1010,14 @@ mod test {
         let output = result.unwrap();
 
         // Root node applies the second '+'
-        let Expr::Application { exp, args } = output.inner else {
+        let RawExpr::Application { exp, args } = output.inner else {
             panic!();
         };
         assert_ident(exp.as_ref(), "add", &mut state);
         assert_eq!(args.len(), 2);
         assert_ident(&args[1], "a", &mut state);
 
-        let Expr::Application { exp, args } = &*args[0] else {
+        let RawExpr::Application { exp, args } = &*args[0] else {
             panic!();
         };
         assert_ident(exp.as_ref(), "add", &mut state);
@@ -1063,7 +1063,7 @@ mod test {
         let RawItem::Expr(e) = &declarations[2].inner else {
             panic!();
         };
-        let Expr::Application { exp, args } = e else {
+        let RawExpr::Application { exp, args } = e else {
             panic!();
         };
         assert_ident(&exp, "zero", &mut state);
