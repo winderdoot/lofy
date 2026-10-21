@@ -42,7 +42,7 @@ impl Ctx {
          * Note: Ctx::check already ensures that the types of the values
          * in the application are correct. We still need to check that each 
          * argument that corresponds to a parameter is excatly the same as
-         * in the declaration of the type. */
+         * in the declaration of the type. */   
 
         let ValKind::Neut { typ: _, neut } = target_val.as_ref() else {
             return Err(ValueError::ExpectedStr {
@@ -144,7 +144,11 @@ impl Ctx {
             }
 
             let tconstr_glob = ctx.globals.define(**name);
-            let tconstr_typ = ctx.calc_fun_type(&prev_env, &arg_types, &CoreExpr::Universe);
+            let tconstr_typ = if arg_types.len() > 0 {
+                ctx.calc_fun_type(&prev_env, &arg_types, &CoreExpr::Universe)
+            } else {
+                Val::universe()
+            };
             let tconstr_val = Val::neut(tconstr_typ.clone(), Neut::global(tconstr_glob));
 
             /* Temporarily insert the type constructor into context.
@@ -167,63 +171,11 @@ impl Ctx {
             let mut maker_names = vec![];
 
             for maker in makers {
-                /* Each data constructor has it's own scope for
-                * introducing new binders */
-                ctx.with_scope(|ctx| -> Result<(), LofyError> {
-
-                    let DataMaker { name: maker_name, args, target } = &**maker;
-                    let mut maker_arg_types = vec![];
-
-                    /* If an argument is named then we introduce it into scope,
-                    * collect the type anyway. */
-                    for arg in args {
-                        let Spanned { inner, span: _ } = arg;
-                        let AnonArg { name, typ } = inner;
-                        let out_arg_type = ctx.check(typ, Val::universe())?;
-                        let arg_typ_val = out_arg_type.eval(ctx.as_env());
-
-                        if let Some(name) = name {
-                            ctx.define_neut(name, arg_typ_val.clone())?;
-                        }
-
-                        maker_arg_types.push(arg_typ_val);
-                    }
-
-                    /* If provided, get the returned type of the data constructor */
-                    let target = target
-                        .as_ref()
-                        .map(|target| {
-                            ctx.match_expr_to_data_type(target, tconstr_glob, &param_names)
-                        })
-                        /* If not, get it by taking the value of the type constructor
-                        * and applying a list of it's parameters to itself */
-                        .unwrap_or_else(|| -> Result<CoreExpr, LofyError> {
-                            if !indices.is_empty() {
-                                return Err(TypeError::DataMakerReturnTypeMissing {
-                                    whole: span,
-                                    type_constr: name.span,
-                                    data_constr: maker_name.span 
-                                }.into())
-                            }
-                            
-                            let tc_typed_params = param_names 
-                                .iter()
-                                .map(|name| {
-                                    let i = ctx.sym_to_ind(*name).unwrap();
-                                    TypedVal::new(ctx.typ(i), ctx.def(i))
-                                })
-                                .collect::<Vec<_>>();
-                            
-                            let target_val = Val::neut(Val::universe(), Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params)));
-                            let target_out = target_val.read_back(ctx, &Val::universe());
-                            
-                            Ok(target_out)
-                        })?;
-
-                    /* Create the type signature of the data constructor, prepending parameters from 
-                        * the top of the data type declaration. */
+                let DataMaker { name: maker_name, args, target } = &**maker;
+                
+                if args.is_empty() {
                     let dconstr_glob = ctx.globals.define(**maker_name);
-                    let dconstr_typ = ctx.calc_fun_type(&dt_env, &maker_arg_types, &target);
+                    let dconstr_typ = Val::neut(Val::universe(), Neut::global(tconstr_glob));
                     let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
 
                     /* Save information about each data constructor so that they can be remade after we exit the declaration scope. */
@@ -231,9 +183,73 @@ impl Ctx {
                     maker_types.push(dconstr_typ);
                     maker_vals.push(dconstr_val);
                     maker_names.push(maker_name);
+                } else {
+                    /* Each data constructor has it's own scope for
+                    * introducing new binders */
+                    ctx.with_scope(|ctx| -> Result<(), LofyError> {
+                        let mut maker_arg_types = vec![];
 
-                    Ok(())
-                })?;
+                        /* If an argument is named then we introduce it into scope,
+                        * collect the type anyway. */
+                        for arg in args {
+                            let Spanned { inner, span: _ } = arg;
+                            let AnonArg { name, typ } = inner;
+                            let out_arg_type = ctx.check(typ, Val::universe())?;
+                            let arg_typ_val = out_arg_type.eval(ctx.as_env());
+
+                            if let Some(name) = name {
+                                ctx.define_neut(name, arg_typ_val.clone())?;
+                            }
+
+                            maker_arg_types.push(arg_typ_val);
+                        }
+
+                        /* If provided, get the returned type of the data constructor */
+                        let target = target
+                            .as_ref()
+                            .map(|target| {
+                                ctx.match_expr_to_data_type(target, tconstr_glob, &param_names)
+                            })
+                            /* If not, get it by taking the value of the type constructor
+                            * and applying a list of it's parameters to itself */
+                            .unwrap_or_else(|| -> Result<CoreExpr, LofyError> {
+                                if !indices.is_empty() {
+                                    return Err(TypeError::DataMakerReturnTypeMissing {
+                                        whole: span,
+                                        type_constr: name.span,
+                                        data_constr: maker_name.span 
+                                    }.into())
+                                }
+                                
+                                let tc_typed_params = param_names 
+                                    .iter()
+                                    .map(|name| {
+                                        let i = ctx.sym_to_ind(*name).unwrap();
+                                        TypedVal::new(ctx.typ(i), ctx.def(i))
+                                    })
+                                    .collect::<Vec<_>>();
+                                
+                                let target_val = Val::neut(Val::universe(), Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params)));
+                                let target_out = target_val.read_back(ctx, &Val::universe());
+                                
+                                Ok(target_out)
+                            })?;
+
+                        /* Create the type signature of the data constructor, prepending parameters from 
+                            * the top of the data type declaration. */
+                        let dconstr_glob = ctx.globals.define(**maker_name);
+                        let dconstr_typ = ctx.calc_fun_type(&dt_env, &maker_arg_types, &target);
+                        let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
+
+                        /* Save information about each data constructor so that they can be remade after we exit the declaration scope. */
+                        maker_globs.push(dconstr_glob);
+                        maker_types.push(dconstr_typ);
+                        maker_vals.push(dconstr_val);
+                        maker_names.push(maker_name);
+
+                        Ok(())
+                    })?;
+                }
             }
 
             Ok(DatatypeInfo { 

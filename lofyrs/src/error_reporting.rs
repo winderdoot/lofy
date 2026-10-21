@@ -30,7 +30,7 @@ impl<'a> ErrorReporter<'a> {
         
         match err {
             //ValueError::ExpectedExpr { span, expected, got } => todo!(),
-            ValueError::ExpectedStr { span: _, expected: _, got: _ } => todo!(),
+            ValueError::ExpectedStr { span, expected: _, got: _ } => self.show_error(&msg, vec![Some(span)]),
             //ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
             ValueError::ExpectedFun { span, found_typ: _found } => self.show_error(&msg, vec![Some(span)])
         }
