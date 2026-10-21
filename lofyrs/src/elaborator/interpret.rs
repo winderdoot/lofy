@@ -48,35 +48,40 @@ impl Ctx {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: "a neutral".to_string(),
-                got: target_ret.clone() 
+                got: target_ret.clone(),
+                names: self.get_names()
             }.into());
         };
         let NeutKind::App { fun, args } = neut.as_ref() else {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: "a neutral application".to_string(),
-                got: target_ret.clone() 
+                got: target_ret.clone(),
+                names: self.get_names() 
             }.into());
         };
         let NeutKind::Global(glob) = fun.as_ref() else {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: format!("global '{}'", ct_global),
-                got: target_ret.clone() 
+                got: target_ret.clone(),
+                names: self.get_names()
             }.into());
         };
         if *glob != ct_global {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: format!("global '{}'", ct_global),
-                got: target_ret.clone() 
+                got: target_ret.clone(),
+                names: self.get_names()
             }.into());
         }
         if args.len() != params.len() {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: format!("'{}' parameters", params.len()),
-                got: target_ret.clone() 
+                got: target_ret.clone(),
+                names: self.get_names()
             }.into());
         }
         
@@ -90,7 +95,8 @@ impl Ctx {
                     return Some(ValueError::ExpectedStr {
                         span: target.span,
                         expected: format!("'{}' parameters", params.len()),
-                        got: target_ret.clone() 
+                        got: target_ret.clone(),
+                        names: self.get_names()
                     }.into());
                 }
                 None
@@ -217,7 +223,8 @@ impl Ctx {
                                     return Err(TypeError::DataMakerReturnTypeMissing {
                                         whole: span,
                                         type_constr: name.span,
-                                        data_constr: maker_name.span 
+                                        data_constr: maker_name.span,
+                                        names: ctx.get_names()
                                     }.into())
                                 }
                                 
@@ -246,7 +253,7 @@ impl Ctx {
                         maker_types.push(dconstr_typ);
                         maker_vals.push(dconstr_val);
                         maker_names.push(maker_name);
-
+                        
                         Ok(())
                     })?;
                 }
@@ -355,7 +362,7 @@ impl Ctx {
                         let typ_out = typ_val.read_back(self, &Val::universe());
                         let exp_out = exp.eval(&env).read_back(self, &typ_val);
 
-                        println!("{}: {}", exp_out.to_string(self), typ_out.to_string(self));
+                        println!("{}: {}", exp_out.to_string(&self.get_names()), typ_out.to_string(&self.get_names()));
 
                         Ok(())
                     },

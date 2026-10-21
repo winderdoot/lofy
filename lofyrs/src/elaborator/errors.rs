@@ -1,9 +1,7 @@
-use std::fmt::format;
-
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
-use crate::{common::interner::Symbol, elaborator::{context::Ctx, core_ast::{CoreExpr, ExprToString}, evaluation::value::{Val, ValMaker}, read_back::ReadBackVal}};
+use crate::{common::interner::Symbol, elaborator::{context::{Ctx, CtxNames}, core_ast::{CoreExpr, ExprToString}, evaluation::value::{Val, ValMaker}, read_back::ReadBackVal}};
 
 pub trait ErrorMessage {
     fn msg(&self, ctx: &mut Ctx) -> String;
@@ -65,6 +63,7 @@ pub enum TypeError {
         span: SimpleSpan,
         expected: CoreExpr,
         got: CoreExpr,
+        names: CtxNames
     },
     // #[error("Expression has type 'got', when 'expected' was expected")]
     // ExpectedStr {
@@ -76,16 +75,17 @@ pub enum TypeError {
     DataMakerReturnTypeMissing {
         whole: SimpleSpan,
         type_constr: SimpleSpan,
-        data_constr: SimpleSpan
+        data_constr: SimpleSpan,
+        names: CtxNames
     }
 }
 
 impl ErrorMessage for TypeError {
     fn msg(&self, _ctx: &mut Ctx) -> String {
         match self {
-            TypeError::ExpectedExpr { span: _, expected: _, got: _ } => todo!(),
+            TypeError::ExpectedExpr { span: _, expected: _, got: _, names: _ } => todo!(),
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
-            TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _ } => todo!(),
+            TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _, names: _ } => todo!(),
         }
     }
 }
@@ -104,6 +104,7 @@ pub enum ValueError {
         span: SimpleSpan,
         expected: String,
         got: CoreExpr,
+        names: CtxNames
     },
     // #[error("Data type has indices that need to be provided. Can't deduce the type returned by this data constructor.")]
     // DataMakerReturnTypeMissing {
@@ -114,7 +115,8 @@ pub enum ValueError {
     #[error("Expected a function (value of type Fun), but found 'found'")]
     ExpectedFun {
         span: SimpleSpan,
-        found_typ: Val
+        found_typ: Val,
+        names: CtxNames
     }
 }
 
@@ -124,13 +126,13 @@ impl ErrorMessage for ValueError {
 
         let suffix = match self {
             //ValueError::ExpectedExpr { span, expected, got } => todo!(),
-            ValueError::ExpectedStr { span: _, expected, got } => {
-                format!("ExpectedStr '{}' but got '{}'", expected, got.to_string(ctx))
+            ValueError::ExpectedStr { span: _, expected, got, names } => {
+                format!("ExpectedStr '{}' but got '{}'", expected, got.to_string(names))
             },
             //ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
-            ValueError::ExpectedFun { span: _, found_typ: found } => {
+            ValueError::ExpectedFun { span: _, found_typ: found, names } => {
                 let found_out = found.read_back(ctx, &Val::universe());
-                format!("Expected a function (value of type Fun), but found '{}' instead", found_out.to_string(ctx))
+                format!("Expected a function (value of type Fun), but found '{}' instead", found_out.to_string(names))
             },
         };
 

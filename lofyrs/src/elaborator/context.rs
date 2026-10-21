@@ -191,6 +191,29 @@ impl Ctx {
        self.used_fresh += 1;
        with_empty_span(sym)
     }
+
+    pub fn get_names(&mut self) -> CtxNames {
+        CtxNames::new(self.names
+            .iter()
+            .map(|n| { self.interner.resolve(n).to_string() })
+            .collect()
+        )
+    }
+}
+
+#[derive(Debug)]
+pub struct CtxNames {
+    names: Vec<String>
+}
+
+impl CtxNames {
+    fn new(names: Vec<String>) -> Self {
+        CtxNames { names }
+    }
+
+    pub fn resolve(&self, ind: usize) -> String {
+        self.names[self.names.len() - ind - 1].clone()
+    }
 }
 
 /// Represents an execution environment where a De Brujin index can be resolved to a value

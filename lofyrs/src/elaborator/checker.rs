@@ -90,7 +90,11 @@ impl TypeChecker for Ctx {
                                 working_type = clos_result.clone();
                             }
                         },
-                        _ => return Err(ValueError::ExpectedFun { span: exp.span, found_typ: working_type }.into())
+                        _ => return Err(ValueError::ExpectedFun { 
+                            span: exp.span, 
+                            found_typ: working_type,
+                            names: self.get_names()
+                        }.into())
                     }
                 }
 
@@ -205,7 +209,12 @@ impl Ctx {
         if let Some(typ_hint) = typ_hint {
             let out_hint = self.check(typ_hint, Val::universe())?;
             if out_hint != out_typ {
-                return Err(TypeError::ExpectedExpr { span: def.span, expected: out_hint, got: out_typ }.into())
+                return Err(TypeError::ExpectedExpr {
+                    span: def.span, 
+                    expected: out_hint, 
+                    got: out_typ,
+                    names: self.get_names() 
+                }.into())
             }
         }
         
