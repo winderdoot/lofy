@@ -3,7 +3,7 @@
 
 use itertools::Itertools;
 
-use crate::elaborator::context::{Ctx};
+use crate::elaborator::context::{CtxNames};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CoreExpr {
@@ -33,13 +33,13 @@ pub enum CoreExpr {
 }
 
 pub trait ExprToString {
-    fn to_string(&self, ctx: &mut Ctx) -> String;
+    fn to_string(&self, names: &CtxNames) -> String;
 }
 
 
 impl ExprToString for CoreExpr {
-    fn to_string(&self, ctx: &mut Ctx) -> String {
-        fn to_string_inner(level: usize, e: &CoreExpr, ctx: &mut Ctx) -> String {
+    fn to_string(&self, names: &CtxNames) -> String {
+        fn to_string_inner(level: usize, e: &CoreExpr, names: &CtxNames) -> String {
             match e {
                 CoreExpr::Ind(i) => {
                     // Symbol was introduced by PiType/Lambda in a previous call `to_string_inner`
@@ -49,20 +49,20 @@ impl ExprToString for CoreExpr {
                     // It refers to something defined previously,
                     // at the scope from calling `to_string`
                     else {
-                        ctx.name(*i).to_string()
+                        names.resolve(*i)
                     }
                 },
                 CoreExpr::PiType { domain, range } => {
-                    let domain = to_string_inner(level, domain, ctx);
-                    let range = to_string_inner(level + 1, range, ctx);
+                    let domain = to_string_inner(level, domain, names);
+                    let range = to_string_inner(level + 1, range, names);
                     // TODO: Print nested Pi types as a 'Fun(x, y, z, ..., X)'
                     format!("Fun(@{}: {}, {})", level, domain, range)
                 },
                 CoreExpr::App { exp, args } => {
-                    let exp = to_string_inner(level, exp, ctx);
+                    let exp = to_string_inner(level, exp, names);
                     let args = args
                         .iter()
-                        .map(|a| to_string_inner(level, a, ctx))
+                        .map(|a| to_string_inner(level, a, names))
                         .collect::<Vec<_>>()
                         .join(", ");
 
@@ -70,7 +70,7 @@ impl ExprToString for CoreExpr {
                 },
                 CoreExpr::Lambda { num_args, body } => {
                     let args = (0..*num_args).map(|i| { format!("@{}", level + i) }).join(", ");
-                    let string_body = to_string_inner(level + num_args, body, ctx);
+                    let string_body = to_string_inner(level + num_args, body, names);
                     format!("|{args}| {{ {string_body} }}")
                 },
                 CoreExpr::RecLambda { num_args: _, body: _ } => {
@@ -81,6 +81,6 @@ impl ExprToString for CoreExpr {
             }
         } 
 
-        to_string_inner(0, self, ctx)
+        to_string_inner(0, self, names)
     }
 }

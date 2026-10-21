@@ -30,9 +30,9 @@ impl<'a> ErrorReporter<'a> {
         
         match err {
             //ValueError::ExpectedExpr { span, expected, got } => todo!(),
-            ValueError::ExpectedStr { span, expected: _, got: _ } => self.show_error(&msg, vec![Some(span)]),
+            ValueError::ExpectedStr { span, expected: _, got: _, names: _ } => self.show_error(&msg, vec![Some(span)]),
             //ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
-            ValueError::ExpectedFun { span, found_typ: _found } => self.show_error(&msg, vec![Some(span)])
+            ValueError::ExpectedFun { span, found_typ: _found, names: _ } => self.show_error(&msg, vec![Some(span)])
         }
     }
 
@@ -40,9 +40,9 @@ impl<'a> ErrorReporter<'a> {
         let _msg = err.msg(ctx);
         
         match err {
-            TypeError::ExpectedExpr { span: _, expected: _, got: _ } => todo!(),
+            TypeError::ExpectedExpr { span: _, expected: _, got: _, names: _ } => todo!(),
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
-            TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _ } => todo!(),
+            TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _, names: _ } => todo!(),
         }
     }
 
