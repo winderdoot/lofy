@@ -211,8 +211,8 @@ impl CtxNames {
         CtxNames { names }
     }
 
-    pub fn resolve(&self, ind: usize) -> String {
-        self.names[self.names.len() - ind - 1].clone()
+    pub fn resolve(&self, level: usize, ind: usize) -> String {
+        self.names[self.names.len() + level - ind - 1].clone()
     }
 }
 

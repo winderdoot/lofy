@@ -46,17 +46,18 @@ impl ReadBackVal for Val {
                     };
                     let y = ctx.def(ctx.sym_to_ind(sym.inner).unwrap());
                     let val = range.apply(&[y]);
-                    Box::new(val.read_back(ctx, t))
+                    let final_val = val.read_back(ctx, t); 
+                    Box::new(final_val)
                 });
                 CoreExpr::PiType { domain: Box::new(dom), range }
             },
             (ValKind::Lambda(closure), ValKind::PiType { domain, range }) => {
-                let lam = Val::lambda(closure.clone()); // TODO: maybe mutable self?
+                let lam = Val::lambda(closure.clone());
                 let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
                 CoreExpr::Lambda { num_args: closure.arg_num, body }
             },
             (ValKind::RecLambda(closure), ValKind::PiType { domain, range }) => {
-                let lam = Val::rec_lambda(closure.clone()); // TODO: maybe mutable self?
+                let lam = Val::rec_lambda(closure.clone());
                 let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
                 CoreExpr::RecLambda { num_args: closure.arg_num, body }
             },

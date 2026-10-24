@@ -35,6 +35,7 @@ impl Ctx {
         let target_out = self.check(target, Val::universe())?;
         let target_val = target_out.eval(self.as_env());
         let target_ret = target_val.read_back(self, &Val::universe());
+        // TODO: investigate if target_ret can be different from target_out in any circumstances
 
         /* We have to ensure that:
          * 1. The expression returned by a DC is a Type
@@ -47,7 +48,7 @@ impl Ctx {
         let ValKind::Neut { typ: _, neut } = target_val.as_ref() else {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
-                expected: "a neutral".to_string(),
+                expected: "type that is being defined".to_string(),
                 got: target_ret.clone(),
                 names: self.get_names()
             }.into());
@@ -163,7 +164,7 @@ impl Ctx {
             }
 
             let tconstr_glob = ctx.globals.define(**name);
-            let tconstr_typ = if arg_types.len() > 0 {
+            let tconstr_typ = if !arg_types.is_empty() {
                 ctx.calc_fun_type(&prev_env, &arg_types, &CoreExpr::Universe)
             } else {
                 Val::universe()
@@ -365,8 +366,6 @@ impl Ctx {
                 let env = self.rc_env();
                 /* This is sad. Fix this? (;_;) */
                 let cloned = Spanned { inner: e.inner.clone(), span: e.span };
-
-                // TODO: DEBUG this 'Fun(x: Fun(Type, Type), Fun(x, Type))'
 
                 match self.synth(&cloned) {
                     Ok(TypedExpr { typ, inner: exp }) => {
