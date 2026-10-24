@@ -73,9 +73,10 @@ impl TypeChecker for Ctx {
                 let rator: Typed<CoreExpr> = self.synth(exp)?;
                 let mut elaborated_args = Vec::new();
                 let mut working_type = rator.typ.eval(self.as_env());
-                // Placeholder value; I believe that it will be always changed, 
-                // however compiler can't verify that, so it needs to be initizalized
-                let mut final_type = CoreExpr::Universe; 
+                /* This value should always be set in a loop that comes after it.
+                 * As compiler can't verify if it will always be initizalied, I use 'None' as placeholder
+                 * and later check that there is no error in the loop and it was actually set there to Some. */
+                let mut final_type = None; 
 
                 for (i, arg) in args.iter().enumerate() {
                     match working_type.as_ref() {
@@ -84,8 +85,8 @@ impl TypeChecker for Ctx {
                             elaborated_args.push(elab_arg.clone());
                             let eval_arg = elab_arg.eval(self.as_env());
                             let clos_result = range.apply(&[eval_arg]);
-                            if i == args.len() {
-                                final_type = clos_result.read_back(self, &Val::universe());
+                            if i - 1 == args.len() {
+                                final_type = Some(clos_result.read_back(self, &Val::universe()));
                             } else {
                                 working_type = clos_result.clone();
                             }
@@ -99,7 +100,13 @@ impl TypeChecker for Ctx {
                 }
 
                 let inner = CoreExpr::App { exp: Box::new(rator.inner), args: elaborated_args };
-                Ok(TypedExpr::new(final_type, inner))
+
+                let ret_type = match final_type {
+                    Some(typ) => typ,
+                    None => panic!("final_type unitialized"),
+                };
+
+                Ok(TypedExpr::new(ret_type, inner))
             },
             Expr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
             Expr::Match { target: _, branches: _ } => todo!(),

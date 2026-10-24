@@ -49,7 +49,7 @@ impl ExprToString for CoreExpr {
                     // It refers to something defined previously,
                     // at the scope from calling `to_string`
                     else {
-                        names.resolve(*i)
+                        names.resolve(level, *i)
                     }
                 },
                 CoreExpr::PiType { domain, range } => {
