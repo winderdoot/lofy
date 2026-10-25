@@ -24,6 +24,13 @@ mod test {
         }
     }
 
+    fn assert_universe(exp: &RawExpr, id: UniId) {
+        match exp {
+            RawExpr::Universe(uni_id) => assert_eq!(id, *uni_id),
+            _ => panic!("Expected universe: 'Type({id})'")
+        }
+    }
+
     fn assert_num(mut exp: &RawExpr, mut expected: u64, state: &mut SimpleState<&mut Interner>) {
         while expected != 0 {
             exp = match exp {
@@ -75,6 +82,31 @@ mod test {
         assert_eq!(*result.unwrap(), RawExpr::Ident(state.get_or_intern(e)));
     }
 
+    #[test]
+    fn tmp1() {
+        prepare_state!(interner, state);
+
+        let e = "X";
+        let result = expr().parse_with_state(e, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+    }
+
+    #[test]
+    fn tmp() {
+        prepare_state!(interner, state);
+
+        let e = "(  x: X  )";
+        let exp = expr();
+        let result = full_arg_list(exp, 1).padded().delimited_by(just("("), just(")")).parse_with_state(e, &mut state);
+
+        println!("{:#?}", result);
+
+        assert!(result.has_output());
+        assert!(!result.has_errors());
+    }
+
     #[test_case("fun_name()"   ; "v1")]
     #[test_case("fun_name()()" ; "v2")]
     #[test_case("(fun_name)()" ; "v3")]
@@ -87,11 +119,11 @@ mod test {
     }
 
     #[test_case("fun_name(arg1,arg2,arg3)"          ; "ver1")]
-    #[test_case("fun_name  (arg1   , arg2  ,arg3  )"; "ver2")]
-    #[test_case("fun_name  (  arg1  ,arg2 , arg3)"  ; "ver3")]
-    #[test_case("fun_name  (  arg1,arg2,arg3  )"    ; "ver4")]
-    #[test_case("fun_name  (  arg1  , arg2 ,arg3 )" ; "ver5")]
-    #[test_case("fun_name  (  arg1  , arg2, arg3)"  ; "ver6")]
+    #[test_case("fun_name(arg1   , arg2  ,arg3  )"; "ver2")]
+    #[test_case("fun_name(  arg1  ,arg2 , arg3)"  ; "ver3")]
+    #[test_case("fun_name(  arg1,arg2,arg3  )"    ; "ver4")]
+    #[test_case("fun_name(  arg1  , arg2 ,arg3 )" ; "ver5")]
+    #[test_case("fun_name(  arg1  , arg2, arg3)"  ; "ver6")]
     fn parse_expr_returns_ident_application(e: &str) {
         prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
@@ -114,7 +146,7 @@ mod test {
 
     #[test]
     fn parse_pair_with_application_v1() {
-        let e = "fun_name  ((arg1, arg2) , arg3)";
+        let e = "fun_name(  (arg1, arg2) , arg3)";
 
         prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
@@ -137,7 +169,7 @@ mod test {
 
     #[test]
     fn parse_pair_with_application_v2() {
-        let e = "fun_name  ((arg1, arg2))";
+        let e = "fun_name((  arg1, arg2))";
 
         prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
@@ -159,7 +191,7 @@ mod test {
 
     #[test]
     fn parse_pair_with_application_v3() {
-        let e = "(a, b)  (c, d)";
+        let e = "(a, b  )(  c, d)";
 
         prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
@@ -184,7 +216,7 @@ mod test {
 
     #[test]
     fn parse_pair_with_application_v4_should_fail() {
-        let e = "(a, b, c)(a)";
+        let e = "(  a , b,  c)( a)";
 
         prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
@@ -228,7 +260,7 @@ mod test {
 
     #[test]
     fn parse_pair_with_application_v6() {
-        let e = "(a, b)((c, d)(e, f))";
+        let e = "( a, b)(  (c, d)( e, f))";
 
         prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
@@ -263,7 +295,7 @@ mod test {
 
     #[test]
     fn parse_nested_application_1() {
-        let input = "(fun_name(arg1, arg2))(inner_fun (arg3,arg4,arg5))";
+        let input = "(fun_name(arg1, arg2))(inner_fun(arg3,arg4,arg5))";
         prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
@@ -302,7 +334,7 @@ mod test {
 
     #[test]
     fn parse_nested_application_2() {
-        let input = "fun_name(arg1, arg2)(inner_fun (arg3,arg4,arg5))";
+        let input = "fun_name(arg1, arg2)(inner_fun(arg3,arg4,arg5))";
         prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
@@ -369,7 +401,7 @@ mod test {
 
     #[test]
     fn parse_nested_left_assoc_application() {
-        let input = "((fun_name(arg1, arg2)(arg2)))(arg5)  (arg4)";
+        let input = "((fun_name(arg1, arg2)(arg2)))(arg5)(arg4)";
         prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
@@ -449,12 +481,14 @@ mod test {
 
     #[test_case("Fun(E: Type, n: Nat, Vec(E, n))"      ; "v1")]
     #[test_case("Fun( E:Type,n : Nat, Vec(E, n))"      ; "v2")]
-    #[test_case("Fun( E :Type  ,n  :Nat,Vec  ( E,n) )" ; "v3")]
-    #[test_case("Fun ( E :  Type  ,  n  :  Nat ,  Vec  ( E , n ) )" ; "v4")]
+    #[test_case("Fun( E :Type  ,n  :Nat,Vec( E,n) )" ; "v3")]
+    #[test_case("Fun( E :  Type  ,  n  :  Nat ,  Vec( E , n ) )" ; "v4")]
     fn parse_expr_pi_type_should_return_ok(input: &str) {
         prepare_state!(interner, state);
         let result = expr().parse_with_state(input, &mut state);
         
+        println!("{:#?}", result);
+
         assert!(!result.has_errors());
         assert!(result.has_output());
         let output = result.unwrap();
@@ -464,16 +498,10 @@ mod test {
         };
 
         assert_eq!(args.len(), 2);
-        let named_args = vec![("E", "Type"), ("n", "Nat")];
-        for i in 0..=1 {
-            let AnonArg { name, typ } = &args[i].inner;
-
-            assert_eq!(state.resolve(&name.unwrap()), named_args[i].0);
-            let RawExpr::Ident(arg_type) = typ.inner else {
-                panic!("Expected ident");
-            };
-            assert_eq!(state.resolve(&arg_type), named_args[i].1);
-        }
+        assert_eq!(state.resolve(&args[0].name.unwrap()), "E");
+        assert_universe(&args[0].typ, UniId::ZERO);
+        assert_eq!(state.resolve(&args[1].name.unwrap()), "n");
+        assert_ident(&args[1].typ, "Nat", &mut state);
 
         let RawExpr::Application { exp, args } = target.inner else {
             panic!("Expected application");
@@ -499,19 +527,18 @@ mod test {
                 vnil->Vec(E,zero),
                 vcons(n:Nat,E,Vec(E,n))->Vec(E,S(n))
             }",
-            "data Vec  (  E : Type ) [ Nat ] {
-                vnil -> Vec ( E, zero ),
-                vcons ( n : Nat , E , Vec( E , n ) ) -> Vec ( E , S ( n ) )
+            "data Vec(  E : Type )[ Nat ] {
+                vnil -> Vec( E, zero ),
+                vcons( n : Nat , E , Vec( E , n ) ) -> Vec( E , S( n ) )
             }"
         ];
         prepare_state!(interner, state);
 
         inputs
             .iter()
-            .for_each(|i| {
-                let result = data_decl().parse_with_state(i, &mut state);
+            .for_each(|input| {
+                let result = data_decl().parse_with_state(input, &mut state);
 
-                println!("\n{}\n", &i[87..90]);
                 println!("{:?}", result);
 
                 assert!(!result.has_errors());
@@ -525,7 +552,7 @@ mod test {
                 {
                     let FullArg { name, typ } = &params[0].inner;
                     assert_eq!(state.resolve(&name), "E");
-                    assert_ident(typ, "Type", &mut state);
+                    assert_universe(&typ, UniId::ZERO);
                 }
                 assert_eq!(indices.len(), 1);
                 {
@@ -687,7 +714,7 @@ mod test {
     fn parse_fun_decl_with_bindings() {
         let inputs = vec![
             "fun add(n:Nat,m:Nat)->Nat{let a=n;let b=m;add(a,b)}",
-            "fun add ( n : Nat , m : Nat ) -> Nat { let a = n ; let b = m ; add ( a , b ) }",
+            "fun add( n : Nat , m : Nat ) -> Nat { let a = n ; let b = m ; add( a , b ) }",
             "fun add(n: Nat, m: Nat) -> Nat {
                 let a=n;
                 let b=m;
@@ -903,7 +930,7 @@ mod test {
     fn parse_lambda_expr() {
         let inputs = vec![
             "|x:Nat,y:Nat|->Nat{add(x,y)}",
-            "| x : Nat , y : Nat | -> Nat { add ( x , y ) }",
+            "| x : Nat , y : Nat | -> Nat { add( x , y ) }",
             "|x: Nat, y: Nat| -> Nat { add(x, y) }",
         ];
 

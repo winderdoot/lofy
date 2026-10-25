@@ -175,7 +175,7 @@ mod test_collection {
             .map(|s| ctx.interner.resolve(&s).to_string())
             .collect::<Vec<_>>();
 
-        let expected = vec!["Succ", "Zero", "add1", "global", "add2", "some_sym", "Natty", "z", "Type", "Nat", "Vec", "Z", "S", "add", "mul"];
+        let expected = vec!["Succ", "Zero", "add1", "global", "add2", "some_sym", "Natty", "z", "Nat", "Vec", "Z", "S", "add", "mul"];
         assert_eq!(symbols.len(), expected.len());
         
         expected
