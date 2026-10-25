@@ -31,18 +31,22 @@ impl Ctx {
         self.define(name, fun_val, fun_typ_val)
     }
 
-    fn match_expr_to_data_type(&mut self, target: &Spanned<Expr>, ct_global: GlobalId, params: &[Symbol]) -> Result<CoreExpr, LofyError> {
+    fn match_expr_to_data_type(
+        &mut self, target: &Spanned<Expr>, 
+        ct_global: GlobalId, 
+        params: &[Symbol],
+        indices_num: usize
+    ) -> Result<CoreExpr, LofyError> {
         let target_out = self.check(target, Val::universe())?;
         let target_val = target_out.eval(self.as_env());
         let target_ret = target_val.read_back(self, &Val::universe());
-        // TODO: investigate if target_ret can be different from target_out in any circumstances
 
         /* We have to ensure that:
          * 1. The expression returned by a DC is a Type
          * 2. The expressions value is a neutral application of the TC or a Global
          * Note: Ctx::check already ensures that the types of the values
          * in the application are correct. We still need to check that each 
-         * argument that corresponds to a parameter is excatly the same as
+         * argument that corresponds to a parameter is exactly the same as
          * in the declaration of the type. */   
         
         let ValKind::Neut { typ: _, neut } = target_val.as_ref() else {
@@ -82,6 +86,7 @@ impl Ctx {
                 names: self.get_names()
             }.into());
         };
+
         if *glob != ct_global {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
@@ -90,7 +95,8 @@ impl Ctx {
                 names: self.get_names()
             }.into());
         }
-        if args.len() != params.len() {
+
+        if args.len() != params.len() + indices_num {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
                 expected: format!("'{}' parameters", params.len()),
@@ -228,7 +234,7 @@ impl Ctx {
                         let target = target
                             .as_ref()
                             .map(|target| {
-                                ctx.match_expr_to_data_type(target, tconstr_glob, &param_names)
+                                ctx.match_expr_to_data_type(target, tconstr_glob, &param_names, indices.len())
                             })
                             /* If not, get it by taking the value of the type constructor
                             * and applying a list of it's parameters to itself */

@@ -85,7 +85,7 @@ impl TypeChecker for Ctx {
                             elaborated_args.push(elab_arg.clone());
                             let eval_arg = elab_arg.eval(self.as_env());
                             let clos_result = range.apply(&[eval_arg]);
-                            if i - 1 == args.len() {
+                            if i == args.len() - 1 {
                                 final_type = Some(clos_result.read_back(self, &Val::universe()));
                             } else {
                                 working_type = clos_result.clone();
