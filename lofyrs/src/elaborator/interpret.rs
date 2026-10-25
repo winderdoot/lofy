@@ -250,9 +250,15 @@ impl Ctx {
                                     })
                                     .collect::<Vec<_>>();
                                 
-                                let target_val = Val::neut(Val::universe(), Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params)));
-                                let target_out = target_val.read_back(ctx, &Val::universe());
-                                
+                                let target_val = if param_names.is_empty() {
+                                    Val::neut(Val::universe(), Neut::global(tconstr_glob))
+                                } else {
+                                    Val::neut(
+                                        Val::universe(), 
+                                        Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params))
+                                    )
+                                };
+                                let target_out = target_val.read_back(ctx, &Val::universe());     
                                 Ok(target_out)
                             })?;
 
