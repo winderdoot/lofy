@@ -5,6 +5,7 @@ use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::universe_id::UniId;
 use crate::elaborator::context::LofyBuiltin;
 use crate::common::interner::Symbol;
+use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::evaluation::value::ValKind;
 use crate::elaborator::read_back::ReadBackType;
 use crate::parsing::ast::{AnonArg, RawExpr, FullArg, LetDecl};
@@ -195,11 +196,13 @@ impl TypeChecker for Ctx {
 
     fn check_type(&mut self, e: &Spanned<RawExpr>) -> Result<Type<Expr>, LofyError> {
         let synthed = self.synth(e)?;
-        let inner_val = synthed.inner.eval(self.as_env());
-        let Some(uni_id) = self.get_uni(&inner_val) else {
+
+        let typ_val = synthed.typ.eval(self.as_env());
+        let ValKind::Universe(i) = typ_val.as_ref() else {
             return Err(TypeError::ExpectedType { span: e.span, names: self.get_names() }.into())
         };
-        Ok(Type::new(synthed.inner, uni_id))
+
+        Ok(Type::new(synthed.inner, *i))
     }
     
     fn get_uni(&mut self, t: &Val) -> Option<UniId>  {
@@ -362,6 +365,7 @@ impl Ctx {
     pub fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Type<Val>], range: &Type<Expr>) -> Val {
         let last_arg = arg_types.last().unwrap();
 
+        /* THIS is potentially wrong (fold). Because when we elaborate the outer Fun we should "undefine" the more nested arguments */
         let inner_pitype = Val::pi_type( 
             last_arg.inner.clone(),
             last_arg.uni,
@@ -394,7 +398,7 @@ impl Ctx {
         let prev_env = self.as_env().to_vec();
 
         /* Begin new scope and introduce all function arguments, checking their types */
-        self.with_scope(|ctx| {
+        let (lambda_expr, fun_type_val) = self.with_scope(|ctx| -> Result<(Expr, Val), LofyError> {
             let mut arg_types = vec![];
             for spanned_arg in args {
                 let Spanned { inner: arg, span: _ } = spanned_arg;
@@ -451,14 +455,18 @@ impl Ctx {
             };
 
             /* If PiType not yet calculated, get it out of the function body */
-            let fun_type = fun_type.unwrap_or(ctx.calc_fun_type(&prev_env, &arg_types, &out_body_typ)).read_back_type(ctx);
+            let fun_type_val = fun_type.unwrap_or(ctx.calc_fun_type(&prev_env, &arg_types, &out_body_typ));
 
             /* Here we exit the function declaration scope.
-            * fun_typ still uses indices that belong to this scope, but it's built up by
-            * nesting closures that bind to those indices, so the resulting values are meaningfull. */
-            // self.exit_scope()
-            Ok(Typed::with_type(lambda_expr, fun_type))
-        })
-
+            * fun_type_val still uses indices that belong to this scope, but it's built up by
+            * nesting closures that bind to those indices, so the resulting values are meaningful. */
+            
+            Ok((lambda_expr, fun_type_val))
+        })?;
+        
+        /* This read_back needs to be outside of the function declaration scope.
+         * This is because reading back the type assumes nothing and introduces 
+         * fresh binders on the fly. */
+        Ok(Typed::with_type(lambda_expr, fun_type_val.read_back_type(self)))
     }
 }
