@@ -308,12 +308,15 @@ impl Ctx {
 
                 if let Some(name) = name {
                     ctx.define_neut(name, arg_typ.clone())?;
+                } else {
+                    ctx.define_neut_fresh(arg_typ.clone());
                 }
                 
                 arg_types.push(out_arg_type);
             }
 
             let range = ctx.check_type(target)?;
+            /* Todo: Eval range here and in the fold? */
 
             let inner_uni = UniId::max(max_i, range.uni);
             let inner = Expr::PiType {
