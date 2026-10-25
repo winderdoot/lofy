@@ -60,6 +60,7 @@ fn run_interactive() -> Result<()> {
     let mut multi_line = false;
 
     let mut ctx = Ctx::default();
+    ctx.load_lofy_file("lofy_lib/only_data.lofy");
 
     for res in std::io::stdin().lines() {
         let line = res?;

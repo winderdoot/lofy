@@ -2,7 +2,7 @@ use crate::{elaborator::{context::Ctx, symbol_order::SymbolTable}, parsing::ast:
 
 // error handling will be done properly after mergin with error handling branch
 impl Ctx {
-    pub fn load_std_lib(&mut self, path: &str) {
+    pub fn load_lofy_file(&mut self, path: &str) {
         let prog = std::fs::read_to_string(path).unwrap();
         
         let ast = RawAst::from_source(&prog, self).unwrap();
