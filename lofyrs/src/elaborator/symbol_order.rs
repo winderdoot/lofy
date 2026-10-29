@@ -93,7 +93,7 @@ impl<'a> SymbolCollector<'a> {
 
                 self.stack.push(Action::ProcessExpr(exp));
             },
-            RawExpr::PiType { args, target } => {
+            RawExpr::PiType { args, range: target } => {
                 self.stack.push(Action::TruncLocals(locals.len()));
                 self.stack.push(Action::ProcessExpr(target));
                 args
@@ -116,8 +116,8 @@ impl<'a> SymbolCollector<'a> {
             //         self.stack.push(Action::PushLocal(symbol.inner));
             //     }
             // },
-            RawExpr::Match { target, branches } => self.process_match(target, branches, locals),
-            RawExpr::Lambda { args, target, body } => {
+            RawExpr::Match { range: target, branches } => self.process_match(target, branches, locals),
+            RawExpr::Lambda { args, range: target, body } => {
                 self.process_lambda(args, target.as_ref().map(|t| &t.inner), body, locals)
             }
             RawExpr::Pair { fst, snd } => {
@@ -266,7 +266,7 @@ impl<'a> SymbolTableCtx<'a> {
             .map(|m| &m.inner)
             .for_each(|m| {
                 let prev_locals = self.locals.len();
-                let DataMaker { name: _, args, target } = m;
+                let DataMaker { name: _, args, range: target } = m;
                 args
                     .iter()
                     .map(|a| &a.inner)
@@ -297,7 +297,7 @@ impl<'a> SymbolTableCtx<'a> {
     }
 
     fn process_fun_decl(&mut self, decl: &'a FunDecl, span: SimpleSpan) {
-        let FunDecl { name, args, target, body } = decl;
+        let FunDecl { name, args, range: target, body } = decl;
         let new_def = with_span(Definition::Fun(decl), &span);
 
         self.try_insert_unique(name, new_def);

@@ -493,7 +493,7 @@ mod test {
         assert!(result.has_output());
         let output = result.unwrap();
 
-        let RawExpr::PiType { args, target } = output.inner else {
+        let RawExpr::PiType { args, range } = output.inner else {
             panic!("Expected PiType");
         };
 
@@ -503,7 +503,7 @@ mod test {
         assert_eq!(state.resolve(&args[1].name.unwrap()), "n");
         assert_ident(&args[1].typ, "Nat", &mut state);
 
-        let RawExpr::Application { exp, args } = target.inner else {
+        let RawExpr::Application { exp, args } = range.inner else {
             panic!("Expected application");
         };
         let RawExpr::Ident(vec) = exp.inner else {
@@ -560,7 +560,7 @@ mod test {
                 }
                 assert_eq!(makers.len(), 2);
                 {
-                    let DataMaker { name, args, target } = &makers[0].inner;
+                    let DataMaker { name, args, range: target } = &makers[0].inner;
                     assert_eq!(state.resolve(&name), "vnil");
                     assert_eq!(args.len(), 0);
                     let RawExpr:: Application { exp, args } = target.clone().unwrap().inner else {
@@ -572,7 +572,7 @@ mod test {
                     assert_ident(&args[1], "zero", &mut state);
                 }
                 {
-                    let DataMaker { name, args, target } = &makers[1].inner;
+                    let DataMaker { name, args, range: target } = &makers[1].inner;
                     assert_eq!(state.resolve(&name), "vcons");
                     assert_eq!(args.len(), 3);
                     {
@@ -656,14 +656,14 @@ mod test {
         assert_eq!(makers.len(), 2);
 
         {
-            let DataMaker { name, args, target } = &makers[0].inner;
+            let DataMaker { name, args, range: target } = &makers[0].inner;
             assert_eq!(args.len(), 0);
             assert_eq!(state.resolve(name), "true");
             assert_matches!(target, None);
         }
 
         {
-            let DataMaker { name, args, target } = &makers[1].inner;
+            let DataMaker { name, args, range: target } = &makers[1].inner;
             assert_eq!(state.resolve(name), "false");
             assert_eq!(args.len(), 0);
             assert_matches!(target, None);
@@ -698,7 +698,7 @@ mod test {
         let LetDecl { name, typ, def } = result.unwrap().inner;
         assert_eq!(state.resolve(&name), "ident_name");
 
-        let RawExpr::PiType { args, target } = typ.clone().unwrap().inner else {
+        let RawExpr::PiType { args, range: target } = typ.clone().unwrap().inner else {
             panic!("Expected PiType");
         };
         assert_eq!(args.len(), 1);
@@ -729,7 +729,7 @@ mod test {
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let RawItem::Fun(FunDecl { name, args, target, body: def }) = result.unwrap().inner else {
+            let RawItem::Fun(FunDecl { name, args, range: target, body: def }) = result.unwrap().inner else {
                 panic!("Expected Fun");
             };
 
@@ -803,7 +803,7 @@ mod test {
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let RawExpr::Match { target, branches } = result.unwrap().inner else {
+            let RawExpr::Match { range: target, branches } = result.unwrap().inner else {
                 panic!();
             };
             assert_ident(&target, "vec", &mut state);
@@ -865,7 +865,7 @@ mod test {
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let RawExpr::Match { target, branches } = result.unwrap().inner else {
+            let RawExpr::Match { range: target, branches } = result.unwrap().inner else {
                 panic!();
             };
             assert_ident(&target, "vec", &mut state);
@@ -938,7 +938,7 @@ mod test {
             prepare_state!(interner, state);
             let result = lambda_expr(expr().boxed()).parse_with_state(i, &mut state);
 
-            let RawExpr::Lambda { args, target, body } = result.unwrap().inner else {
+            let RawExpr::Lambda { args, range: target, body } = result.unwrap().inner else {
                 panic!();
             };
             assert_eq!(args.len(), 2);
@@ -1077,7 +1077,7 @@ mod test {
         assert_matches!(bind.typ, None);
         assert_num(&bind.def, 1, &mut state);
 
-        let RawItem::Fun(FunDecl { name, args, target, body }) = &declarations[1].inner else {
+        let RawItem::Fun(FunDecl { name, args, range: target, body }) = &declarations[1].inner else {
             panic!();
         };
         assert_eq!(state.resolve(&name), "zero");

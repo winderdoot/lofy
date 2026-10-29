@@ -44,7 +44,7 @@ impl<'a> ErrorReporter<'a> {
                 self.show_error(&msg, vec![Some(span)])
             },
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
-            TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr, names: _ } => self.show_error(&msg, vec![Some(data_constr)]),
+            TypeError::DataConstructorReturnTypeMissing { span, names: _ } => self.show_error(&msg, vec![Some(span)]),
             TypeError::ExpectedType { span, names: _ } => self.show_error(&msg, vec![Some(span)]),
         }
     }

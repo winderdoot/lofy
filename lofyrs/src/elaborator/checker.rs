@@ -113,11 +113,11 @@ impl TypeChecker for Ctx {
                     Ok(expr_out)
                 })
             },
-            RawExpr::PiType { args, target } => {
-                self.synth_pi_type(args, target)
+            RawExpr::PiType { args, range } => {
+                self.synth_pi_type(args, range)
             },
-            RawExpr::Lambda { args, target, body } => {
-                Ok(self.synth_fun(None, args, target.as_deref(), body, false)?)
+            RawExpr::Lambda { args, range, body } => {
+                Ok(self.synth_fun(None, args, range.as_deref(), body, false)?)
             },
             RawExpr::Application { exp, args } => {
                 let rator: Typed<Expr> = self.synth(exp)?;
@@ -147,7 +147,7 @@ impl TypeChecker for Ctx {
                 Ok(Typed::with_type(inner, final_type))
             },
             RawExpr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
-            RawExpr::Match { target: _, branches: _ } => todo!()
+            RawExpr::Match { range: _, branches: _ } => todo!()
         }
     }
 
@@ -291,7 +291,7 @@ impl Ctx {
     fn synth_pi_type(
             &mut self,
             args: &Vec<Spanned<AnonArg>>,
-            target: &Spanned<RawExpr>
+            range: &Spanned<RawExpr>
         ) -> Result<Typed<Expr>, LofyError> {
         self.with_scope(|ctx| {
 
@@ -315,7 +315,7 @@ impl Ctx {
                 arg_types.push(out_arg_type);
             }
 
-            let range = ctx.check_type(target)?;
+            let range = ctx.check_type(range)?;
             /* Todo: Eval range here and in the fold? */
 
             let inner_uni = UniId::max(max_i, range.uni);
@@ -394,7 +394,7 @@ impl Ctx {
         &mut self,
         name: Option<&Spanned<Symbol>>,
         args: &Vec<Spanned<FullArg>>,
-        target: Option<&Spanned<RawExpr>>,
+        range: Option<&Spanned<RawExpr>>,
         body: &Spanned<RawExpr>,
         is_recursive: bool
     ) -> Result<Typed<Expr>, LofyError> {
@@ -417,12 +417,12 @@ impl Ctx {
             }
 
             /* If function provides a return type hint, check that it's a 'Type'. */
-            let out_target = target
+            let out_range = range
                 .map(|t| ctx.check_type(t))
                 .transpose()?;
             
             /* If return type is available, then calculate function type as a nested Val::PiType */
-            let fun_type = out_target.as_ref().map(|t| ctx.calc_fun_type(&prev_env, &arg_types, t));
+            let fun_type = out_range.as_ref().map(|t| ctx.calc_fun_type(&prev_env, &arg_types, t));
             
             /* If function is recursive then we need to introduce it's symbol as a neutral Ind.
             * We do so after the last argument, so that we can evaluate the type of the recusrive function.
@@ -435,14 +435,14 @@ impl Ctx {
             
             /* If there is a type hint we type check the body against it,
             * if not, we have to synthesize the type of the body */
-            let Typed { typ: out_body_typ, inner: out_body } = out_target
+            let Typed { typ: out_body_typ, inner: out_body } = out_range
                 .map(|out_t| {
                     let typ_val = out_t.eval(ctx.as_env());
                     ctx
                         .check(body, &typ_val)
                         .map(|body| {
-                            let out_target = typ_val.read_back_type(ctx);
-                            Typed::with_type(body, out_target)
+                            let out_range = typ_val.read_back_type(ctx);
+                            Typed::with_type(body, out_range)
                         })
                 })
                 .unwrap_or(ctx.synth(body))?;
