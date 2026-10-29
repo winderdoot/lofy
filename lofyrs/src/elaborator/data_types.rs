@@ -1,8 +1,28 @@
 use std::collections::HashMap;
 
-use crate::common::interner::Symbol;
+use crate::{common::interner::Symbol, elaborator::{checker::Type, evaluation::value::Val}};
 
 pub type GlobalId = usize;
+
+pub struct CtrInfo {
+    name: Symbol,
+    def: Val,
+    typ: Val,
+    global: GlobalId
+}
+
+pub struct TypeCtr {
+    info: CtrInfo,
+    params: Vec<Type<Val>>,
+    indices: Vec<Type<Val>>
+}
+
+pub struct DataCtr {
+    info: CtrInfo,
+    params: Vec<Type<Val>>,
+    fields: Vec<Type<Val>>
+}
+
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TypeConstr {

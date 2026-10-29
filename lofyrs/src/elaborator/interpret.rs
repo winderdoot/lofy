@@ -5,7 +5,7 @@ use crate::common::interner::*;
 use crate::common::universe_id::UniId;
 use crate::elaborator::context::Ctx;
 use crate::elaborator::core_ast::ExprToString;
-use crate::elaborator::globals::{GlobalId};
+use crate::elaborator::data_types::{GlobalId};
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{core_ast::Expr, checker::*, errors::*, read_back::{ReadBackVal}};
@@ -132,6 +132,17 @@ impl Ctx {
         }
     }
 
+    /* 
+        1. Save information about the TCtr
+        2. Parse each DCtr
+           - Check each field
+             - Get it's type
+             - Check for soundness
+             - If sound, calculate universe level (can save as 0 if it refers to TCtr soundly)
+        3. After all DCtr checked, calculate TCtr instance universe level
+        4. Then exit scope, redefine the TCtr with the proper universe level
+        5. Redefine each DCtr again, using the proper TCtr definiton
+     */
     pub fn parse_data_decl(&mut self, decl: &DataDecl, span: SimpleSpan) -> Result<(), LofyError> {
         let DataDecl { name, params, indices, makers } = decl;
         let prev_env = self.as_env().to_vec();
@@ -151,6 +162,7 @@ impl Ctx {
 
             let mut arg_types = vec![];
             let mut param_names = vec![];
+            let mut param_types = vec![];
             /* Introduce all parameters and check their types */
             for spanned_arg in params {
                 let Spanned { inner: arg, span: _ } = spanned_arg;
@@ -160,8 +172,10 @@ impl Ctx {
 
                 ctx.define_neut(arg_name, arg_typ_val.clone())?;
 
-                arg_types.push(Type::new(arg_typ_val, out_arg_type.uni));
-                param_names.push(arg_name.inner);
+                let typ = Type::new(arg_typ_val, out_arg_type.uni);
+                arg_types.push(typ.clone());
+                param_types.push(typ);
+                param_names.push(arg_name);
             }
             /* Indices are not brought into scope, but still need their types checked */
             for arg_typ in indices {
@@ -202,8 +216,16 @@ impl Ctx {
             for maker in makers {
                 let DataMaker { name: maker_name, args, target } = &**maker;
                 
-                if args.is_empty() {
-                    /* FIX THIS for vnil(E) */
+                if args.is_empty() && params.is_empty() {
+                    if let None = target.as_ref() && !indices.is_empty() {
+                        return Err(TypeError::DataMakerReturnTypeMissing {
+                            whole: span,
+                            type_constr: name.span,
+                            data_constr: maker_name.span,
+                            names: ctx.get_names()
+                        }.into())
+                    }
+
                     let dconstr_glob = ctx.globals.define(**maker_name);
                     let dconstr_typ = Val::neut(Val::universe(UniId::ZERO), Neut::global(tconstr_glob));
                     let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
@@ -217,7 +239,12 @@ impl Ctx {
                     /* Each data constructor has it's own scope for
                     * introducing new binders */
                     ctx.with_scope(|ctx| -> Result<(), LofyError> {
-                        let mut maker_arg_types = vec![];
+                        let mut maker_arg_types = param_types.clone();
+                        // TODO: is this even needed?
+                        // TODO: is it good idea to have original spans here? Alternative: define_neut_fresh
+                        for (name, typ) in param_names.iter().zip(&param_types) {
+                            ctx.define_neut(*name, typ.inner.clone())?;
+                        }
 
                         /* If an argument is named then we introduce it into scope,
                         * collect the type anyway. */
@@ -238,7 +265,13 @@ impl Ctx {
                         let target = target
                             .as_ref()
                             .map(|target| {
-                                ctx.match_expr_to_data_type(target, tconstr_glob, &param_names, indices.len())
+                                ctx.match_expr_to_data_type(
+                                    target, 
+                                    tconstr_glob, 
+                                    &param_names.iter()
+                                        .map(|x| { x.inner })
+                                        .collect::<Vec::<Symbol>>(), indices.len()
+                                    )
                             })
                             /* If not, get it by taking the value of the type constructor
                             * and applying a list of it's parameters to itself */
@@ -255,7 +288,7 @@ impl Ctx {
                                 let tc_typed_params = param_names 
                                     .iter()
                                     .map(|name| {
-                                        let i = ctx.sym_to_ind(*name).unwrap();
+                                        let i = ctx.sym_to_ind(name.inner).unwrap();
                                         let typ = ctx.typ(i);
                                         Typed::new(ctx.def(i), typ.clone(), ctx.expect_uni(&typ))
                                     })
@@ -380,16 +413,15 @@ impl Ctx {
             .expressions
             .into_iter()
             .map(|e| {
-                let env = self.rc_env();
                 /* This is sad. Fix this? (;_;) */
                 let cloned = Spanned { inner: e.inner.clone(), span: e.span };
 
                 match self.synth(&cloned) {
                     Ok(Typed { typ, inner: exp }) => {
 
-                        let typ_val = typ.eval(&env);
+                        let typ_val = typ.eval(self.as_env());
                         let typ_out = typ_val.read_back_type(self);
-                        let exp_out = exp.eval(&env).read_back(self, &typ_val);
+                        let exp_out = exp.eval(self.as_env()).read_back(self, &typ_val);
 
                         println!("{}: {}", exp_out.to_string(&self.get_names()), typ_out.to_string(&self.get_names()));
 

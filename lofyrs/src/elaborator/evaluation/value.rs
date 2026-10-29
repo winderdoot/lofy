@@ -3,7 +3,7 @@
 
 use std::{rc::Rc, slice};
 
-use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type, TypeChecker, Typed}, context::{Ctx, Env}, core_ast::Expr, evaluation::closure::Closure, globals::GlobalId}};
+use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type, TypeChecker, Typed}, context::{Ctx, Env}, core_ast::Expr, evaluation::closure::Closure, data_types::GlobalId}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Represents all forms of values present in the runtime.
