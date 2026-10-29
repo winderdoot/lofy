@@ -6,7 +6,7 @@ use std::rc::Rc;
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
 use crate::elaborator::checker::Type;
-use crate::elaborator::globals::{Globals};
+use crate::elaborator::data_types::{Globals};
 use crate::elaborator::{errors::*};
 use crate::parsing::{ast::*};
 use crate::elaborator::evaluation::{value::*};

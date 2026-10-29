@@ -1,3 +1,5 @@
+use std::fmt::format;
+
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
@@ -94,7 +96,9 @@ impl ErrorMessage for TypeError {
                 format!("Expected {}, got {}", expected.to_string(names), got.to_string(names))
             },
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
-            TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _, names: _ } => todo!(),
+            TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _, names: _ } => {
+                format!("Data contructor missing return type")
+            },
             TypeError::ExpectedType { span: _ , names: _} => {
                 format!("{pref} Expected a type here")
             }

@@ -10,7 +10,7 @@ pub mod context;
 
 pub mod read_back;
 pub mod checker;
-pub mod globals;
+pub mod data_types;
 
 pub mod evaluation;
 pub mod interpret;
