@@ -5,7 +5,7 @@ use crate::common::interner::*;
 use crate::common::universe_id::UniId;
 use crate::elaborator::context::Ctx;
 use crate::elaborator::core_ast::ExprToString;
-use crate::elaborator::data_types::{GlobalId};
+use crate::elaborator::data_types::{DataConstructor, GlobalId, TypeConstructor};
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{core_ast::Expr, checker::*, errors::*, read_back::{ReadBackVal}};
@@ -24,7 +24,7 @@ impl Ctx {
     }
 
     pub fn parse_fun_decl(&mut self, decl: &FunDecl, _span: SimpleSpan, is_recursive: bool) -> Result<(), LofyError> {
-        let FunDecl { name, args, target, body } = decl;
+        let FunDecl { name, args, range: target, body } = decl;
         let Typed { typ: fun_typ, inner } = self.synth_fun(Some(name), args, Some(target), body, is_recursive)?;
 
         let fun_val = inner.eval(self.as_env());
@@ -33,7 +33,7 @@ impl Ctx {
         self.define(name, fun_val, fun_typ_val)
     }
 
-    fn match_expr_to_data_type(
+    pub fn match_expr_to_data_type(
         &mut self, target: &Spanned<RawExpr>, 
         ct_global: GlobalId, 
         params: &[Symbol],
@@ -143,225 +143,36 @@ impl Ctx {
         4. Then exit scope, redefine the TCtr with the proper universe level
         5. Redefine each DCtr again, using the proper TCtr definiton
      */
-    pub fn parse_data_decl(&mut self, decl: &DataDecl, span: SimpleSpan) -> Result<(), LofyError> {
-        let DataDecl { name, params, indices, makers } = decl;
-        let prev_env = self.as_env().to_vec();
+    pub fn parse_data_decl(&mut self, decl: &DataDecl) -> Result<(), LofyError> {
+        let (tc, dcs) = self.with_scope(|ctx| {
+            let tc = TypeConstructor::from_decl(ctx, decl)?;
+            ctx.define(&tc.base.name, tc.base.def.clone(), tc.base.typ.clone())?;
 
-        struct DatatypeInfo<'a> {
-            tconstr_val: Val,
-            tconstr_typ: Val,
-            tconstr_glob: GlobalId,
-            maker_globs: Vec<GlobalId>,
-            maker_vals: Vec<Val>,
-            maker_types: Vec<Val>,
-            maker_names: Vec<&'a Spanned<Symbol>>
-        }
+            let (dcs, dc_errors): (Vec<_>, Vec<_>) = decl.makers
+                .iter()
+                .map(|maker| {
+                    DataConstructor::from_decl(ctx, &tc, maker)
+                })
+                .partition(|res| res.is_ok());
 
-        /* Begin new scope and go over all parameters/indices, checking their types */
-        let result = self.with_scope(|ctx| -> Result<DatatypeInfo, LofyError> {
-
-            let mut arg_types = vec![];
-            let mut param_names = vec![];
-            let mut param_types = vec![];
-            /* Introduce all parameters and check their types */
-            for spanned_arg in params {
-                let Spanned { inner: arg, span: _ } = spanned_arg;
-                let FullArg { name: arg_name, typ: arg_typ } = arg;
-                let out_arg_type = ctx.check_type(arg_typ)?;
-                let arg_typ_val = out_arg_type.eval(ctx.as_env());
-
-                ctx.define_neut(arg_name, arg_typ_val.clone())?;
-
-                let typ = Type::new(arg_typ_val, out_arg_type.uni);
-                arg_types.push(typ.clone());
-                param_types.push(typ);
-                param_names.push(arg_name);
-            }
-            /* Indices are not brought into scope, but still need their types checked */
-            for arg_typ in indices {
-                let out_arg_type = ctx.check_type(arg_typ)?;
-                let arg_typ_val = out_arg_type.eval(ctx.as_env());
-                
-                arg_types.push(Type::new(arg_typ_val, out_arg_type.uni));
+            if !dc_errors.is_empty() {
+                return Err(LofyError::Many(dc_errors.into_iter().map(Result::unwrap_err).collect()));
             }
 
-            let tconstr_glob = ctx.globals.define(**name);
-            let tconstr_typ = if !arg_types.is_empty() {
-                /* TODO: Algorithm to calculate universe of the tconstr application */
-                ctx.calc_fun_type(&prev_env, &arg_types, &Type::new(Expr::Universe(UniId::ZERO), UniId::ONE))
-            } else {
-                Val::universe(UniId::ZERO)
-            };
-            let tconstr_val = Val::neut(tconstr_typ.clone(), Neut::global(tconstr_glob));
+            let dcs = dcs.into_iter().map(Result::unwrap).collect::<Vec<_>>();
 
-            /* Temporarily insert the type constructor into context.
-            * This is so that individual data constructors can make use of
-            * it's type and value. It will be dropped with the declaration scope
-            * and reintroduced later. The data constructors don't mind this as the type and value
-            * will remain consistent with the new definitions that happen at the end of this function. */
-
-            ctx.define(name, tconstr_val.clone(), tconstr_typ.clone())?;
-
-            /* Save an environment that will be used to define data maker function types.
-            * It contains the De Brujin Index of the data type definition. */
-            let dt_env = ctx.rc_env();
-
-            /* Save types and values for all data constructors. They will be properly defined,
-            * once we exit the declaration scope. */
-            let mut maker_globs = vec![];
-            let mut maker_types = vec![];
-            let mut maker_vals = vec![];
-            let mut maker_names = vec![];
-
-            for maker in makers {
-                let DataMaker { name: maker_name, args, target } = &**maker;
-                
-                if args.is_empty() && params.is_empty() {
-                    if let None = target.as_ref() && !indices.is_empty() {
-                        return Err(TypeError::DataMakerReturnTypeMissing {
-                            whole: span,
-                            type_constr: name.span,
-                            data_constr: maker_name.span,
-                            names: ctx.get_names()
-                        }.into())
-                    }
-
-                    let dconstr_glob = ctx.globals.define(**maker_name);
-                    let dconstr_typ = Val::neut(Val::universe(UniId::ZERO), Neut::global(tconstr_glob));
-                    let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
-
-                    /* Save information about each data constructor so that they can be remade after we exit the declaration scope. */
-                    maker_globs.push(dconstr_glob);
-                    maker_types.push(dconstr_typ);
-                    maker_vals.push(dconstr_val);
-                    maker_names.push(maker_name);
-                } else {
-                    /* Each data constructor has it's own scope for
-                    * introducing new binders */
-                    ctx.with_scope(|ctx| -> Result<(), LofyError> {
-                        let mut maker_arg_types = param_types.clone();
-                        // TODO: is this even needed?
-                        // TODO: is it good idea to have original spans here? Alternative: define_neut_fresh
-                        for (name, typ) in param_names.iter().zip(&param_types) {
-                            ctx.define_neut(*name, typ.inner.clone())?;
-                        }
-
-                        /* If an argument is named then we introduce it into scope,
-                        * collect the type anyway. */
-                        for arg in args {
-                            let Spanned { inner, span: _ } = arg;
-                            let AnonArg { name, typ } = inner;
-                            let out_arg_type = ctx.check_type(typ)?;
-                            let arg_typ_val = out_arg_type.eval(ctx.as_env());
-
-                            if let Some(name) = name {
-                                ctx.define_neut(name, arg_typ_val.clone())?;
-                            }
-
-                            maker_arg_types.push(Type::new(arg_typ_val, out_arg_type.uni));
-                        }
-
-                        /* If provided, get the returned type of the data constructor */
-                        let target = target
-                            .as_ref()
-                            .map(|target| {
-                                ctx.match_expr_to_data_type(
-                                    target, 
-                                    tconstr_glob, 
-                                    &param_names.iter()
-                                        .map(|x| { x.inner })
-                                        .collect::<Vec::<Symbol>>(), indices.len()
-                                    )
-                            })
-                            /* If not, get it by taking the value of the type constructor
-                            * and applying a list of it's parameters to itself */
-                            .unwrap_or_else(|| -> Result<Type<Expr>, LofyError> {
-                                if !indices.is_empty() {
-                                    return Err(TypeError::DataMakerReturnTypeMissing {
-                                        whole: span,
-                                        type_constr: name.span,
-                                        data_constr: maker_name.span,
-                                        names: ctx.get_names()
-                                    }.into())
-                                }
-                                
-                                let tc_typed_params = param_names 
-                                    .iter()
-                                    .map(|name| {
-                                        let i = ctx.sym_to_ind(name.inner).unwrap();
-                                        let typ = ctx.typ(i);
-                                        Typed::new(ctx.def(i), typ.clone(), ctx.expect_uni(&typ))
-                                    })
-                                    .collect::<Vec<_>>();
-                                
-                                let target_val = if param_names.is_empty() {
-                                    Val::neut(Val::universe(UniId::ZERO), Neut::global(tconstr_glob))
-                                } else {
-                                    Val::neut(
-                                        Val::universe(UniId::ZERO), 
-                                        Neut::app(Neut::global(tconstr_glob), Rc::from(tc_typed_params))
-                                    )
-                                };
-                                let target_out = target_val.read_back_type(ctx);     
-                                Ok(target_out)
-                            })?;
-
-                        /* Create the type signature of the data constructor, prepending parameters from 
-                            * the top of the data type declaration. */
-                        let dconstr_glob = ctx.globals.define(**maker_name);
-                        let dconstr_typ = ctx.calc_fun_type(&dt_env, &maker_arg_types, &target);
-                        let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
-
-                        /* Save information about each data constructor so that they can be remade after we exit the declaration scope. */
-                        maker_globs.push(dconstr_glob);
-                        maker_types.push(dconstr_typ);
-                        maker_vals.push(dconstr_val);
-                        maker_names.push(maker_name);
-                        
-                        Ok(())
-                    })?;
-                }
-            }
-
-            Ok(DatatypeInfo { 
-                tconstr_val, 
-                tconstr_typ, 
-                tconstr_glob, 
-                maker_globs, 
-                maker_vals, 
-                maker_types,
-                maker_names
-            })
+            Ok((tc, dcs))
         })?;
 
-        let DatatypeInfo { 
-            tconstr_val,
-            tconstr_typ,
-            tconstr_glob,
-            maker_globs,
-            maker_vals,
-            maker_types,
-            maker_names 
-        } = result;
-
         /* Redefine type constructor */
-        self.define(name, tconstr_val, tconstr_typ)?;
-        self.globals.add_type_constructor(tconstr_glob, maker_globs);
-        
-        let errs = maker_names
-            .into_iter()
-            .zip(maker_vals)
-            .zip(maker_types)
-            .filter_map(|((name, val), typ)| {
-                self.define(name, val, typ).err()
-            })
-            .collect::<Vec<_>>();
-    
-        if !errs.is_empty() {
-            Err(LofyError::Many(errs))
-        } else {
-            Ok(())
+        self.define(&tc.base.name, tc.base.def, tc.base.typ)?;
+        // self.globals.add_type_constructor(tconstr_glob, maker_globs);
+
+        for dc in dcs {
+            self.define(&dc.base.name, dc.base.def, dc.base.typ)?;
         }
+
+        Ok(())
     }
 
     pub fn parse_definitions(&mut self, symbols: &SymbolTable) -> Result<(), LofyError> {
@@ -388,7 +199,7 @@ impl Ctx {
                         }
                         self.parse_fun_decl(fun_decl, def.span, is_recursive)
                     },
-                    Definition::Data(data_decl) => self.parse_data_decl(data_decl, def.span),
+                    Definition::Data(data_decl) => self.parse_data_decl(data_decl),
                 };
 
                 Some(res)

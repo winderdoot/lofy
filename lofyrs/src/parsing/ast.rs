@@ -29,7 +29,7 @@ pub type UntypedArg = Arg<Spanned<Symbol>, Option<Spanned<RawExpr>>>;
 pub struct DataMaker {
     pub name: Spanned<Symbol>,
     pub args: Vec<Spanned<AnonArg>>,
-    pub target: Option<Spanned<RawExpr>>
+    pub range: Option<Spanned<RawExpr>>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -51,7 +51,7 @@ pub struct DataDecl {
 pub struct FunDecl {
     pub name: Spanned<Symbol>,
     pub args: Vec<Spanned<FullArg>>,
-    pub target: Spanned<RawExpr>,
+    pub range: Spanned<RawExpr>,
     pub body: Spanned<RawExpr>
 }
 
@@ -90,7 +90,7 @@ pub enum RawExpr {
     },
     PiType {
         args: Vec<Spanned<AnonArg>>,
-        target: Box<Spanned<RawExpr>>
+        range: Box<Spanned<RawExpr>>
     },
     /* For now, SigmaType syntax has been removed in favour
      * of defining the Pair type in lofy_lib/pair.lofy  */
@@ -99,12 +99,12 @@ pub enum RawExpr {
     //     target: Box<Spanned<Expr>>
     // },
     Match {
-        target: Box<Spanned<RawExpr>>,
+        range: Box<Spanned<RawExpr>>,
         branches: Vec<Spanned<MatchBranch>>
     },
     Lambda {
         args: Vec<Spanned<FullArg>>,
-        target: Option<Box<Spanned<RawExpr>>>,
+        range: Option<Box<Spanned<RawExpr>>>,
         body: Box<Spanned<RawExpr>>
     },
     Pair {

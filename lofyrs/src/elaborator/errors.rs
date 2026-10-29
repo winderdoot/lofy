@@ -74,10 +74,8 @@ pub enum TypeError {
     //     got: CoreExpr,
     // },
     #[error("Data type has indices that need to be provided. Can't deduce the type returned by this data constructor.")]
-    DataMakerReturnTypeMissing {
-        whole: SimpleSpan,
-        type_constr: SimpleSpan,
-        data_constr: SimpleSpan,
+    DataConstructorReturnTypeMissing {
+        span: SimpleSpan,
         names: CtxNames
     },
     #[error("Expression 'span' was expected to be a type")]
@@ -96,7 +94,7 @@ impl ErrorMessage for TypeError {
                 format!("Expected {}, got {}", expected.to_string(names), got.to_string(names))
             },
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
-            TypeError::DataMakerReturnTypeMissing { whole: _, type_constr: _, data_constr: _, names: _ } => {
+            TypeError::DataConstructorReturnTypeMissing { span: _, names: _ } => {
                 format!("Data contructor missing return type")
             },
             TypeError::ExpectedType { span: _ , names: _} => {

@@ -3,6 +3,16 @@ data Vec(E: Type)[Nat] {
     vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n))
 }
 
+vnil(Nat) -> Val::neut::global
+
+fun f(E: Type) -> Fun(E, E) {
+    fun g(e: E) -> E {
+        e
+    }
+
+    g
+}
+
 // Vector concatenation
 fun vcat(
     E: Type,

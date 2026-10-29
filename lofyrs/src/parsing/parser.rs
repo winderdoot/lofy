@@ -255,7 +255,7 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
                     let target = vec.pop().unwrap();
                     RawExpr::PiType { 
                         args: vec,
-                        target: Box::new(
+                        range: Box::new(
                             Spanned {
                                 /* Hold your breath...  */
                                 inner: target.inner.typ.inner,
@@ -448,7 +448,7 @@ fn data_decl<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawItem>, M
                         inner: DataMaker { 
                             name, 
                             args: args.unwrap_or(vec![]),
-                            target
+                            range: target
                         },
                         span: s.span
                     }
@@ -531,7 +531,7 @@ fn fun_decl<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawItem>, My
         .then(exp.clone().padded())
         .then(let_expr(exp.clone()))
         .map(|(((name, args), target), def)| {
-            RawItem::Fun(FunDecl { name, args, target, body: def })
+            RawItem::Fun(FunDecl { name, args, range: target, body: def })
         })
         .map_with(spanned)
 }
@@ -601,7 +601,7 @@ where
         )
         .map(|(target, branches)| {
             RawExpr::Match {
-                target: Box::new(target),
+                range: Box::new(target),
                 branches
             }
         })
@@ -625,7 +625,7 @@ where
         )
         .then(let_expr(exp.clone()))
         .map(|((args, target), body)| {
-            RawExpr::Lambda { args, target: target.map(Box::new), body: Box::new(body) }
+            RawExpr::Lambda { args, range: target.map(Box::new), body: Box::new(body) }
         })
         .map_with(spanned)
 }
