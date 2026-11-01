@@ -127,9 +127,46 @@ mod test_whole {
     use chumsky::span::Spanned;
     use test_case::test_case;
 use crate::{elaborator::{checker::{TypeChecker, Typed}, context::Ctx, core_ast::ExprToString, evaluation::value::Eval, read_back::{ReadBackType, ReadBackVal}, symbol_order::SymbolTable}, parsing::ast::RawAst};
-
-    fn test_program_should_success(prog: &str) {
+    
+    #[test_case(
+        "Fun(Type, Type, Type)", // input
+        "Fun(@0: Type, Fun(@1: Type, Type)): Type(1)" // expected
+        ; "fun_type_type_type")] // test name
+    #[test_case(
+        "Fun(Type(1), Type(2), Type(3))", 
+        "Fun(@0: Type(1), Fun(@1: Type(2), Type(3))): Type(4)"
+        ; "fun_type1_type2_type3")]
+    #[test_case(
+        "Fun(Type(1), Type(2), Type(3), Type(4), Type(5), Type(6), Type(7), Type(8))", 
+        "Fun(@0: Type(1), Fun(@1: Type(2), Fun(@2: Type(3), Fun(@3: Type(4), Fun(@4: Type(5), Fun(@5: Type(6), Fun(@6: Type(7), Type(8)))))))): Type(9)"
+        ; "very_nested_fun_types")]
+    #[test_case(
+        "Fun(Type, Nat, Type)", 
+        "Fun(@0: Type, Fun(@1: Nat, Type)): Type(1)"
+        ; "fun_type_nat_type")]
+    #[test_case(
+        "Fun(Nat, Nat, Nat, Nat, Nat, Nat, Nat, Nat)", 
+        "Fun(@0: Nat, Fun(@1: Nat, Fun(@2: Nat, Fun(@3: Nat, Fun(@4: Nat, Fun(@5: Nat, Fun(@6: Nat, Nat))))))): Type"
+        ; "very_nested_fun_nat")]
+    #[test_case(
+        "|x: Type, y: Type| -> Type(1) { Type }", 
+        "|@0, @1| { Type }: Fun(@0: Type, Fun(@1: Type, Type(1)))"
+        ; "double_arg_type_lambda_return_type")]
+    #[test_case(
+        "|x: Type, y: Type| -> Type { Nat }", 
+        "|@0, @1| { Nat }: Fun(@0: Type, Fun(@1: Type, Type))"
+        ; "double_arg_type_lambda_return_nat")]
+    #[test_case(
+        "|x: Type, y: Nat| -> Type { Nat }", 
+        "|@0, @1| { Nat }: Fun(@0: Type, Fun(@1: Nat, Type))"
+        ; "lambda_with_nat_arg")]
+    #[test_case(
+        "|x: Nat, y: Nat| -> Nat { 0 }", 
+        "|@0, @1| { Z }: Fun(@0: Nat, Fun(@1: Nat, Nat))"
+        ; "nat_lambda")]
+    pub fn test_program_should_success(prog: &str, expected: &str) {
         let mut ctx = Ctx::default();
+        ctx.load_lofy_file("lofy_lib/only_data.lofy").unwrap();
         let ast = RawAst::from_source(prog, &mut ctx).expect("Parsing ast failed");
         let symbols = SymbolTable::from_program(&ast).expect("Symbol table creation failed");
         ctx.parse_definitions(&symbols).expect("Parsing definitions failes");
@@ -141,23 +178,11 @@ use crate::{elaborator::{checker::{TypeChecker, Typed}, context::Ctx, core_ast::
                         let typ_val = typ.eval(ctx.as_env());
                         let typ_out = typ_val.read_back_type(&mut ctx);
                         let exp_out = exp.eval(ctx.as_env()).read_back(&mut ctx, &typ_val);
-
-                        println!("{}: {}", exp_out.to_string(&ctx.get_names()), typ_out.to_string(&ctx.get_names()));
+                        let out = format!("{}: {}", exp_out.to_string(&ctx.get_names()), typ_out.to_string(&ctx.get_names()));
+                        assert_eq!(out, expected)
                     },
-                    Err(_) => panic!(),
+                    Err(err) => panic!("{}", err.to_string()),
                 }
-        }
-    }
-
-    #[test_case("|x: Type, y: Type| -> Type { Nat }", )]
-    pub fn prog_test() {
-        let progs = vec![
-            ,
-            "|x: Type, y: Type(2)| -> Type(1) { Type }"
-        ];
-
-        for prog in progs {
-            test_program_should_success(prog);
         }
     }
 }
