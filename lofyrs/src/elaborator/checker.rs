@@ -504,4 +504,4 @@ impl Ctx {
          * fresh binders on the fly. */
         Ok(Typed::with_type(lambda_expr, fun_type_val.read_back_type(self)))
     }
-} 
+}

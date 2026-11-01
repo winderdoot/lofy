@@ -1,8 +1,5 @@
-use std::rc::Rc;
-
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
-use crate::common::universe_id::UniId;
 use crate::elaborator::context::Ctx;
 use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::data_types::{DataConstructor, GlobalId, TypeConstructor};
@@ -272,4 +269,9 @@ impl Ctx {
             Err(LofyError::Many(vec))
         }            
     }
+}
+
+#[cfg(test)]
+mod tests {
+
 }

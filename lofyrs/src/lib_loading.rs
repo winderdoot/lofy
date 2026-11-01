@@ -1,6 +1,5 @@
 use crate::{elaborator::{context::Ctx, errors::LofyError, symbol_order::SymbolTable}, parsing::ast::RawAst};
 
-// error handling will be done properly after mergin with error handling branch
 impl Ctx {
     pub fn load_lofy_file(&mut self, path: &str) -> Result<(), LofyError> {
         let prog = std::fs::read_to_string(path).unwrap();
