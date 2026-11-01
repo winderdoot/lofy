@@ -142,12 +142,7 @@ impl DataConstructor {
                 .iter()
                 .map(|p| p.typ.clone())
                 .collect::<Vec<_>>();
-            // TODO: is this even needed?
-            // TODO: is it good idea to have original spans here? Alternative: define_neut_fresh
-            // for p in tc.params.iter() {
-            //     ctx.define_neut(&p.name, p.typ.inner.clone())?;
-            // }
-
+            
             /* If an argument is named then we introduce it into scope,
             * collect the type anyway. */
             for arg in args {
