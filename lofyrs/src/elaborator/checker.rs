@@ -367,8 +367,8 @@ impl Ctx {
 
     /// Returns a nested PiType based on a CoreExpr return type (that uses Introduced De Brujin Indices)
     pub fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Type<Val>], range: &Type<Expr>) -> Val {
-        fn rec(ctx: &mut Ctx, clean_env: &[Val], arg_types: &[Type<Val>], range: &Type<Expr>, i: usize) -> Val {
-            if i == arg_types.len() - 1 {
+        fn rec(ctx: &mut Ctx, clean_env: &[Val], arg_types: &[Type<Val>], range: &Type<Expr>) -> Val {
+            if arg_types.len() == 1 {
                 let last_arg = arg_types.last().unwrap();
                 Val::pi_type( 
                     last_arg.inner.clone(),
@@ -376,21 +376,20 @@ impl Ctx {
                     Closure::wrap_type_expr(clean_env, 1, range.inner.clone(), range.uni)
                 )
             } else {
-                let inner = rec(ctx, clean_env, arg_types, range, i + 1);
                 let inner_out = ctx.with_scope(|ctx| {
-                    ctx.define_neut_fresh(arg_types[i].inner.clone());
+                    let inner = rec(ctx, clean_env, &arg_types[1..], range);
                     inner.read_back_type(ctx)
                 });
 
                 Val::pi_type(
-                    arg_types[i].inner.clone(),
-                    arg_types[i].uni,
+                    arg_types[0].inner.clone(),
+                    arg_types[0].uni,
                     Closure::wrap_type_expr(clean_env, 1, inner_out.inner, inner_out.uni)
                 )
             }
         }
         
-        rec(self, clean_env, arg_types, range, 0)
+        rec(self, clean_env, arg_types, range)
         
         // let last_arg = arg_types.last().unwrap();
 
