@@ -47,15 +47,12 @@ impl TypeConstructor {
         let mut param_names = vec![];
         let mut param_types = vec![];
         let mut index_types = vec![];
-        /* Introduce all parameters and check their types */
+        /* Check type of all paramterers */
         for spanned_arg in params {
             let Spanned { inner: arg, span: _ } = spanned_arg;
             let FullArg { name: arg_name, typ: arg_typ } = arg;
             let out_arg_type = ctx.check_type(arg_typ)?;
             let arg_typ_val = out_arg_type.eval(ctx.as_env());
-
-            ctx.define_neut(arg_name, arg_typ_val.clone())?;
-
             let typ = Type::new(arg_typ_val, out_arg_type.uni);
             arg_types.push(typ.clone());
             param_types.push(typ);
@@ -79,12 +76,6 @@ impl TypeConstructor {
             Val::universe(UniId::ZERO)
         };
         let tconstr_val = Val::neut(tconstr_typ.clone(), Neut::global(tconstr_glob));
-
-        /* Temporarily insert the type constructor into context.
-        * This is so that individual data constructors can make use of
-        * it's type and value. It will be dropped with the declaration scope
-        * and reintroduced later. The data constructors don't mind this as the type and value
-        * will remain consistent with the new definitions that happen at the end of this function. */
 
         Ok(
             TypeConstructor { 
@@ -153,9 +144,9 @@ impl DataConstructor {
                 .collect::<Vec<_>>();
             // TODO: is this even needed?
             // TODO: is it good idea to have original spans here? Alternative: define_neut_fresh
-            for p in tc.params.iter() {
-                ctx.define_neut(&p.name, p.typ.inner.clone())?;
-            }
+            // for p in tc.params.iter() {
+            //     ctx.define_neut(&p.name, p.typ.inner.clone())?;
+            // }
 
             /* If an argument is named then we introduce it into scope,
             * collect the type anyway. */
@@ -172,7 +163,7 @@ impl DataConstructor {
                 data_ctr_arg_types.push(Type::new(arg_typ_val, out_arg_type.uni));
             }
 
-            /* If provided, get the returned type of the data constructor */
+            /* If provided, get the returned type of the data constructor else calculate it */
             let range = Self::get_data_constructor_range(ctx, tc, data_decl)?;
 
             /* Create the type signature of the data constructor, prepending parameters from 

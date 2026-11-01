@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use chumsky::primitive::todo;
 use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::common::universe_id::UniId;
@@ -366,28 +367,54 @@ impl Ctx {
 
     /// Returns a nested PiType based on a CoreExpr return type (that uses Introduced De Brujin Indices)
     pub fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Type<Val>], range: &Type<Expr>) -> Val {
-        let last_arg = arg_types.last().unwrap();
-
-        /* THIS is potentially wrong (fold). Because when we elaborate the outer Fun we should "undefine" the more nested arguments */
-        let inner_pitype = Val::pi_type( 
-            last_arg.inner.clone(),
-            last_arg.uni,
-            Closure::wrap_type_expr(clean_env, 1, range.inner.clone(), range.uni)
-        );
-
-        arg_types
-            .iter()
-            .rev()
-            .skip(1)
-            .fold(inner_pitype, |acc, typ| {
-                let acc_out = acc.read_back_type(self);
+        fn rec(ctx: &mut Ctx, clean_env: &[Val], arg_types: &[Type<Val>], range: &Type<Expr>, i: usize) -> Val {
+            if i == arg_types.len() - 1 {
+                let last_arg = arg_types.last().unwrap();
+                Val::pi_type( 
+                    last_arg.inner.clone(),
+                    last_arg.uni,
+                    Closure::wrap_type_expr(clean_env, 1, range.inner.clone(), range.uni)
+                )
+            } else {
+                let inner = rec(ctx, clean_env, arg_types, range, i + 1);
+                let inner_out = ctx.with_scope(|ctx| {
+                    ctx.define_neut_fresh(arg_types[i].inner.clone());
+                    inner.read_back_type(ctx)
+                });
 
                 Val::pi_type(
-                    typ.inner.clone(),
-                    typ.uni,
-                    Closure::wrap_type_expr(clean_env, 1, acc_out.inner, acc_out.uni)
+                    arg_types[i].inner.clone(),
+                    arg_types[i].uni,
+                    Closure::wrap_type_expr(clean_env, 1, inner_out.inner, inner_out.uni)
                 )
-            })
+            }
+        }
+        
+        rec(self, clean_env, arg_types, range, 0)
+        
+        // let last_arg = arg_types.last().unwrap();
+
+        // /* THIS is potentially wrong (fold). Because when we elaborate the outer Fun we should "undefine" the more nested arguments */
+        // let inner_pitype = Val::pi_type( 
+        //     last_arg.inner.clone(),
+        //     last_arg.uni,
+        //     Closure::wrap_type_expr(clean_env, 1, range.inner.clone(), range.uni)
+        // );
+
+        
+        // arg_types
+        //     .iter()
+        //     .rev()
+        //     .skip(1)
+        //     .fold(inner_pitype, |acc, typ| {
+        //         let acc_out = acc.read_back_type(self);
+
+        //         Val::pi_type(
+        //             typ.inner.clone(),
+        //             typ.uni,
+        //             Closure::wrap_type_expr(clean_env, 1, acc_out.inner, acc_out.uni)
+        //         )
+        //     })
     }
 
     pub fn synth_fun(
