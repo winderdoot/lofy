@@ -142,7 +142,7 @@ impl DataConstructor {
                 .iter()
                 .map(|p| p.typ.clone())
                 .collect::<Vec<_>>();
-            
+
             /* If an argument is named then we introduce it into scope,
             * collect the type anyway. */
             for arg in args {
@@ -274,4 +274,9 @@ impl Globals {
     // pub fn add_type_constructor(&mut self, type_constr: GlobalId, data_constr: Vec<GlobalId>) {
     //     self.type_constructors.insert(type_constr, TypeConstr { constructors: data_constr });
     // }
+}
+
+#[cfg(test)]
+mod tests {
+
 }

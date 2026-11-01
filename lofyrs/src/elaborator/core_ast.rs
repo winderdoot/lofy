@@ -4,7 +4,7 @@
 use itertools::Itertools;
 
 use crate::elaborator::context::{CtxNames};
-use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type}, context::Ctx}};
+use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Expr {
@@ -79,7 +79,6 @@ impl ExprToString for Expr {
                 Expr::PiType { domain, range } => {
                     let domain = to_string_inner(level, &domain.inner, names);
                     let range = to_string_inner(level + 1, &range.inner, names);
-                    // TODO: Print nested Pi types as a 'Fun(x, y, z, ..., X)'
                     format!("Fun(@{}: {}, {})", level, domain, range)
                 },
                 Expr::App { exp, args } => {
@@ -113,4 +112,9 @@ impl ExprToString for Expr {
 
         to_string_inner(0, self, names)
     }
+}
+
+#[cfg(test)]
+mod tests {
+    
 }

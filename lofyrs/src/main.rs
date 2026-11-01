@@ -121,3 +121,43 @@ fn execute_prog(prog: &str, ctx: &mut Ctx, file_name: &str) -> Result<()>{
 
     Ok(())
 }
+
+#[cfg(test)]
+mod test_whole {
+    use chumsky::span::Spanned;
+    use test_case::test_case;
+use crate::{elaborator::{checker::{TypeChecker, Typed}, context::Ctx, core_ast::ExprToString, evaluation::value::Eval, read_back::{ReadBackType, ReadBackVal}, symbol_order::SymbolTable}, parsing::ast::RawAst};
+
+    fn test_program_should_success(prog: &str) {
+        let mut ctx = Ctx::default();
+        let ast = RawAst::from_source(prog, &mut ctx).expect("Parsing ast failed");
+        let symbols = SymbolTable::from_program(&ast).expect("Symbol table creation failed");
+        ctx.parse_definitions(&symbols).expect("Parsing definitions failes");
+        for e in symbols.expressions {
+            let cloned = Spanned { inner: e.inner.clone(), span: e.span };
+                match ctx.synth(&cloned) {
+                    Ok(Typed { typ, inner: exp }) => {
+
+                        let typ_val = typ.eval(ctx.as_env());
+                        let typ_out = typ_val.read_back_type(&mut ctx);
+                        let exp_out = exp.eval(ctx.as_env()).read_back(&mut ctx, &typ_val);
+
+                        println!("{}: {}", exp_out.to_string(&ctx.get_names()), typ_out.to_string(&ctx.get_names()));
+                    },
+                    Err(_) => panic!(),
+                }
+        }
+    }
+
+    #[test_case("|x: Type, y: Type| -> Type { Nat }", )]
+    pub fn prog_test() {
+        let progs = vec![
+            ,
+            "|x: Type, y: Type(2)| -> Type(1) { Type }"
+        ];
+
+        for prog in progs {
+            test_program_should_success(prog);
+        }
+    }
+}
