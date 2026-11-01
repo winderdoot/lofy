@@ -145,8 +145,25 @@ impl Ctx {
      */
     pub fn parse_data_decl(&mut self, decl: &DataDecl) -> Result<(), LofyError> {
         let (tc, dcs) = self.with_scope(|ctx| {
-            let tc = TypeConstructor::from_decl(ctx, decl)?;
+            // TODO: check if this should be with scope or 
+            // can we just remove the defines that is inside
+            let tc = ctx.with_scope(|ctx| {
+                TypeConstructor::from_decl(ctx, decl)
+            })?; 
+            
+            /* Temporarily insert the type constructor into context.
+            * This is so that individual data constructors can make use of
+            * it's type and value. It will be dropped with the declaration scope
+            * and reintroduced later. The data constructors don't mind this as the type and value
+            * will remain consistent with the new definitions that happen at the end of this function. */
             ctx.define(&tc.base.name, tc.base.def.clone(), tc.base.typ.clone())?;
+            /* After introducing typeconstructor we can introduce parameters into scope.
+            * As they are later needed as constructors' arguments, they need to be introduced here
+            * so their temporary position in environment will miror the postition they will be in
+            * when acting as explicit argument of constructors */
+            for param in &tc.params {
+                ctx.define_neut(&param.name, param.typ.inner.clone())?;
+            }
 
             let (dcs, dc_errors): (Vec<_>, Vec<_>) = decl.makers
                 .iter()
@@ -241,14 +258,11 @@ impl Ctx {
                     Err(err) => Err(err),
                 }
             })
-            .filter(|res| {
-                res.is_err()
-            })
-            .map(|res| {
-                let Err(err) = res else {
-                    panic!() // after filtering only Err() wariant there is no object of type Ok()
-                };
-                err
+            .filter_map(|res| {
+                match res {
+                    Ok(_) => None,
+                    Err(err) => Some(err),
+                }
             })
             .collect();     
 
