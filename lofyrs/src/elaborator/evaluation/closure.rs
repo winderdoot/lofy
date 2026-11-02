@@ -85,8 +85,3 @@ impl Closure {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-
-}

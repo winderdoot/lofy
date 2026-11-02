@@ -148,4 +148,3 @@ fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, 
         Box::new(val.read_back(ctx, &range_val))
     })
 }
-    
