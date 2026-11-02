@@ -377,6 +377,7 @@ impl Ctx {
                 )
             } else {
                 let inner_out = ctx.with_scope(|ctx| {
+                    ctx.define_neut_fresh(arg_types[0].inner.clone());
                     let inner = rec(ctx, clean_env, &arg_types[1..], range);
                     inner.read_back_type(ctx)
                 });
@@ -429,6 +430,7 @@ impl Ctx {
         /* Begin new scope and introduce all function arguments, checking their types */
         let (lambda_expr, fun_type_val) = self.with_scope(|ctx| -> Result<(Expr, Val), LofyError> {
             let mut arg_types = vec![];
+            let mut arg_names = vec![];
             for spanned_arg in args {
                 let Spanned { inner: arg, span: _ } = spanned_arg;
                 let FullArg { name: arg_name, typ: arg_type } = arg;
@@ -437,8 +439,8 @@ impl Ctx {
                 /* Neutral binder values contain the de Brujin index. 
                 * After introducing a new binder to the context, it's de brujin index is always 0. */
                 let typ_val = out_type.eval(ctx.as_env());
-                ctx.define_neut(arg_name, typ_val.clone())?;
-
+                //ctx.define_neut(arg_name, typ_val.clone())?;
+                arg_names.push(arg_name);
                 arg_types.push(Type::new(typ_val, out_type.uni));
             }
 
@@ -450,6 +452,10 @@ impl Ctx {
             /* If return type is available, then calculate function type as a nested Val::PiType */
             let fun_type = out_range.as_ref().map(|t| ctx.calc_fun_type(&prev_env, &arg_types, t));
             
+            for (name, typ) in arg_names.iter().zip(arg_types.iter()) {
+                ctx.define_neut(name, typ.inner.clone())?;
+            }
+
             /* If function is recursive then we need to introduce it's symbol as a neutral Ind.
             * We do so after the last argument, so that we can evaluate the type of the recusrive function.
             * This way a recursive lambda can look up the Ind representing itself. */
@@ -498,4 +504,4 @@ impl Ctx {
          * fresh binders on the fly. */
         Ok(Typed::with_type(lambda_expr, fun_type_val.read_back_type(self)))
     }
-}
+} 
