@@ -1,9 +1,9 @@
-use std::fmt::format;
+use std::io;
 
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
-use crate::{common::interner::Symbol, elaborator::{checker::Type, context::{Ctx, CtxNames}, core_ast::{Expr, ExprToString}, evaluation::value::Val, read_back::ReadBackType}};
+use crate::{common::interner::Symbol, elaborator::{checker::Type, context::{Ctx, CtxNames}, core_ast::{Expr, ExprToString}, evaluation::value::Val, read_back::ReadBackType}, parsing::errors::ParsingError};
 
 pub trait ErrorMessage {
     fn msg(&self, ctx: &mut Ctx) -> String;
@@ -145,6 +145,8 @@ impl ErrorMessage for ValueError {
             },
             //ValueError::DataMakerReturnTypeMissing { whole, type_constr, data_constr } => todo!(),
             ValueError::ExpectedFun { span: _, found_typ: found, names } => {
+                // TODO: Why the hell are we reading back here? How can we guarantee that the value will read back to the same thing?
+                // The context could have changed by now (unwinding)
                 let found_out = found.read_back_type(ctx);
                 format!("{pref} Expected a function (value of type Fun), but found '{}' instead", found_out.to_string(names))
             }
@@ -152,13 +154,28 @@ impl ErrorMessage for ValueError {
     }
 }
 
+impl ErrorMessage for ParsingError {
+    fn msg(&self, ctx: &mut Ctx) -> String {
+        let pref = "Parsing error:".to_string();
+        match self {
+            ParsingError::Spanned { span: _, reason } => {
+                format!("{pref} {reason}")
+            }
+        }
+    }
+}
+
 #[derive(Error, Debug)]
 pub enum LofyError {
-    #[error("{}", .0)]
+    #[error(transparent)]
+    IO(#[from] io::Error),
+    #[error(transparent)]
+    Parsing(#[from] ParsingError),
+    #[error(transparent)]
     Semantic(#[from] SemanticError),
-    #[error("{}", .0)]
+    #[error(transparent)]
     Type(#[from] TypeError),
-    #[error("{}", .0)]
+    #[error(transparent)]
     Value(#[from] ValueError),
     #[error("Found multiple errors")]
     Many(Vec<LofyError>)
@@ -167,6 +184,8 @@ pub enum LofyError {
 impl ErrorMessage for LofyError {
     fn msg(&self, ctx: &mut Ctx) -> String {
         match self {
+            LofyError::IO(error) => error.to_string(),
+            LofyError::Parsing(parsing_error) => parsing_error.msg(ctx),
             LofyError::Semantic(semantic_error) => semantic_error.msg(ctx),
             LofyError::Type(type_error) => type_error.msg(ctx),
             LofyError::Value(value_error) => value_error.msg(ctx),

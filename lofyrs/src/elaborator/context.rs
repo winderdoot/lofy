@@ -243,8 +243,3 @@ mod ctx_tests {
         todo!("Finish this test")
     }
 }
-
-#[cfg(test)]
-mod tests {
-
-}

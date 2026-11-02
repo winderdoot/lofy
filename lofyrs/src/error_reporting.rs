@@ -1,6 +1,8 @@
+use std::io;
+
 use ariadne::{ColorGenerator, Label, Report, ReportKind, Source};
 use chumsky::span::{SimpleSpan};
-use crate::elaborator::{context::Ctx, errors::{ErrorMessage, LofyError, SemanticError, TypeError, ValueError}};
+use crate::{elaborator::{context::Ctx, errors::{ErrorMessage, LofyError, SemanticError, TypeError, ValueError}}, parsing::errors::ParsingError};
 
 pub struct ErrorReporter<'a> {
     file_name: &'a str,
@@ -14,6 +16,8 @@ impl<'a> ErrorReporter<'a> {
 
     pub fn report_error(&self, err: LofyError, ctx: &mut Ctx) {
         match err {
+            LofyError::IO(error) => self.report_io(error, ctx),
+            LofyError::Parsing(parsing_error) => self.report_parsing(parsing_error, ctx),
             LofyError::Semantic(semantic_error) => self.report_semantic(semantic_error, ctx),
             LofyError::Type(type_error) => self.report_type(type_error, ctx),
             LofyError::Value(value_error) => self.report_value(value_error, ctx),
@@ -22,6 +26,18 @@ impl<'a> ErrorReporter<'a> {
                     self.report_error(err, ctx);
                 }
             }
+        }
+    }
+
+    pub fn report_io(&self, err: io::Error, ctx: &mut Ctx) {
+        let msg = format!("IO error: {}", err.to_string());
+        self.show_error(&msg, vec![]);
+    }
+
+    pub fn report_parsing(&self, err: ParsingError, ctx: &mut Ctx) {
+        let msg = err.msg(ctx);
+        match err {
+            ParsingError::Spanned { span, reason: _ } => self.show_error(&msg, vec![Some(span)]),
         }
     }
 

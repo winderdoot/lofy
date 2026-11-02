@@ -11,7 +11,7 @@ use crate::elaborator::evaluation::{value::*};
 
 /// Parsing language elements
 impl Ctx {
-    pub fn parse_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<(), LofyError> {
+    fn interpret_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<(), LofyError> {
         let Typed { typ: typ_out, inner: def_out  } = self.synth_let(decl, span)?;
         let env = self.as_env();
         let bind_val = def_out.eval(env);
@@ -20,7 +20,7 @@ impl Ctx {
         self.define(&decl.name, bind_val, bind_typ)
     }
 
-    pub fn parse_fun_decl(&mut self, decl: &FunDecl, _span: SimpleSpan, is_recursive: bool) -> Result<(), LofyError> {
+    fn interpret_fun_decl(&mut self, decl: &FunDecl, _span: SimpleSpan, is_recursive: bool) -> Result<(), LofyError> {
         let FunDecl { name, args, range: target, body } = decl;
         let Typed { typ: fun_typ, inner } = self.synth_fun(Some(name), args, Some(target), body, is_recursive)?;
 
@@ -30,6 +30,7 @@ impl Ctx {
         self.define(name, fun_val, fun_typ_val)
     }
 
+    /// TODO: Move/refactor this
     pub fn match_expr_to_data_type(
         &mut self, target: &Spanned<RawExpr>, 
         ct_global: GlobalId, 
@@ -140,7 +141,7 @@ impl Ctx {
         4. Then exit scope, redefine the TCtr with the proper universe level
         5. Redefine each DCtr again, using the proper TCtr definiton
      */
-    pub fn parse_data_decl(&mut self, decl: &DataDecl) -> Result<(), LofyError> {
+    fn interpret_data_decl(&mut self, decl: &DataDecl) -> Result<(), LofyError> {
         let (tc, dcs) = self.with_scope(|ctx| {
             // TODO: check if this should be with scope or 
             // can we just remove the defines that is inside
@@ -189,7 +190,7 @@ impl Ctx {
         Ok(())
     }
 
-    pub fn parse_definitions(&mut self, symbols: &SymbolTable) -> Result<(), LofyError> {
+    fn load_definitions(&mut self, symbols: &SymbolTable) -> Result<(), LofyError> {
         let errors = 
         symbols
             .order
@@ -205,15 +206,15 @@ impl Ctx {
                     return None;
                 };
                 let res = match def.inner {
-                    Definition::Let(let_decl) => self.parse_let_decl(let_decl, def.span),
+                    Definition::Let(let_decl) => self.interpret_let_decl(let_decl, def.span),
                     Definition::Fun(fun_decl) => {
                         let is_recursive = symbols.recursive.contains(&fun_decl.name);
                         if is_recursive {
                             panic!("Recursion not yet supported.");
                         }
-                        self.parse_fun_decl(fun_decl, def.span, is_recursive)
+                        self.interpret_fun_decl(fun_decl, def.span, is_recursive)
                     },
-                    Definition::Data(data_decl) => self.parse_data_decl(data_decl),
+                    Definition::Data(data_decl) => self.interpret_data_decl(data_decl),
                 };
 
                 Some(res)
@@ -229,12 +230,14 @@ impl Ctx {
         }
     }
 
-    pub fn run_program(&mut self, program: RawAst) -> Result<(), LofyError> {
-        let symbols = SymbolTable::from_program(&program)?;
+    /// Interpret a [`crate::parsing::ast::RawAst`] program, add all defenitions inside it
+    /// and return all free expressions evaluated and turned into strings.
+    fn eval_program(&mut self, ast: RawAst) -> Result<Vec<String>, LofyError> {
+        let symbols = SymbolTable::from_program(&ast)?;
         
-        self.parse_definitions(&symbols)?;
-    
-        let vec: Vec<_> = symbols
+        self.load_definitions(&symbols)?;
+
+        let (output, errs): (Vec<_>, Vec<_>) = symbols
             .expressions
             .into_iter()
             .map(|e| {
@@ -248,30 +251,48 @@ impl Ctx {
                         let typ_out = typ_val.read_back_type(self);
                         let exp_out = exp.eval(self.as_env()).read_back(self, &typ_val);
 
-                        println!("{}: {}", exp_out.to_string(&self.get_names()), typ_out.to_string(&self.get_names()));
-
-                        Ok(())
+                        let output_str = format!("{}: {}", exp_out.to_string(&self.get_names()), typ_out.to_string(&self.get_names()));
+                        Ok(output_str)
                     },
                     Err(err) => Err(err),
                 }
             })
-            .filter_map(|res| {
-                match res {
-                    Ok(_) => None,
-                    Err(err) => Some(err),
-                }
-            })
-            .collect();     
+            .partition(|r| r.is_ok());
 
-        if vec.is_empty() {
-            Ok(())
+        if !errs.is_empty() {
+            let errs = errs.into_iter().map(Result::unwrap_err).collect::<Vec<_>>();
+            Err(LofyError::Many(errs))
         } else {
-            Err(LofyError::Many(vec))
-        }            
+            let output = output.into_iter().map(Result::unwrap).collect::<Vec<_>>();
+            Ok(output)
+        }
     }
-}
 
-#[cfg(test)]
-mod tests {
+    /// Loads a program from a file
+    pub fn load_file(&mut self, path: &str) -> Result<(), LofyError> {
+        let prog = std::fs::read_to_string(path)?;
+        let ast = RawAst::from_source(&prog, self)?;
+        let symbols = SymbolTable::from_program(&ast)?;
+        self.load_definitions(&symbols)
+    }
 
+    /// Loads and evaluates a program from a file
+    pub fn eval_file(&mut self, path: &str) -> Result<Vec<String>, LofyError> {
+        let prog = std::fs::read_to_string(path)?;
+        let ast = RawAst::from_source(&prog, self)?;
+        self.eval_program(ast)
+    }
+
+    /// Loads a program from a string slice
+    pub fn load_str(&mut self, src: &str) -> Result<(), LofyError> {
+        let ast = RawAst::from_source(&src, self)?;
+        let symbols = SymbolTable::from_program(&ast)?;
+        self.load_definitions(&symbols)
+    }
+
+    /// Loads and evaluates a program from a string slice
+    pub fn eval_str(&mut self, src: &str) -> Result<Vec<String>, LofyError> {
+        let ast = RawAst::from_source(&src, self)?;
+        self.eval_program(ast)
+    }
 }

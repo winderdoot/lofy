@@ -231,8 +231,3 @@ impl Elim for Val {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-
-}

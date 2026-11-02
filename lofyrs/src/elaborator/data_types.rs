@@ -275,8 +275,3 @@ impl Globals {
     //     self.type_constructors.insert(type_constr, TypeConstr { constructors: data_constr });
     // }
 }
-
-#[cfg(test)]
-mod tests {
-
-}

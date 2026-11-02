@@ -1,6 +1,8 @@
 use chumsky::{Parser, extra::{SimpleState}, input::MapExtra, prelude::*};
 
-use crate::{common::{interner::{Interner, Symbol}, universe_id::UniId}, elaborator::context::Ctx};
+use crate::{common::{interner::{Interner, Symbol}, universe_id::UniId}, elaborator::{context::Ctx, errors::LofyError}};
+use crate::parsing::parser::main_program;
+use crate::parsing::errors::ParsingError;
 
 pub const ZERO: &str = "Z";
 pub const SUCC: &str = "S";
@@ -173,26 +175,27 @@ pub struct RawAst {
     pub items: Vec<Spanned<RawItem>>,
 }
 
-use super::parser::main_program;
-
 impl RawAst {
-    pub fn from_source(input: &str, ctx: &mut Ctx) -> Result<Self, String> {
+    pub fn from_source(input: &str, ctx: &mut Ctx) -> Result<Self, LofyError> {
         let mut state = SimpleState::from(&mut ctx.interner);
 
         let res = main_program()
             .parse_with_state(input, &mut state);    
 
-        let error = res
-            .errors()
-            .map(|err| {
-                format!("Error at span {:?}: {}", err.span(), err.reason())
-            })
-            .collect::<Vec<String>>()
-            .join("\n");
-
         match res.into_result() {
             Ok(ast) => Ok(ast.inner),
-            Err(_) => Err(error)
+            Err(errs) => {
+                let vec = errs
+                    .into_iter()
+                    .map(|e| ParsingError::Spanned {
+                        span: e.span().clone(),
+                        reason: e.reason().to_string() 
+                    })
+                    .map(LofyError::Parsing)
+                    .collect::<Vec<_>>();
+
+                Err(LofyError::Many(vec))
+            }
         }
     }
 }

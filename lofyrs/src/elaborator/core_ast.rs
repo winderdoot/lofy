@@ -113,8 +113,3 @@ impl ExprToString for Expr {
         to_string_inner(0, self, names)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    
-}
