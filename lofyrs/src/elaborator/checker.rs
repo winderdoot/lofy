@@ -91,7 +91,7 @@ impl TypeChecker for Ctx {
             RawExpr::Universe(ind) => {
                 let typ = Expr::Universe(*ind + 1);
                 let exp = Expr::Universe(*ind);
-                Ok(Typed::new(exp, typ, *ind + 1))
+                Ok(Typed::new(exp, typ, *ind + 2))
             },
             RawExpr::Ident(symbol) => {
                 /* Lookup De Brujin Index */
@@ -352,7 +352,9 @@ impl Ctx {
         let Typed { typ: out_typ, inner: out_exp } = self.synth(def)?;
         if let Some(typ_hint) = typ_hint {
             let out_hint = self.check_type(typ_hint)?;
-            if out_hint != out_typ {
+            let got = out_typ.inner.eval(self.as_env());
+            let expected = out_hint.inner.eval(self.as_env());
+            if !self.is_subtype(&got, &expected) {
                 return Err(TypeError::ExpectedExpr {
                     span: def.span, 
                     expected: out_hint, 
