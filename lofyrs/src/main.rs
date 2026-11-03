@@ -51,7 +51,6 @@ fn interactive_mode() -> Result<()> {
                   │___╱ 
 —————————————————————————";
 
-    // this sets color of '>>' to cyan and then resets the color to make user input default color
     println!("{}", lofy);
     print_prompt();
     let mut buffer = String::new();
@@ -105,8 +104,8 @@ fn file_mode(file: &str) -> Result<()> {
 fn eval_prog(prog: &str, ctx: &mut Ctx, file_name: &str) {
     let reporter = ErrorReporter::new(file_name, Source::from(prog));
 
-    match ctx.eval_str(file_name) {
-        Ok(lines) => println!("{}", lines.join("\n")),
+    match ctx.eval_str(prog) {
+        Ok(lines) => if !lines.is_empty() { println!("{}", lines.join("\n")) },
         Err(err) => reporter.report_error(err, ctx)
     }
 }
