@@ -10,6 +10,7 @@ use lofyrs::{
     elaborator::context::Ctx,
     error_reporting::ErrorReporter
 };
+use rustyline::{Cmd, DefaultEditor, Editor, EventHandler, KeyCode, KeyEvent, Modifiers, error::ReadlineError};
 
 /// Lofy language interpreter
 #[derive(Parser, Debug)]
@@ -52,39 +53,33 @@ fn interactive_mode() -> Result<()> {
 
     println!("{}", lofy);
     print_prompt();
-    let mut buffer = String::new();
-    let mut multi_line = false;
-
+    
     let mut ctx = Ctx::default();
     let nat_prog = include_str!("../lofy_lib/only_data.lofy");
     eval_prog(nat_prog, &mut ctx, "lofy_lib/only_data.lofy");
+    
+    let mut rl = DefaultEditor::new()?;
+    rl.bind_sequence(
+        KeyEvent(KeyCode::Char('s'), Modifiers::CTRL),
+        EventHandler::Simple(Cmd::Newline),
+    );
 
-    for res in std::io::stdin().lines() {
-        let line = res?;
-        if line == "exit" {
-            return Ok(());
+    let file_name = "Lofy CLI";
+    loop {
+        let line = rl.readline("\x1b[1;36m>> \x1b[0m");
+        match line {
+            Ok(line) => {
+                if line == "exit" {
+                    return Ok(());
+                }     
+                eval_prog(&line, &mut ctx, file_name);
+                if let Err(err) = rl.add_history_entry(line) {
+                    println!("{}", err);
+                }
+            },
+            Err(ReadlineError::Interrupted) | Err(ReadlineError::Eof) => break,
+            Err(err) => { println!("{}", err); break; }
         }
-
-        // Shown in error reports
-        let file_name = "Lofy CLI";
-        match (multi_line, line.as_str()) {
-            (true, ":?") => {
-                multi_line = false;
-                eval_prog(&buffer, &mut ctx, file_name);
-                buffer.clear();
-            },
-            (true, str) => {
-                buffer.push_str(str);
-                buffer.push('\n');
-            },
-            (false, ":?") => {
-                multi_line = true;
-            },
-            (false, str) => {
-                eval_prog(str, &mut ctx, file_name);
-            }
-        }
-        print_prompt();
     }
     
     Ok(())
