@@ -38,33 +38,40 @@ pub struct TypeConstructor {
 }
 
 impl TypeConstructor {
-    /// Modifies the context. Should be called via [`Ctx::with_scope`]
     pub fn from_decl(ctx: &mut Ctx, decl: &DataDecl) -> Result<Self, LofyError> {
         let DataDecl { name, params, indices, makers: _ } = decl;
-        let mut arg_types = vec![];
-        let mut param_names = vec![];
-        let mut param_types = vec![];
-        let mut index_types = vec![];
-        /* Check type of all paramterers */
-        for spanned_arg in params {
-            let Spanned { inner: arg, span: _ } = spanned_arg;
-            let FullArg { name: arg_name, typ: arg_typ } = arg;
-            let out_arg_type = ctx.check_type(arg_typ)?;
-            let arg_typ_val = out_arg_type.eval(ctx.as_env());
-            let typ = Type::new(arg_typ_val, out_arg_type.uni);
-            arg_types.push(typ.clone());
-            param_types.push(typ);
-            param_names.push(arg_name);
-        }
-        /* Indices are not brought into scope, but still need their types checked */
-        for arg_typ in indices {
-            let out_arg_type = ctx.check_type(arg_typ)?;
-            let arg_typ_val = out_arg_type.eval(ctx.as_env());
-            
-            let index_typ = Type::new(arg_typ_val, out_arg_type.uni);
-            arg_types.push(index_typ.clone());
-            index_types.push(index_typ);
-        }
+        let (arg_types, param_names, param_types, index_types) 
+        = ctx.with_scope(|ctx| -> Result<_, LofyError> {
+            let mut arg_types = vec![];
+            let mut param_names = vec![];
+            let mut param_types = vec![];
+            let mut index_types = vec![];
+            /* Check type of all paramterers */
+            for spanned_arg in params {
+                let Spanned { inner: arg, span: _ } = spanned_arg;
+                let FullArg { name: arg_name, typ: arg_typ } = arg;
+                let out_arg_type = ctx.check_type(arg_typ)?;
+                let arg_typ_val = out_arg_type.eval(ctx.as_env());
+                let typ = Type::new(arg_typ_val.clone(), out_arg_type.uni);
+
+                ctx.define_neut(arg_name, arg_typ_val)?;
+
+                arg_types.push(typ.clone());
+                param_types.push(typ);
+                param_names.push(arg_name);
+            }
+            /* Indices are not brought into scope, but still need their types checked */
+            for arg_typ in indices {
+                let out_arg_type = ctx.check_type(arg_typ)?;
+                let arg_typ_val = out_arg_type.eval(ctx.as_env());
+                
+                let index_typ = Type::new(arg_typ_val, out_arg_type.uni);
+                arg_types.push(index_typ.clone());
+                index_types.push(index_typ);
+            }
+
+            Ok((arg_types, param_names, param_types, index_types))
+        })?;
 
         let tconstr_glob = ctx.globals.define(**name);
         let tconstr_typ = if !arg_types.is_empty() {
@@ -91,7 +98,6 @@ impl TypeConstructor {
                 indices: index_types
             }
         )
-
     }
 }
 
@@ -114,6 +120,7 @@ impl DataConstructor {
         }
 
         let dconstr_glob = ctx.globals.define(**name);
+        // TODO: Universe of tc can be nonzero
         let dconstr_typ = Val::neut(Val::universe(UniId::ZERO), Neut::global(tc.base.global));
         let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
 
@@ -131,11 +138,10 @@ impl DataConstructor {
 
     fn normal_data_constructor(ctx: &mut Ctx, tc: &TypeConstructor, data_decl: &Spanned<DataMaker>) -> Result<DataConstructor, LofyError> {
         let DataMaker { name, args, range: _ } = &**data_decl;
-        let prev_env = ctx.rc_env();
 
         /* Each data constructor has it's own scope for
         * introducing new binders */
-        ctx.with_scope(|ctx| -> Result<Self, LofyError> {
+        let (data_ctr_arg_types, range) = ctx.with_scope(|ctx| -> Result<_, LofyError> {
             let mut data_ctr_arg_types = tc.params
                 .iter()
                 .map(|p| p.typ.clone())
@@ -151,6 +157,8 @@ impl DataConstructor {
 
                 if let Some(name) = name {
                     ctx.define_neut(name, arg_typ_val.clone())?;
+                } else {
+                    ctx.define_neut_fresh(arg_typ_val.clone());
                 }
 
                 data_ctr_arg_types.push(Type::new(arg_typ_val, out_arg_type.uni));
@@ -161,21 +169,23 @@ impl DataConstructor {
 
             /* Create the type signature of the data constructor, prepending parameters from 
                 * the top of the data type declaration. */
-            let dconstr_glob = ctx.globals.define(**name);
-            let dconstr_typ = ctx.calc_fun_type(&data_ctr_arg_types, &range);
-            let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
+            Ok((data_ctr_arg_types, range))
+        })?;
+        
+        let dconstr_glob = ctx.globals.define(**name);
+        let dconstr_typ = ctx.calc_fun_type(&data_ctr_arg_types, &range);
+        let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
 
-            Ok(
-                DataConstructor { 
-                    base: Constructor {
-                        name: *name, 
-                        def: dconstr_val, 
-                        typ: dconstr_typ, 
-                        global:  dconstr_glob
-                    }
+        Ok(
+            DataConstructor { 
+                base: Constructor {
+                    name: *name, 
+                    def: dconstr_val, 
+                    typ: dconstr_typ, 
+                    global:  dconstr_glob
                 }
-            )
-        })
+            }
+        )
     }
 
     pub fn get_data_constructor_range(ctx: &mut Ctx, tc: &TypeConstructor, data_decl: &Spanned<DataMaker>) -> Result<Type<Expr>, LofyError> {
@@ -212,9 +222,11 @@ impl DataConstructor {
                     .collect::<Vec<_>>();
                 
                 let range_val = if tc.params.is_empty() {
+                    // TODO: universe can be nonzero
                     Val::neut(Val::universe(UniId::ZERO), Neut::global(tc.base.global))
                 } else {
                     Val::neut(
+                        // TODO: universe can be nonzero
                         Val::universe(UniId::ZERO), 
                         Neut::app(Neut::global(tc.base.global), Rc::from(tc_typed_params))
                     )

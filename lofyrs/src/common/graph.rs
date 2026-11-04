@@ -455,7 +455,6 @@ mod test {
         g.add_edge(4, 5);
         g.add_edge(5, 4);
         
-        let g_clone = g.clone();
         let Err(cycle) = g.sort_topologically() else {
             panic!("This should not sort")
         };

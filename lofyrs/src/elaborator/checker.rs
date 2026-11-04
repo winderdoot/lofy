@@ -124,12 +124,13 @@ impl TypeChecker for Ctx {
                 let mut rator_type = rator.typ.inner.eval(self.as_env());
                 let mut elab_args = Vec::with_capacity(args.len());
 
+                self.check_lam_app_arg_num(&rator, exp.span, args.len())?;
+
                 for arg in args.iter() {
                     match rator_type.as_ref() {
                         ValKind::PiType { domain, domain_uni: _ , range } => {
                             let elab_arg = self.check(arg, domain)?;
                             elab_args.push(elab_arg.clone());
-
                             let eval_arg = elab_arg.eval(self.as_env());
                             rator_type = range.apply(&[eval_arg]);
                         }
@@ -323,6 +324,7 @@ impl Ctx {
                 range: Box::new(range)
             };
 
+            // TODO: maybe we should "undefine" args here
             let pi_type = arg_types
                 .into_iter()
                 .rev()
@@ -439,7 +441,7 @@ impl Ctx {
 
         let fun_type = self.calc_fun_type(&arg_types, &range).read_back_type(self);
         let lambda_expr = Expr::Lambda { num_args: arg_types.len(), body: Box::new(body) };
-        
+
         Ok(Typed::with_type(lambda_expr, fun_type))
     }
 
@@ -531,5 +533,27 @@ impl Ctx {
          * This is because reading back the type assumes nothing and introduces 
          * fresh binders on the fly. */
         Ok(Typed::with_type(lambda_expr, fun_type_val.read_back_type(self)))
+    }
+
+    fn check_lam_app_arg_num(
+        &self, 
+        rator: &Typed<Expr>, 
+        span: SimpleSpan,
+        applied_args_num: usize
+    ) -> Result<(), LofyError> {
+        let args_num = match rator.inner {
+            Expr::Lambda { num_args, body: _ } => num_args,
+            Expr::RecLambda { num_args, body: _ } => num_args - 1,
+            _ => return Ok(())
+        };
+
+        if applied_args_num > args_num {
+            return Err(TypeError::TooManyArguments { 
+                span, 
+                expected: args_num 
+            }.into());
+        } 
+        
+        Ok(())
     }
 }
