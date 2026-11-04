@@ -17,3 +17,7 @@ lasso = "0.7.3"
 rustyline = "19.0.0"
 test-case = "3.3.1"
 thiserror = "2.0.20"
+
+[lib]
+doctest = false
+

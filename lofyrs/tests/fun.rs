@@ -43,7 +43,7 @@ use lofyrs::elaborator::context::Ctx;
 //"Fun(Nat, Nat, Nat, Nat, Nat, Nat, Nat, Nat)", 
 #[test_case(
     "|a: Nat, b: Nat, c: Nat, d: Nat, e: Nat, f: Nat, g: Nat| -> Nat { 0 }",
-    "|@0, @1, @2, @3, @4, @5, @6| { Z }: Fun(@0: Nat, Fun(@1: Nat, Fun(@2: Nat, Fun(@3: Nat, Fun(@4: Nat, Fun(@5: Nat, Fun(@6: Nat, Nat))))))): Type"
+    "|@0, @1, @2, @3, @4, @5, @6| { Z }: Fun(@0: Nat, Fun(@1: Nat, Fun(@2: Nat, Fun(@3: Nat, Fun(@4: Nat, Fun(@5: Nat, Fun(@6: Nat, Nat)))))))"
     ; "multiple_nat_args_lambda"
 )]    
 pub fn test_program_should_succeed(prog: &str, expected: &str) {

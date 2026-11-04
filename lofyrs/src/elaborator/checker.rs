@@ -116,8 +116,8 @@ impl TypeChecker for Ctx {
             RawExpr::PiType { args, range } => {
                 self.synth_pi_type(args, range)
             },
-            RawExpr::Lambda { args, range, body } => {
-                Ok(self.synth_fun(None, args, range.as_deref(), body, false)?)
+            lam @ RawExpr::Lambda { .. } => {
+                Ok(self.synth_lam(lam)?)
             },
             RawExpr::Application { exp, args } => {
                 let rator: Typed<Expr> = self.synth(exp)?;
@@ -255,8 +255,7 @@ impl Ctx {
         /* Construct the non dependent pair type */
 
         /* Fun(X, Type(snd_typ.uni)) as a val. */
-        let f_typ = self.calc_fun_type(
-            &self.rc_env(), 
+        let f_typ = self.calc_fun_type( 
             &[Type::new(fst_typ_val.clone(), fst_typ.uni)], 
             &Type::new(Expr::Universe(snd_typ.uni), snd_typ.uni + 1)
         );
@@ -367,55 +366,85 @@ impl Ctx {
     }
 
     /// Returns a nested PiType based on a CoreExpr return type (that uses Introduced De Brujin Indices)
-    pub fn calc_fun_type(&mut self, clean_env: &[Val], arg_types: &[Type<Val>], range: &Type<Expr>) -> Val {
-        fn rec(ctx: &mut Ctx, clean_env: &[Val], arg_types: &[Type<Val>], range: &Type<Expr>) -> Val {
-            if arg_types.len() == 1 {
-                let last_arg = arg_types.last().unwrap();
-                Val::pi_type( 
-                    last_arg.inner.clone(),
-                    last_arg.uni,
-                    Closure::wrap_type_expr(clean_env, 1, range.inner.clone(), range.uni)
-                )
-            } else {
-                let inner_out = ctx.with_scope(|ctx| {
-                    ctx.define_neut_fresh(arg_types[0].inner.clone());
-                    let inner = rec(ctx, clean_env, &arg_types[1..], range);
-                    inner.read_back_type(ctx)
-                });
-
+    /// Should be called in a context without arguments of the function defined
+    pub fn calc_fun_type(&mut self, arg_types: &[Type<Val>], range: &Type<Expr>) -> Val {
+        match arg_types {
+            [] => panic!("calc_fun_type expects at least one argument"),
+            [last] => {
+                let env = self.as_env().to_vec();
                 Val::pi_type(
-                    arg_types[0].inner.clone(),
-                    arg_types[0].uni,
-                    Closure::wrap_type_expr(clean_env, 1, inner_out.inner, inner_out.uni)
+                    last.inner.clone(),
+                    last.uni,
+                    Closure::wrap_type_expr(&env, 1, range.inner.clone(), range.uni),
                 )
             }
-        }
-        
-        rec(self, clean_env, arg_types, range)
-        
-        // let last_arg = arg_types.last().unwrap();
+            [first, rest @ ..] => {
+                let inner = self.with_scope(|ctx| {
+                    ctx.define_neut_fresh(first.inner.clone());
+                    let inner_val = ctx.calc_fun_type(rest, range);
+                    inner_val.read_back_type(ctx)
+                });
+                
+                let env = self.as_env().to_vec();
+                Val::pi_type(
+                    first.inner.clone(),
+                    first.uni,
+                    Closure::wrap_type_expr(&env, 1, inner.inner, inner.uni),
+                )
+            }
+        }        
+    }
 
-        // /* THIS is potentially wrong (fold). Because when we elaborate the outer Fun we should "undefine" the more nested arguments */
-        // let inner_pitype = Val::pi_type( 
-        //     last_arg.inner.clone(),
-        //     last_arg.uni,
-        //     Closure::wrap_type_expr(clean_env, 1, range.inner.clone(), range.uni)
-        // );
+    pub fn synth_lam(&mut self, lambda: &RawExpr) -> Result<Typed<Expr>, LofyError> {
+        let RawExpr::Lambda { args, range, body } = lambda else {
+            panic!("Never happens")
+        };
 
+        let (arg_types, range, body) = self.with_scope(|ctx| -> Result<_, LofyError> {
+            let mut arg_types = vec![];
+            for spanned_arg in args {
+                let Spanned { inner: arg, span: _ } = spanned_arg;
+                let FullArg { name: arg_name, typ: arg_type } = arg;
+                let out_type = ctx.check_type(arg_type)?;
+
+                /* Neutral binder values contain the de Brujin index. 
+                * After introducing a new binder to the context, it's de brujin index is always 0. */
+                let typ_val = out_type.eval(ctx.as_env());
+                ctx.define_neut(arg_name, typ_val.clone())?;
+                //arg_names.push(arg_name);
+                arg_types.push(Type::new(typ_val, out_type.uni));
+            };
+            
+            /* If function provides a return type hint, check that it's a 'Type'. */
+            let out_range = range.as_deref()
+                .map(|t| ctx.check_type(t))
+                .transpose()?;
+
+            /* If there is a type hint we type check the body against it,
+            * if not, we have to synthesize the type of the body */
+            let Typed { typ: out_body_typ, inner: body } = out_range
+                .map(|out_t| {
+                    let typ_val = out_t.eval(ctx.as_env());
+                    ctx
+                        .check(body, &typ_val)
+                        .map(|body| {
+                            let out_range = typ_val.read_back_type(ctx);
+                            Typed::with_type(body, out_range)
+                        })
+                })
+                .unwrap_or(ctx.synth(body))?;
+
+            Ok((arg_types, out_body_typ, body))
+        })?;
+
+        let fun_type = self.calc_fun_type(&arg_types, &range).read_back_type(self);
+        let lambda_expr = Expr::Lambda { num_args: arg_types.len(), body: Box::new(body) };
         
-        // arg_types
-        //     .iter()
-        //     .rev()
-        //     .skip(1)
-        //     .fold(inner_pitype, |acc, typ| {
-        //         let acc_out = acc.read_back_type(self);
+        Ok(Typed::with_type(lambda_expr, fun_type))
+    }
 
-        //         Val::pi_type(
-        //             typ.inner.clone(),
-        //             typ.uni,
-        //             Closure::wrap_type_expr(clean_env, 1, acc_out.inner, acc_out.uni)
-        //         )
-        //     })
+    pub fn synth_rec_lam() -> Result<Typed<Expr>, LofyError> {
+        todo!()
     }
 
     pub fn synth_fun(
@@ -426,8 +455,6 @@ impl Ctx {
         body: &Spanned<RawExpr>,
         is_recursive: bool
     ) -> Result<Typed<Expr>, LofyError> {
-        let prev_env = self.as_env().to_vec();
-
         /* Begin new scope and introduce all function arguments, checking their types */
         let (lambda_expr, fun_type_val) = self.with_scope(|ctx| -> Result<(Expr, Val), LofyError> {
             let mut arg_types = vec![];
@@ -451,7 +478,7 @@ impl Ctx {
                 .transpose()?;
             
             /* If return type is available, then calculate function type as a nested Val::PiType */
-            let fun_type = out_range.as_ref().map(|t| ctx.calc_fun_type(&prev_env, &arg_types, t));
+            let fun_type = out_range.as_ref().map(|t| ctx.calc_fun_type(&arg_types, t));
             
             for (name, typ) in arg_names.iter().zip(arg_types.iter()) {
                 ctx.define_neut(name, typ.inner.clone())?;
@@ -491,7 +518,7 @@ impl Ctx {
             };
 
             /* If PiType not yet calculated, get it out of the function body */
-            let fun_type_val = fun_type.unwrap_or(ctx.calc_fun_type(&prev_env, &arg_types, &out_body_typ));
+            let fun_type_val = fun_type.unwrap_or(ctx.calc_fun_type(&arg_types, &out_body_typ));
 
             /* Here we exit the function declaration scope.
             * fun_type_val still uses indices that belong to this scope, but it's built up by

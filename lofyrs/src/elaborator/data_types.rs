@@ -41,8 +41,6 @@ impl TypeConstructor {
     /// Modifies the context. Should be called via [`Ctx::with_scope`]
     pub fn from_decl(ctx: &mut Ctx, decl: &DataDecl) -> Result<Self, LofyError> {
         let DataDecl { name, params, indices, makers: _ } = decl;
-        let prev_env = ctx.as_env().to_vec();
-
         let mut arg_types = vec![];
         let mut param_names = vec![];
         let mut param_types = vec![];
@@ -71,7 +69,7 @@ impl TypeConstructor {
         let tconstr_glob = ctx.globals.define(**name);
         let tconstr_typ = if !arg_types.is_empty() {
             /* TODO: Algorithm to calculate universe of the tconstr application */
-            ctx.calc_fun_type(&prev_env, &arg_types, &Type::new(Expr::Universe(UniId::ZERO), UniId::ONE))
+            ctx.calc_fun_type(&arg_types, &Type::new(Expr::Universe(UniId::ZERO), UniId::ONE))
         } else {
             Val::universe(UniId::ZERO)
         };
@@ -164,7 +162,7 @@ impl DataConstructor {
             /* Create the type signature of the data constructor, prepending parameters from 
                 * the top of the data type declaration. */
             let dconstr_glob = ctx.globals.define(**name);
-            let dconstr_typ = ctx.calc_fun_type(&prev_env, &data_ctr_arg_types, &range);
+            let dconstr_typ = ctx.calc_fun_type(&data_ctr_arg_types, &range);
             let dconstr_val = Val::neut(dconstr_typ.clone(), Neut::global(dconstr_glob));
 
             Ok(
