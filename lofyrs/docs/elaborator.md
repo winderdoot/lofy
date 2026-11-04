@@ -76,13 +76,10 @@ It is implemented using the following:
 - [`read_back::ReadBackVal`] trait implemented for [Val](evaluation::value::Val):
     -  [read_back](read_back::ReadBackVal::read_back) - transforms a value back into a [CoreExpr](core_ast::CoreExpr) using the provided type as guidance.
 - [`read_back::ReadBackNeut`] trait implemented for neutral values.
-    - [read_back](read_back::ReadBackNeut::read_back) - transforms a neutral value back into a [CoreExpr](core_ast::CoreExpr).
-    This is possible because neutral values store their type information.
+    - [read_back](read_back::ReadBackNeut::read_back) - transforms a neutral value back into a [CoreExpr](core_ast::CoreExpr). This is possible because neutral values store their type information.
 - [Ctx](context::Ctx) a struct that represents a *typing context* usually denoted with the letter gamma.
-    It implements a method:
-    - [define](context::Ctx::define)
-    That allows us to introduce terms into the typing context, for example when entering a function definiton that has an argument ```x: X```.
-    See [Ctx](context::Ctx) for more details.
+  It implements a method:
+    - [define](context::Ctx::define) that allows us to introduce terms into the typing context, for example when entering a function definiton that has an argument ```x: X```. See [Ctx](context::Ctx) for more details.
 
 The standard pattern of elaborating an expression is as follows:
 ```

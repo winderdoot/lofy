@@ -1,6 +1,5 @@
-use chumsky::span::Spanned;
 use test_case::test_case;
-use lofyrs::{elaborator::{checker::{TypeChecker, Typed}, context::Ctx, core_ast::ExprToString, evaluation::value::Eval, read_back::{ReadBackType, ReadBackVal}, symbol_order::SymbolTable}, parsing::ast::RawAst};
+use lofyrs::elaborator::context::Ctx;
 
 #[test_case(
     // Input
@@ -41,7 +40,12 @@ use lofyrs::{elaborator::{checker::{TypeChecker, Typed}, context::Ctx, core_ast:
     "|x: Nat, y: Nat| -> Nat { 0 }", 
     "|@0, @1| { Z }: Fun(@0: Nat, Fun(@1: Nat, Nat))"
     ; "nat_lambda")]
-    
+//"Fun(Nat, Nat, Nat, Nat, Nat, Nat, Nat, Nat)", 
+#[test_case(
+    "|a: Nat, b: Nat, c: Nat, d: Nat, e: Nat, f: Nat, g: Nat| -> Nat { 0 }",
+    "|@0, @1, @2, @3, @4, @5, @6| { Z }: Fun(@0: Nat, Fun(@1: Nat, Fun(@2: Nat, Fun(@3: Nat, Fun(@4: Nat, Fun(@5: Nat, Fun(@6: Nat, Nat))))))): Type"
+    ; "multiple_nat_args_lambda"
+)]    
 pub fn test_program_should_succeed(prog: &str, expected: &str) {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/only_data.lofy").unwrap();

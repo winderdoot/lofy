@@ -58,7 +58,7 @@ TODO:
 Add negative tests.
 */
 
-use chumsky::{Parser, error::Rich, extra::SimpleState, prelude::*, span::{self, Span}};
+use chumsky::{Parser, error::Rich, extra::SimpleState, prelude::*, span::{Span}};
 
 use crate::{common::{interner::{Interner, Symbol}, universe_id::UniId}, parsing::ast};
 use ast::*;

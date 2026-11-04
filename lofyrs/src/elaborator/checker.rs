@@ -1,12 +1,11 @@
 use std::rc::Rc;
+use std::slice;
 
-use chumsky::primitive::todo;
 use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::common::universe_id::UniId;
 use crate::elaborator::context::LofyBuiltin;
 use crate::common::interner::Symbol;
-use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::evaluation::value::ValKind;
 use crate::elaborator::read_back::ReadBackType;
 use crate::parsing::ast::{AnonArg, RawExpr, FullArg, LetDecl};
@@ -47,7 +46,7 @@ impl<T> Typed<T> {
 
     pub fn with_type(inner: T, typ: Type<T>) -> Self {
         Self {
-            typ: typ,
+            typ,
             inner,
         }
     }
@@ -128,7 +127,7 @@ impl TypeChecker for Ctx {
                 for arg in args.iter() {
                     match rator_type.as_ref() {
                         ValKind::PiType { domain, domain_uni: _ , range } => {
-                            let elab_arg = self.check(arg, &domain)?;
+                            let elab_arg = self.check(arg, domain)?;
                             elab_args.push(elab_arg.clone());
 
                             let eval_arg = elab_arg.eval(self.as_env());
@@ -164,7 +163,7 @@ impl TypeChecker for Ctx {
                 /* 2. Once the argument is introduced, check that r1 is subtype of r2 */
                 self.with_scope(|ctx| {
                     let x = ctx.define_neut_fresh(d1.clone());
-                    let r1_val = r1.apply(&[x.clone()]);
+                    let r1_val = r1.apply(slice::from_ref(&x));
                     let r2_val = r2.apply(&[x]);
                     ctx.is_subtype(&r1_val, &r2_val)
                 })
@@ -182,7 +181,7 @@ impl TypeChecker for Ctx {
          * hierarchies, we need to check if typ_val is a `subtype` of t.
          * For example, Type(i) is a subtype of Type(j) for all j >= i.
          * This means that if x : Type(i) then also x : Type(j) */
-        if self.is_subtype(&typ_val, &t) {
+        if self.is_subtype(&typ_val, t) {
             Ok(synthed.inner)
         }
         else {

@@ -95,7 +95,7 @@ impl ErrorMessage for TypeError {
             },
             //TypeError::ExpectedStr { span, expected, got } => todo!(),
             TypeError::DataConstructorReturnTypeMissing { span: _, names: _ } => {
-                format!("Data contructor missing return type")
+                "Data contructor missing return type".to_string()
             },
             TypeError::ExpectedType { span: _ , names: _} => {
                 format!("{pref} Expected a type here")
@@ -155,7 +155,7 @@ impl ErrorMessage for ValueError {
 }
 
 impl ErrorMessage for ParsingError {
-    fn msg(&self, ctx: &mut Ctx) -> String {
+    fn msg(&self, _ctx: &mut Ctx) -> String {
         let pref = "Parsing error:".to_string();
         match self {
             ParsingError::Spanned { span: _, reason } => {

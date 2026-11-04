@@ -15,11 +15,11 @@ pub struct Arg<N = Symbol, T = RawExpr> {
     pub typ: T,
 }
 
-impl<N, T> Arg<N, T> {
-    fn new(name: N, typ: T) -> Self {
-        Self { name, typ }
-    }
-}
+// impl<N, T> Arg<N, T> {
+//     fn new(name: N, typ: T) -> Self {
+//         Self { name, typ }
+//     }
+// }
 
 pub type FullArg = Arg<Spanned<Symbol>, Spanned<RawExpr>>;
 
@@ -188,7 +188,7 @@ impl RawAst {
                 let vec = errs
                     .into_iter()
                     .map(|e| ParsingError::Spanned {
-                        span: e.span().clone(),
+                        span: *e.span(),
                         reason: e.reason().to_string() 
                     })
                     .map(LofyError::Parsing)
