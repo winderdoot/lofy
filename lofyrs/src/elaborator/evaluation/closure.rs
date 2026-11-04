@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::{common::universe_id::UniId, elaborator::{checker::Type, core_ast::Expr, evaluation::value::{Eval, Val, ValKind}}};
+use crate::{common::universe_id::UniId, elaborator::{core_ast::Expr, evaluation::value::{Eval, Val, ValKind}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Used to implement lambda expressions, functions and pi types

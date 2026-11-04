@@ -8,8 +8,7 @@ use clap::Parser;
 
 use lofyrs::{
     elaborator::context::Ctx,
-    error_reporting::ErrorReporter,
-    parsing::ast::RawAst,
+    error_reporting::ErrorReporter
 };
 
 /// Lofy language interpreter

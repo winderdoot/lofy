@@ -3,7 +3,7 @@
 
 use std::{rc::Rc, slice};
 
-use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type, TypeChecker, Typed}, context::{Ctx, Env}, core_ast::Expr, evaluation::closure::Closure, data_types::GlobalId}};
+use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type, Typed}, context::{Env}, core_ast::Expr, evaluation::closure::Closure, data_types::GlobalId}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Represents all forms of values present in the runtime.
@@ -172,9 +172,7 @@ impl Eval<Val> for Expr {
 
 impl Eval<Val> for Type<Expr> {
     fn eval(&self, env: &[Val]) -> Val {
-        let inner_val = self.inner.eval(env);
-
-        inner_val
+        self.inner.eval(env)
     }
 }
 

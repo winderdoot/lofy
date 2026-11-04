@@ -285,14 +285,14 @@ impl Ctx {
 
     /// Loads a program from a string slice
     pub fn load_str(&mut self, src: &str) -> Result<(), LofyError> {
-        let ast = RawAst::from_source(&src, self)?;
+        let ast = RawAst::from_source(src, self)?;
         let symbols = SymbolTable::from_program(&ast)?;
         self.load_definitions(&symbols)
     }
 
     /// Loads and evaluates a program from a string slice
     pub fn eval_str(&mut self, src: &str) -> Result<Vec<String>, LofyError> {
-        let ast = RawAst::from_source(&src, self)?;
+        let ast = RawAst::from_source(src, self)?;
         self.eval_program(ast)
     }
 }

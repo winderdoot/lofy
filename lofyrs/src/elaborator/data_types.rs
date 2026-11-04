@@ -80,15 +80,15 @@ impl TypeConstructor {
         Ok(
             TypeConstructor { 
                 base: Constructor { 
-                    name: name.clone(), 
+                    name: *name, 
                     def: tconstr_val, 
                     typ: tconstr_typ, 
                     global: tconstr_glob
                 },
                 params: param_names
                     .into_iter()
-                    .zip(param_types.into_iter())
-                    .map(|(sym, typ)| Param::new(sym.clone(), typ))
+                    .zip(param_types)
+                    .map(|(sym, typ)| Param::new(*sym, typ))
                     .collect::<Vec<_>>(),
                 indices: index_types
             }
@@ -122,7 +122,7 @@ impl DataConstructor {
         Ok(
             DataConstructor { 
                 base: Constructor { 
-                    name: name.clone(), 
+                    name: *name, 
                     def: dconstr_val, 
                     typ: dconstr_typ, 
                     global:  dconstr_glob
@@ -152,7 +152,7 @@ impl DataConstructor {
                 let arg_typ_val = out_arg_type.eval(ctx.as_env());
 
                 if let Some(name) = name {
-                    ctx.define_neut(&name, arg_typ_val.clone())?;
+                    ctx.define_neut(name, arg_typ_val.clone())?;
                 }
 
                 data_ctr_arg_types.push(Type::new(arg_typ_val, out_arg_type.uni));
@@ -170,7 +170,7 @@ impl DataConstructor {
             Ok(
                 DataConstructor { 
                     base: Constructor {
-                        name: name.clone(), 
+                        name: *name, 
                         def: dconstr_val, 
                         typ: dconstr_typ, 
                         global:  dconstr_glob

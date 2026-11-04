@@ -16,7 +16,7 @@ impl<'a> ErrorReporter<'a> {
 
     pub fn report_error(&self, err: LofyError, ctx: &mut Ctx) {
         match err {
-            LofyError::IO(error) => self.report_io(error, ctx),
+            LofyError::IO(error) => self.report_io(error),
             LofyError::Parsing(parsing_error) => self.report_parsing(parsing_error, ctx),
             LofyError::Semantic(semantic_error) => self.report_semantic(semantic_error, ctx),
             LofyError::Type(type_error) => self.report_type(type_error, ctx),
@@ -29,8 +29,8 @@ impl<'a> ErrorReporter<'a> {
         }
     }
 
-    pub fn report_io(&self, err: io::Error, ctx: &mut Ctx) {
-        let msg = format!("IO error: {}", err.to_string());
+    pub fn report_io(&self, err: io::Error) {
+        let msg = format!("IO error: {}", err);
         self.show_error(&msg, vec![]);
     }
 
