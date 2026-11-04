@@ -341,6 +341,39 @@ mod test {
     }
 
     #[test]
+    fn graph_sort_topologically_star_with_cycle() {
+        let mut g = Graph::<u32>::default();
+        g.add_edge(0, 1);
+        g.add_edge(0, 2);
+        g.add_edge(0, 3);
+        g.add_edge(0, 4);
+        g.add_edge(0, 5);
+        g.add_edge(5, 0);
+        
+        let Err(cycle) = g.sort_topologically() else {
+            panic!("This should not sort")
+        };
+        assert_eq!(cycle, vec![0, 5]);
+    }
+
+    #[test]
+    fn graph_sort_topologically_lasso_cycle() {
+        let mut g = Graph::<u32>::default();
+        g.add_edge(0, 1);
+        g.add_edge(1, 2);
+        g.add_edge(2, 3);
+        g.add_edge(3, 4);
+        g.add_edge(4, 5);
+        g.add_edge(5, 4);
+        
+        let Err(cycle) = g.sort_topologically() else {
+            panic!("This should not sort")
+        };
+
+        assert_eq!(cycle, vec![4, 5]);
+    }
+
+    #[test]
     fn graph_merge_vertices() {
         let mut g = Graph::<u32>::default();
         g.add_edge(1, 2);
