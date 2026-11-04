@@ -100,7 +100,9 @@ where
     // }
 
     /// Returns Ok(Vec<T>) if order found
-    /// otherwise Err(Vec<T>) with a cycle
+    /// otherwise Err(Vec<T>) with a directed cycle. The cycle is an arbitrary
+    /// rotation and does not repeat its first vertex; the implicit closing
+    /// edge goes from the last vertex back to the first.
     pub fn sort_topologically(mut self) -> Result<Vec<T>, Vec<T>> {
         let mut result = Vec::new();
         let mut no_in_edges = Vec::new();
@@ -123,15 +125,22 @@ where
         }
         
         if result.len() != n {
-            /* Cycle exists in current graph */
-            let start = self.forward.keys().next().unwrap();
-            let mut x = self.forward[start].first().unwrap();
-            let mut cycle = vec![start.clone()];
-            while x != start {
-                cycle.push(x.clone());
-                x = self.forward[x].first().unwrap();
+            // Remaining vertices have incoming edges, so walking backwards
+            // must eventually revisit a vertex.
+            let mut v = self.backward.iter()
+                .find(|(_, edges)| !edges.is_empty())
+                .map(|(v, _)| v)
+                .unwrap();
+            let mut positions = HashMap::new();
+            let mut path: Vec<&T> = Vec::new();
+
+            loop {
+                if let Some(start) = positions.insert(v, path.len()) {
+                    return Err(path[start..].iter().rev().map(|v| (*v).clone()).collect());
+                }
+                path.push(v);
+                v = &self.backward[v][0];
             }
-            return Err(cycle);
         }
 
         Ok(result)
@@ -353,7 +362,87 @@ mod test {
         let Err(cycle) = g.sort_topologically() else {
             panic!("This should not sort")
         };
-        assert_eq!(cycle, vec![0, 5]);
+        assert!(cycle == vec![0, 5] || cycle == vec![5, 0]);
+    }
+
+    #[test]
+    fn graph_sort_topologically_self_loop() {
+        let mut g = Graph::<u32>::default();
+        g.add_edge(7, 7);
+        let Err(cycle) = g.sort_topologically() else {
+            panic!("This should not sort")
+        };
+        assert_eq!(cycle, vec![7]);
+    }
+
+    // helper function for testing cycle output as order of vertices is unknown
+    fn is_directed_cycle(graph: &Graph<u32>, cycle: &[u32]) -> bool {
+        let n = cycle.len();
+        if n == 0 {
+            return false;
+        }
+
+        let mut seen = HashMap::new();
+        for v in cycle {
+            if seen.insert(v, true).is_some() {
+                return false;
+            }
+        }
+
+        (0..n).all(|i| has_edge(graph, &cycle[i], &cycle[(i + 1) % n]))
+    }
+
+    #[test]
+    fn graph_sort_topologically_path_into_cycle() {
+        let mut g = Graph::<u32>::default();
+        g.add_edge(0, 1);
+        g.add_edge(1, 2);
+        g.add_edge(2, 3);
+        g.add_edge(3, 2);
+        let g_clone = g.clone();
+        let Err(cycle) = g.sort_topologically() else {
+            panic!("This should not sort")
+        };
+        assert_eq!(cycle.len(), 2);
+        assert!(is_directed_cycle(&g_clone, &cycle));
+    }
+
+    #[test]
+    fn graph_sort_topologically_disconnected_cycle() {
+        let mut g = Graph::<u32>::default();
+        g.add_edge(0, 1);
+        g.add_edge(1, 2);
+        g.add_vertex(10);
+        g.add_edge(20, 21);
+        g.add_edge(21, 22);
+        g.add_edge(22, 20);
+        let g_clone = g.clone();
+        let Err(cycle) = g.sort_topologically() else {
+            panic!("This should not sort")
+        };
+        assert_eq!(cycle.len(), 3);
+        assert!(is_directed_cycle(&g_clone, &cycle));
+    }
+
+    #[test]
+    fn graph_sort_topologically_empty() {
+        let g = Graph::<u32>::default();
+        assert_eq!(g.sort_topologically(), Ok(vec![]));
+    }
+
+    #[test]
+    fn graph_sort_topologically_long_cycle() {
+        let n = 50_000u32;
+        let mut g = Graph::<u32>::default();
+        for i in 0..n {
+            g.add_edge(i, (i + 1) % n);
+        }
+        let g_clone = g.clone();
+        let Err(cycle) = g.sort_topologically() else {
+            panic!("This should not sort")
+        };
+        assert_eq!(cycle.len(), n as usize);
+        assert!(is_directed_cycle(&g_clone, &cycle));
     }
 
     #[test]
@@ -366,11 +455,12 @@ mod test {
         g.add_edge(4, 5);
         g.add_edge(5, 4);
         
+        let g_clone = g.clone();
         let Err(cycle) = g.sort_topologically() else {
             panic!("This should not sort")
         };
 
-        assert_eq!(cycle, vec![4, 5]);
+        assert!(cycle == vec![4, 5] || cycle == vec![5, 4]);
     }
 
     #[test]
