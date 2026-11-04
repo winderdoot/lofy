@@ -46,9 +46,9 @@ use lofyrs::elaborator::context::Ctx;
     "|@0, @1, @2, @3, @4, @5, @6| { Z }: Fun(@0: Nat, Fun(@1: Nat, Fun(@2: Nat, Fun(@3: Nat, Fun(@4: Nat, Fun(@5: Nat, Fun(@6: Nat, Nat)))))))"
     ; "multiple_nat_args_lambda"
 )]    
-pub fn test_program_should_succeed(prog: &str, expected: &str) {
+pub fn program_output_matches(prog: &str, expected: &str) {
     let mut ctx = Ctx::default();
-    ctx.load_file("lofy_lib/only_data.lofy").unwrap();
+    ctx.load_str("data Nat { Z, S(n : Nat) }").unwrap();
     let outputs = ctx.eval_str(prog).unwrap();
     assert_eq!(outputs.len(), 1);
     assert_eq!(outputs[0], expected);

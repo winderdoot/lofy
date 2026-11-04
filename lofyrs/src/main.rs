@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use ariadne::Source;
 use clap::Parser;
 
+
 use lofyrs::{
     elaborator::context::Ctx,
     error_reporting::ErrorReporter
@@ -66,7 +67,9 @@ fn interactive_mode() -> Result<()> {
 
     let file_name = "Lofy CLI";
     loop {
-        let line = rl.readline("\x1b[1;36m>> \x1b[0m");
+        /* This breaks on windows */
+        let prompt = "\x1b[1;36m>> \x1b[0m";
+        let line = rl.readline(">> ");
         match line {
             Ok(line) => {
                 if line == "exit" {
