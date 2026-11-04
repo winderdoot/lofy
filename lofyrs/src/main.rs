@@ -10,7 +10,7 @@ use lofyrs::{
     elaborator::context::Ctx,
     error_reporting::ErrorReporter
 };
-use rustyline::{Cmd, DefaultEditor, Editor, EventHandler, KeyCode, KeyEvent, Modifiers, error::ReadlineError};
+use rustyline::{Cmd, DefaultEditor, EventHandler, KeyCode, KeyEvent, Modifiers, error::ReadlineError};
 
 /// Lofy language interpreter
 #[derive(Parser, Debug)]

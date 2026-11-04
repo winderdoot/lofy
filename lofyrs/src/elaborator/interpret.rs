@@ -145,9 +145,7 @@ impl Ctx {
         let (tc, dcs) = self.with_scope(|ctx| {
             // TODO: check if this should be with scope or 
             // can we just remove the defines that is inside
-            let tc = ctx.with_scope(|ctx| {
-                TypeConstructor::from_decl(ctx, decl)
-            })?; 
+            let tc = TypeConstructor::from_decl(ctx, decl)?; 
             
             /* Temporarily insert the type constructor into context.
             * This is so that individual data constructors can make use of

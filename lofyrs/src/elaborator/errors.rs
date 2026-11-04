@@ -1,6 +1,6 @@
 use std::io;
 
-use chumsky::span::SimpleSpan;
+use chumsky::{span::SimpleSpan};
 use thiserror::Error;
 
 use crate::{common::interner::Symbol, elaborator::{checker::Type, context::{Ctx, CtxNames}, core_ast::{Expr, ExprToString}, evaluation::value::Val, read_back::ReadBackType}, parsing::errors::ParsingError};
@@ -82,6 +82,11 @@ pub enum TypeError {
     ExpectedType {
         span: SimpleSpan,
         names: CtxNames
+    },
+    #[error("Too many arguments supplied at once")]
+    TooManyArguments {
+        span: SimpleSpan,
+        expected: usize
     }
 }
 
@@ -100,6 +105,9 @@ impl ErrorMessage for TypeError {
             TypeError::ExpectedType { span: _ , names: _} => {
                 format!("{pref} Expected a type here")
             }
+            TypeError::TooManyArguments { span: _, expected } => {
+                format!("Too many arguments supplied at once, expected up to {} arguments", expected)
+            },
         }
     }
 }
