@@ -63,6 +63,37 @@ impl ExprToString for Type<Expr> {
 
 impl ExprToString for Expr {
     fn to_string(&self, names: &CtxNames) -> String {
+        enum ToStringRes {
+            Str(String),
+            PiType {
+                /// Types stringified
+                args: Vec<String>,
+                /// Range stringified
+                range: String
+            }
+        }
+
+        fn to_string_inner_pitype(level: usize, e: &Expr, names: &CtxNames) -> ToStringRes {
+            match e {
+                Expr::PiType { domain, range } => {
+                    let domain = to_string_inner(level, &domain.inner, names);
+                    let range = to_string_inner_pitype(level + 1, &range.inner, names);
+                    match range {
+                        ToStringRes::Str(range) => {
+                            ToStringRes::PiType { args: vec![domain], range }
+                        },
+                        ToStringRes::PiType { args, range } => {
+                            let mut new_args = Vec::with_capacity(args.len() + 1);
+                            new_args.push(domain);
+                            new_args.extend(args);
+                            ToStringRes::PiType { args: new_args, range }
+                        },
+                    }
+                },
+                _ => ToStringRes::Str(to_string_inner(level, e, names))
+            }
+        }
+
         fn to_string_inner(level: usize, e: &Expr, names: &CtxNames) -> String {
             match e {
                 Expr::Ind(i) => {
@@ -78,8 +109,22 @@ impl ExprToString for Expr {
                 },
                 Expr::PiType { domain, range } => {
                     let domain = to_string_inner(level, &domain.inner, names);
-                    let range = to_string_inner(level + 1, &range.inner, names);
-                    format!("Fun(@{}: {}, {})", level, domain, range)
+                    let range = to_string_inner_pitype(level + 1, &range.inner, names);
+
+                    match range {
+                        ToStringRes::Str(range) => {
+                            format!("Fun(@{}: {}, {})", level, domain, range)
+                        },
+                        ToStringRes::PiType { args, range } => {
+                            let mut res = format!("Fun(@{}: {}, ", level, domain);
+                            for (i, arg) in args.iter().enumerate() {
+                                res.push_str(&format!("@{}: {}, ", level + i + 1, arg));
+                            }
+                            res.push_str(&format!("{range})"));
+                            res
+                        }
+                    }
+                    
                 },
                 Expr::App { exp, args } => {
                     let exp = to_string_inner(level, exp, names);
