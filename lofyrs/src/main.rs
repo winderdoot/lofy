@@ -60,7 +60,7 @@ fn interactive_mode() -> Result<()> {
     
     let mut rl = DefaultEditor::new()?;
     rl.bind_sequence(
-        KeyEvent(KeyCode::Char('s'), Modifiers::CTRL),
+        KeyEvent(KeyCode::Enter, Modifiers::ALT),
         EventHandler::Simple(Cmd::Newline),
     );
 
