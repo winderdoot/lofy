@@ -1,0 +1,44 @@
+data Eq(T: Type)[x: T, y: T] {
+    same(a: T) -> Eq(T, a, a)
+}
+
+fun cong(
+    T: Type, U: Type, 
+    f: Fun(T, U), 
+    x: T, y: T,
+    e: Eq(T, x, y)
+) -> Eq(U, f(x), f(y)) {
+    match e {
+        same (a) => {
+            same (U, f(a))
+        }
+    }
+}
+
+fun replace(
+    E: Type,
+    x: E, y: E,
+    eq: Eq(E, x, y),
+    mot: Fun(E, Type),
+    base: mot(x)
+) -> mot(y) {
+    match eq {
+        same (a) => {
+            base
+        }
+    }
+}
+
+// Absurd type with no values
+data Empty {}
+
+fun ind_empty(T: Type, e: Empty) -> T {
+    match e {
+        /* This type checks to T */  
+    }
+}
+
+// "S(n) is never equal to Z"
+fun proof(n: Nat, e: Eq(Nat, S(n), Z)) -> Empty {
+    match e { }
+}
