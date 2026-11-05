@@ -253,6 +253,10 @@ impl Constructor {
 
         /* Each constructor has its own scope for introducing new binders */
         let (constr_arg_types, range) = ctx.with_scope(|ctx| -> Result<_, LofyError> {
+            for param in &family.params {
+                ctx.define_neut(&param.name, param.typ.inner.clone())?;
+            }
+            
             let mut constr_arg_types = family.params
                 .iter()
                 .map(|p| p.typ.clone())
