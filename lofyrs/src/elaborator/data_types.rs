@@ -45,67 +45,70 @@ pub struct Family {
 
 impl Family {
     pub fn from_decl(ctx: &mut Ctx, decl: &DataDecl) -> Result<Self, LofyError> {
-        let DataDecl { name, params, indices, makers: _ } = decl;
-        let (arg_types, param_names, param_types, index_types)
-        = ctx.with_scope(|ctx| -> Result<_, LofyError> {
-            let mut arg_types = vec![];
-            let mut param_names = vec![];
-            let mut param_types = vec![];
-            let mut index_types = vec![];
-            /* Check type of all paramterers */
-            for spanned_arg in params {
-                let Spanned { inner: arg, span: _ } = spanned_arg;
-                let FullArg { name: arg_name, typ: arg_typ } = arg;
-                let out_arg_type = ctx.check_type(arg_typ)?;
-                let arg_typ_val = out_arg_type.eval(ctx.as_env());
-                let typ = Type::new(arg_typ_val.clone(), out_arg_type.uni);
+        ctx.with_scope(|ctx| {
+            ctx.define_neut_fresh(Val::universe(UniId::new(0)));
+            let DataDecl { name, params, indices, makers: _ } = decl;
+            let (arg_types, param_names, param_types, index_types)
+            = ctx.with_scope(|ctx| -> Result<_, LofyError> {
+                let mut arg_types = vec![];
+                let mut param_names = vec![];
+                let mut param_types = vec![];
+                let mut index_types = vec![];
+                /* Check type of all paramterers */
+                for spanned_arg in params {
+                    let Spanned { inner: arg, span: _ } = spanned_arg;
+                    let FullArg { name: arg_name, typ: arg_typ } = arg;
+                    let out_arg_type = ctx.check_type(arg_typ)?;
+                    let arg_typ_val = out_arg_type.eval(ctx.as_env());
+                    let typ = Type::new(arg_typ_val.clone(), out_arg_type.uni);
 
-                ctx.define_neut(arg_name, arg_typ_val)?;
+                    ctx.define_neut(arg_name, arg_typ_val)?;
 
-                arg_types.push(typ.clone());
-                param_types.push(typ);
-                param_names.push(arg_name);
-            }
-            /* Indices are not brought into scope, but still need their types checked */
-            for arg_typ in indices {
-                let out_arg_type = ctx.check_type(arg_typ)?;
-                let arg_typ_val = out_arg_type.eval(ctx.as_env());
+                    arg_types.push(typ.clone());
+                    param_types.push(typ);
+                    param_names.push(arg_name);
+                }
+                /* Indices are not brought into scope, but still need their types checked */
+                for arg_typ in indices {
+                    let out_arg_type = ctx.check_type(arg_typ)?;
+                    let arg_typ_val = out_arg_type.eval(ctx.as_env());
 
-                let index_typ = Type::new(arg_typ_val, out_arg_type.uni);
-                arg_types.push(index_typ.clone());
-                index_types.push(index_typ);
-            }
+                    let index_typ = Type::new(arg_typ_val, out_arg_type.uni);
+                    arg_types.push(index_typ.clone());
+                    index_types.push(index_typ);
+                }
 
-            Ok((arg_types, param_names, param_types, index_types))
-        })?;
+                Ok((arg_types, param_names, param_types, index_types))
+            })?;
 
-        let family_glob = ctx.globals.define(**name);
-        let family_typ = if !arg_types.is_empty() {
-            /* TODO: Algorithm to calculate universe of the family application */
-            ctx.calc_fun_type(&arg_types, &Type::new(Expr::Universe(UniId::ZERO), UniId::ONE))
-        } else {
-            Val::universe(UniId::ZERO)
-        };
-        let family_val = Val::neut(family_typ.clone(), Neut::global(family_glob));
+            let family_glob = ctx.globals.define(**name);
+            let family_typ = if !arg_types.is_empty() {
+                /* TODO: Algorithm to calculate universe of the family application */
+                ctx.calc_fun_type(&arg_types, &Type::new(Expr::Universe(UniId::ZERO), UniId::ONE))
+            } else {
+                Val::universe(UniId::ZERO)
+            };
+            let family_val = Val::neut(family_typ.clone(), Neut::global(family_glob));
 
-        Ok(
-            Family {
-                base: GlobalDef {
-                    name: *name,
-                    def: family_val,
-                    typ: family_typ,
-                    global: family_glob
-                },
-                params: param_names
-                    .into_iter()
-                    .zip(param_types)
-                    .map(|(sym, typ)| Param::new(*sym, typ))
-                    .collect::<Vec<_>>(),
-                indices: index_types,
-                uni: UniId::ZERO,
-                constructors: vec![],
-            }
-        )
+            Ok(
+                Family {
+                    base: GlobalDef {
+                        name: *name,
+                        def: family_val,
+                        typ: family_typ,
+                        global: family_glob
+                    },
+                    params: param_names
+                        .into_iter()
+                        .zip(param_types)
+                        .map(|(sym, typ)| Param::new(*sym, typ))
+                        .collect::<Vec<_>>(),
+                    indices: index_types,
+                    uni: UniId::ZERO,
+                    constructors: vec![],
+                }
+            )
+        })
     }
 
     pub fn check_constructor_range(
@@ -218,6 +221,14 @@ pub struct Constructor {
 }
 
 impl Constructor {
+    pub fn from_decl(ctx: &mut Ctx, family: &Family, data_decl: &Spanned<DataMaker>) -> Result<Self, LofyError> {
+        if data_decl.args.is_empty() && family.params.is_empty() {
+            Self::bare_constructor(ctx, family, data_decl)
+        } else {
+            Self::normal_constructor(ctx, family, data_decl)
+        }
+    }
+
     fn bare_constructor(ctx: &mut Ctx, family: &Family, data_decl: &Spanned<DataMaker>) -> Result<Constructor, LofyError> {
         let DataMaker { name, args: _, range } = &**data_decl;
 
@@ -341,14 +352,6 @@ impl Constructor {
                 let range_out = range_val.read_back_type(ctx);
                 Ok(range_out)
             })
-    }
-
-    pub fn from_decl(ctx: &mut Ctx, family: &Family, data_decl: &Spanned<DataMaker>) -> Result<Self, LofyError> {
-        if data_decl.args.is_empty() && family.params.is_empty() {
-            Self::bare_constructor(ctx, family, data_decl)
-        } else {
-            Self::normal_constructor(ctx, family, data_decl)
-        }
     }
 }
 
