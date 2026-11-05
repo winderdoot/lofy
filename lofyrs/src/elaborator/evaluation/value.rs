@@ -102,7 +102,7 @@ pub enum NeutKind {
     App {
         fun: Neut,
         args: Rc<[Typed<Val>]>
-    }
+    },
 }
 
 /// Primary type used to implement Lofy neutrals.
@@ -185,12 +185,12 @@ pub trait Elim
 
 /* TODO: Rethink this. Closures shouldn't have to store an entire copy of the context just to evaluate. */
 impl Elim for Val {
-    fn elim_app(&self, mut args: Vec<Val>) -> Val {
-        match self.as_ref() {  
+    fn elim_app(&self, args: Vec<Val>) -> Val {
+        match self.as_ref() {
             ValKind::Lambda(closure) => closure.apply(&args),
             ValKind::RecLambda(closure) => {
-                args.push(Val::rec_lambda(closure.clone()));
-                closure.apply(&args)
+                let bound = closure.bind_front(self.clone());
+                bound.apply(&args)
             },
             ValKind::Neut { typ, neut: fun } => {
                 /* We have a neutral f : Fun(A, B).

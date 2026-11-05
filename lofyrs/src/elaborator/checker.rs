@@ -3,9 +3,9 @@ use std::slice;
 
 use chumsky::span::{SimpleSpan, Spanned};
 
+use crate::common::interner::Symbol;
 use crate::common::universe_id::UniId;
 use crate::elaborator::context::LofyBuiltin;
-use crate::common::interner::Symbol;
 use crate::elaborator::evaluation::value::ValKind;
 use crate::elaborator::read_back::ReadBackType;
 use crate::parsing::ast::{AnonArg, RawExpr, FullArg, LetDecl};
@@ -446,95 +446,64 @@ impl Ctx {
         Ok(Typed::with_type(lambda_expr, fun_type))
     }
 
-    pub fn synth_rec_lam() -> Result<Typed<Expr>, LofyError> {
-        todo!()
+    pub fn synth_rec_lam(
+        &mut self,
+        name: &Spanned<Symbol>,
+        args: &Vec<Spanned<FullArg>>,
+        range: &Spanned<RawExpr>,
+        body: &Spanned<RawExpr>
+    ) -> Result<Typed<Expr>, LofyError> {
+
+        /* First gather all arguments and check range so we can calculate function type */
+        let (arg_types, out_range) = self.with_scope(|ctx| -> Result<_, LofyError> {
+            let mut arg_types = vec![];
+            for spanned_arg in args {
+                let Spanned { inner: arg, span: _ } = spanned_arg;
+                let FullArg { name: arg_name, typ: arg_type } = arg;
+                let out_type = ctx.check_type(arg_type)?;
+                let typ_val = out_type.eval(ctx.as_env());
+                ctx.define_neut(arg_name, typ_val.clone())?;
+                arg_types.push(Type::new(typ_val, out_type.uni));
+            };
+            
+            /* Check that range is a type */
+            let out_range = ctx.check_type(range)?;
+
+            Ok((arg_types, out_range))
+        })?;
+
+        /* Calculate it */
+        let fun_type = self.calc_fun_type(&arg_types, &out_range);
+        // This version of range will not be correct later
+        std::mem::drop(out_range);
+
+        /* Now introduce it in a scope, introduce all arguments again.
+         * Note that the function is introduced into scope before each argument.
+         * This reflects the arg order in RecLambda */
+        let out_body = self.with_scope(|ctx| -> Result<_, LofyError> {
+            ctx.define_neut(name, fun_type.clone())?;
+
+            for spanned_arg in args {
+                let Spanned { inner: arg, span: _ } = spanned_arg;
+                let FullArg { name: arg_name, typ: arg_type } = arg;
+                let out_type = ctx.check_type(arg_type)?;
+                let typ_val = out_type.eval(ctx.as_env());
+                ctx.define_neut(arg_name, typ_val.clone())?;
+            };
+            /* First we have to elaborate range again because now the context is different (has f) */
+            let out_range = ctx.check_type(range)?;
+            /* Now with both  can check the body against the range */
+            let range_val = out_range.eval(ctx.as_env());
+            let body = ctx.check(body, &range_val)?;
+            
+            Ok(body)
+        })?;
+
+        let fun_type = fun_type.read_back_type(self);
+        let lambda = Expr::RecLambda { num_args: arg_types.len(), body: Box::new(out_body) };
+
+        Ok(Typed::with_type(lambda, fun_type))
     }
-
-    // pub fn synth_fun(
-    //     &mut self,
-    //     name: Option<&Spanned<Symbol>>,
-    //     args: &Vec<Spanned<FullArg>>,
-    //     range: Option<&Spanned<RawExpr>>,
-    //     body: &Spanned<RawExpr>,
-    //     is_recursive: bool
-    // ) -> Result<Typed<Expr>, LofyError> {
-    //     /* Begin new scope and introduce all function arguments, checking their types */
-    //     let (lambda_expr, fun_type_val) = self.with_scope(|ctx| -> Result<(Expr, Val), LofyError> {
-    //         let mut arg_types = vec![];
-    //         let mut arg_names = vec![];
-    //         for spanned_arg in args {
-    //             let Spanned { inner: arg, span: _ } = spanned_arg;
-    //             let FullArg { name: arg_name, typ: arg_type } = arg;
-    //             let out_type = ctx.check_type(arg_type)?;
-
-    //             /* Neutral binder values contain the de Brujin index. 
-    //             * After introducing a new binder to the context, it's de brujin index is always 0. */
-    //             let typ_val = out_type.eval(ctx.as_env());
-    //             //ctx.define_neut(arg_name, typ_val.clone())?;
-    //             arg_names.push(arg_name);
-    //             arg_types.push(Type::new(typ_val, out_type.uni));
-    //         }
-
-    //         /* If function provides a return type hint, check that it's a 'Type'. */
-    //         let out_range = range
-    //             .map(|t| ctx.check_type(t))
-    //             .transpose()?;
-            
-    //         /* If return type is available, then calculate function type as a nested Val::PiType */
-    //         let fun_type = out_range.as_ref().map(|t| ctx.calc_fun_type(&arg_types, t));
-            
-    //         for (name, typ) in arg_names.iter().zip(arg_types.iter()) {
-    //             ctx.define_neut(name, typ.inner.clone())?;
-    //         }
-
-    //         /* If function is recursive then we need to introduce it's symbol as a neutral Ind.
-    //         * We do so after the last argument, so that we can evaluate the type of the recusrive function.
-    //         * This way a recursive lambda can look up the Ind representing itself. */
-    //         if is_recursive {        
-    //             let name = name.expect("recursive functions must have a name");
-    //             let typ = fun_type.as_ref().expect("recursive functions must have a type");
-    //             ctx.define_neut(name, typ.clone())?;
-    //         }
-            
-    //         /* If there is a type hint we type check the body against it,
-    //         * if not, we have to synthesize the type of the body */
-    //         let Typed { typ: out_body_typ, inner: out_body } = out_range
-    //             .map(|out_t| {
-    //                 let typ_val = out_t.eval(ctx.as_env());
-    //                 ctx
-    //                     .check(body, &typ_val)
-    //                     .map(|body| {
-    //                         let out_range = typ_val.read_back_type(ctx);
-    //                         Typed::with_type(body, out_range)
-    //                     })
-    //             })
-    //             .unwrap_or(ctx.synth(body))?;
-
-    //         /* Recursive lambda expressions evaluate to Val::RecLam closure.
-    //         * Such closures remember that they have one additional argument and when applied, need one additional argument,
-    //         * that is a copy themselves. */
-    //         let lambda_expr = 
-    //         if is_recursive {
-    //             Expr::RecLambda { num_args: args.len() + 1, body: Box::new(out_body) }
-    //         } else {
-    //             Expr::Lambda { num_args: args.len(), body: Box::new(out_body) }
-    //         };
-
-    //         /* If PiType not yet calculated, get it out of the function body */
-    //         let fun_type_val = fun_type.unwrap_or(ctx.calc_fun_type(&arg_types, &out_body_typ));
-
-    //         /* Here we exit the function declaration scope.
-    //         * fun_type_val still uses indices that belong to this scope, but it's built up by
-    //         * nesting closures that bind to those indices, so the resulting values are meaningful. */
-            
-    //         Ok((lambda_expr, fun_type_val))
-    //     })?;
-        
-    //     /* This read_back needs to be outside of the function declaration scope.
-    //      * This is because reading back the type assumes nothing and introduces 
-    //      * fresh binders on the fly. */
-    //     Ok(Typed::with_type(lambda_expr, fun_type_val.read_back_type(self)))
-    // }
 
     fn check_lam_app_arg_num(
         &self, 
@@ -542,9 +511,20 @@ impl Ctx {
         span: SimpleSpan,
         applied_args_num: usize
     ) -> Result<(), LofyError> {
+        /* This is to enforce using regular nested application in a situation like this:
+         * fun f(x: X, y: Y) -> Fun(Z, W) {
+         *     |z: Z| { x + y + z }
+         * }
+         * // Correct usage
+         * f(x1, y1)(z1)
+         * f(x1)(y1)(z1)
+         * // Incorrect usage
+         * f(x1, y1, z1)
+         */
+
         let args_num = match rator.inner {
             Expr::Lambda { num_args, body: _ } => num_args,
-            Expr::RecLambda { num_args, body: _ } => num_args - 1,
+            Expr::RecLambda { num_args, body: _ } => num_args,
             _ => return Ok(())
         };
 

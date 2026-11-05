@@ -23,7 +23,7 @@ impl Ctx {
     fn interpret_fun_decl(&mut self, decl: &FunDecl, _span: SimpleSpan, is_recursive: bool) -> Result<(), LofyError> {
         let FunDecl { name, args, range, body } = decl;
         let Typed { typ, inner } = if is_recursive {
-            todo!("Add synthesizing recursive lambdas")
+            self.synth_rec_lam(name, args, range, body)?
         } else {
             self.synth_lam(args, Some(range), body)?
         };
@@ -147,8 +147,6 @@ impl Ctx {
      */
     fn interpret_data_decl(&mut self, decl: &DataDecl) -> Result<(), LofyError> {
         let (tc, dcs) = self.with_scope(|ctx| {
-            // TODO: check if this should be with scope or 
-            // can we just remove the defines that is inside
             let tc = TypeConstructor::from_decl(ctx, decl)?; 
             
             /* Temporarily insert the type constructor into context.
@@ -211,9 +209,6 @@ impl Ctx {
                     Definition::Let(let_decl) => self.interpret_let_decl(let_decl, def.span),
                     Definition::Fun(fun_decl) => {
                         let is_recursive = symbols.recursive.contains(&fun_decl.name);
-                        if is_recursive {
-                            panic!("Recursion not yet supported.");
-                        }
                         self.interpret_fun_decl(fun_decl, def.span, is_recursive)
                     },
                     Definition::Data(data_decl) => self.interpret_data_decl(data_decl),

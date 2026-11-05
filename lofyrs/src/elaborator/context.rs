@@ -225,20 +225,3 @@ impl Env for &[Val] {
         self[self.len() - ind - 1].clone()
     }
 }
-
-#[cfg(test)]
-mod ctx_tests {
-    use std::num::NonZeroU32;
-    use super::*;
-
-    fn parse_de_brujin_indices() {
-        _ = [1, 2, 3, 4]
-            .into_iter()
-            .map(NonZeroU32::new)
-            .map(|x| x.unwrap())
-            .map(Symbol)
-            .collect::<Vec<_>>();
-
-        todo!("Finish this test")
-    }
-}

@@ -12,7 +12,7 @@ pub struct Closure {
     pub arg_num: usize,
     // An elaborated expression where De Brujin Indices (starting at 0) link to the 
     // arguments of the closure
-    body: Box<Expr>,
+    pub body: Box<Expr>,
     /// If the body of the closure represents a type. This is
     /// the universe that it occupies
     body_uni: Option<UniId>
@@ -21,8 +21,8 @@ pub struct Closure {
 impl Closure {
     /// Wraps an elaborated [`Expr`] in an n-argument closure. This binds all inner Expr::Ind(x) expressions to the corresponding
     /// closure arguments.
-    pub fn wrap_expr(env: &[Val], n: usize, body: Expr) -> Closure {
-        Closure {
+    pub fn wrap_expr(env: &[Val], n: usize, body: Expr) -> Self {
+        Self {
             env: Rc::from(env),
             arg_num: n,
             body: Box::new(body),
@@ -30,10 +30,24 @@ impl Closure {
         }
     }
 
+    /// Binds a value to the front (before arguments) in a copy of the closure's environment.
+    /// Used by [`Expr::RecLambda`] to bind `self` into the environment before applying arguments.
+    pub fn bind_front(&self, val: Val) -> Self {
+        let mut env = Vec::with_capacity(self.env.len() + 1);
+        env.extend_from_slice(&self.env);
+        env.push(val);
+        Self {
+            env: Rc::from(env),
+            arg_num: self.arg_num,
+            body: self.body.clone(),
+            body_uni: self.body_uni,
+        }
+    }
+
     /// Wraps an elaborated [`Type<Expr>`] in an n-argument closure. This binds all inner Expr::Ind(x) expressions to the corresponding
     /// closure arguments. Saves the universe level of [`body`]
-    pub fn wrap_type_expr(env: &[Val], n: usize, body: Expr, body_uni: UniId) -> Closure {
-        Closure {
+    pub fn wrap_type_expr(env: &[Val], n: usize, body: Expr, body_uni: UniId) -> Self {
+        Self {
             env: Rc::from(env),
             arg_num: n,
             body: Box::new(body),
@@ -69,17 +83,6 @@ impl Closure {
                 }
             ))
         }
-        /* Too many arguments - disallow application.
-         * This is to enforce using regular nested application in a situation like this:
-         * fun f(x: X, y: Y) -> Fun(Z, W) {
-         *     |z: Z| { x + y + z }
-         * }
-         * // Correct usage
-         * f(x1, y1)(z1)
-         * f(x1)(y1)(z1)
-         * // Incorrect usage
-         * f(x1, y1, z1)
-         */
         else {
             panic!("Tried to apply closure with too many arguments!")
         }

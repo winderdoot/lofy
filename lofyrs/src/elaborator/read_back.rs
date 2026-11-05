@@ -88,10 +88,14 @@ impl ReadBackVal for Val {
                 let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
                 Expr::Lambda { num_args: closure.arg_num, body }
             },
-            (ValKind::RecLambda(closure), ValKind::PiType { domain, domain_uni: _, range }) => {
-                let lam = Val::rec_lambda(closure.clone()); // TODO: maybe mutable self?
-                let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
-                Expr::RecLambda { num_args: closure.arg_num, body }
+            (ValKind::RecLambda(closure), ValKind::PiType { .. }) => {
+                /* TODO: Once recursion is bounded and guaranteed to terminate change to this algorithm:
+                 * - Introduce a fresh neutral variable representing self
+                 * - Introduce fresh neutral variables for all args
+                 * - Evaluate closure body in the environment [captured..., self, args...]
+                 * - Read back the resulting value
+                 */
+                Expr::RecLambda { num_args: closure.arg_num, body: closure.body.clone() }
             },
             (ValKind::Neut { typ: _, neut }, _) => neut.read_back(ctx),
             _ => panic!("Value '{:#?}' can't be of type '{:#?}'", self, t)
@@ -99,7 +103,7 @@ impl ReadBackVal for Val {
     }
 }
 
-fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, mut arg_num: usize) -> Box<Expr> {
+fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, arg_num: usize) -> Box<Expr> {
     /* We have a lambda f : Fun(A, B).
      * We will introduce all it's arguments and turn it's body into
      * a neutral value f(a, b, ...).
@@ -109,13 +113,6 @@ fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, 
      * and keep unpacking the range, expecting to find a nested 'Fun' each time.
      * At the end we can return a neutral 'f(a, b, ...)' that will be of some type 'Z'
      * that is the range the inner most nested 'Fun'. */
-
-    /* If lambda is recursive then we want to avoid treating the recursive
-     * argument as a normal one. Instead we will pus to to the arg list at the end. */
-    let recursive = matches!(**lam, ValKind::RecLambda(_));
-    if recursive {
-        arg_num -= 1;
-    }
     
     let calc_range = |ctx: &mut Ctx, domain: &Val, range: &Closure, args: &mut Vec<Val>| {
         args.push(ctx.define_neut_fresh(domain.clone()));

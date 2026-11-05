@@ -1,8 +1,6 @@
 //! The core expression tree that is produced by elaboration.
 //! It is type checked and all parser symbols are replaced by De Brujin indices
 
-use itertools::Itertools;
-
 use crate::elaborator::context::{CtxNames};
 use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type}}};
 
@@ -73,11 +71,14 @@ impl ExprToString for Expr {
             }
         }
 
-        fn to_string_inner_pitype(level: usize, e: &Expr, names: &CtxNames) -> ToStringRes {
+        fn to_string_inner_pitype(locals: &mut Vec<String>, e: &Expr, names: &CtxNames) -> ToStringRes {
             match e {
                 Expr::PiType { domain, range } => {
-                    let domain = to_string_inner(level, &domain.inner, names);
-                    let range = to_string_inner_pitype(level + 1, &range.inner, names);
+                    let domain = to_string_inner(locals, &domain.inner, names);
+                    let param_name = format!("@{}", locals.len());
+                    locals.push(param_name);
+                    let range = to_string_inner_pitype(locals, &range.inner, names);
+                    locals.pop();
                     match range {
                         ToStringRes::Str(range) => {
                             ToStringRes::PiType { args: vec![domain], range }
@@ -90,26 +91,30 @@ impl ExprToString for Expr {
                         },
                     }
                 },
-                _ => ToStringRes::Str(to_string_inner(level, e, names))
+                _ => ToStringRes::Str(to_string_inner(locals, e, names))
             }
         }
 
-        fn to_string_inner(level: usize, e: &Expr, names: &CtxNames) -> String {
+        fn to_string_inner(locals: &mut Vec<String>, e: &Expr, names: &CtxNames) -> String {
             match e {
                 Expr::Ind(i) => {
-                    // Symbol was introduced by PiType/Lambda in a previous call `to_string_inner`
-                    if *i < level {
-                        format!("@{}", level - i - 1)
+                    // Symbol was introduced by PiType/Lambda/RecLambda in an enclosing call
+                    // Retrieve it from the locals stack
+                    if *i < locals.len() {
+                        locals[locals.len() - i - 1].clone()
                     }
                     // It refers to something defined previously,
                     // at the scope from calling `to_string`
                     else {
-                        names.resolve(level, *i)
+                        names.resolve(locals.len(), *i)
                     }
                 },
                 Expr::PiType { domain, range } => {
-                    let domain = to_string_inner(level, &domain.inner, names);
-                    let range = to_string_inner_pitype(level + 1, &range.inner, names);
+                    let level = locals.len();
+                    let domain = to_string_inner(locals, &domain.inner, names);
+                    locals.push(format!("@{}", level));
+                    let range = to_string_inner_pitype(locals, &range.inner, names);
+                    locals.pop();
 
                     match range {
                         ToStringRes::Str(range) => {
@@ -124,25 +129,47 @@ impl ExprToString for Expr {
                             res
                         }
                     }
-                    
                 },
                 Expr::App { exp, args } => {
-                    let exp = to_string_inner(level, exp, names);
+                    let exp = to_string_inner(locals, exp, names);
                     let args = args
                         .iter()
-                        .map(|a| to_string_inner(level, a, names))
+                        .map(|a| to_string_inner(locals, a, names))
                         .collect::<Vec<_>>()
                         .join(", ");
 
                     format!("{exp}({args})")
                 },
                 Expr::Lambda { num_args, body } => {
-                    let args = (0..*num_args).map(|i| { format!("@{}", level + i) }).join(", ");
-                    let string_body = to_string_inner(level + num_args, body, names);
+                    let base_level = locals.len();
+                    let mut arg_names = Vec::with_capacity(*num_args);
+                    for i in 0..*num_args {
+                        let name = format!("@{}", base_level + i);
+                        locals.push(name.clone());
+                        arg_names.push(name);
+                    }
+                    let args = arg_names.join(", ");
+                    let string_body = to_string_inner(locals, body, names);
+                    for _ in 0..*num_args {
+                        locals.pop();
+                    }
                     format!("|{args}| {{ {string_body} }}")
                 },
-                Expr::RecLambda { num_args: _, body: _ } => {
-                    "rec".to_string()
+                Expr::RecLambda { num_args, body } => {
+                    let base_level = locals.len();
+                    /* self reference is introduced before user arguments */
+                    locals.push("self".to_string());
+                    let mut arg_names = Vec::with_capacity(*num_args);
+                    for i in 0..*num_args {
+                        let name = format!("@{}", base_level + i);
+                        locals.push(name.clone());
+                        arg_names.push(name);
+                    }
+                    let args = arg_names.join(", ");
+                    let string_body = to_string_inner(locals, body, names);
+                    let to_keep = locals.len() - num_args - 1;
+                    locals.truncate(to_keep);
+                    format!("|{args}| {{ {string_body} }}")
                 },
                 Expr::Match => todo!(),
                 Expr::Universe(id) => {
@@ -155,6 +182,7 @@ impl ExprToString for Expr {
             }
         } 
 
-        to_string_inner(0, self, names)
+        let mut locals = Vec::new();
+        to_string_inner(&mut locals, self, names)
     }
 }
