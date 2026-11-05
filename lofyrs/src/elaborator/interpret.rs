@@ -55,14 +55,7 @@ impl Ctx {
             * and reintroduced later. The constructors don't mind this as the type and value
             * will remain consistent with the new definitions that happen at the end of this function. */
             ctx.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;
-            /* After introducing the family we can introduce parameters into scope.
-            * As they are later needed as constructors' arguments, they need to be introduced here
-            * so their temporary position in environment will mirror the position they will be in
-            * when acting as explicit argument of constructors */
-            for param in &family.params {
-                ctx.define_neut(&param.name, param.typ.inner.clone())?;
-            }
-
+        
             let (constrs, constr_errors): (Vec<_>, Vec<_>) = decl.makers
                 .iter()
                 .map(|maker| {
