@@ -98,7 +98,7 @@ impl TypeChecker for Ctx {
                     return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
                 };
                 let typ_val = self.typ(ind);
-                let typ_out = typ_val.read_back_type(self);
+                let typ_out = typ_val.read_back_type(self); // tutaj
                 let expr_out = self.def(ind).read_back(self, &typ_val);
                 Ok(Typed::with_type(expr_out, typ_out))
             },
