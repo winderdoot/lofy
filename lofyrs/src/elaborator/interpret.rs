@@ -21,11 +21,15 @@ impl Ctx {
     }
 
     fn interpret_fun_decl(&mut self, decl: &FunDecl, _span: SimpleSpan, is_recursive: bool) -> Result<(), LofyError> {
-        let FunDecl { name, args, range: target, body } = decl;
-        let Typed { typ: fun_typ, inner } = self.synth_fun(Some(name), args, Some(target), body, is_recursive)?;
+        let FunDecl { name, args, range, body } = decl;
+        let Typed { typ, inner } = if is_recursive {
+            todo!("Add synthesizing recursive lambdas")
+        } else {
+            self.synth_lam(args, Some(range), body)?
+        };
 
         let fun_val = inner.eval(self.as_env());
-        let fun_typ_val = fun_typ.eval(self.as_env());
+        let fun_typ_val = typ.eval(self.as_env());
 
         self.define(name, fun_val, fun_typ_val)
     }

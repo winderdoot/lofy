@@ -116,8 +116,8 @@ impl TypeChecker for Ctx {
             RawExpr::PiType { args, range } => {
                 self.synth_pi_type(args, range)
             },
-            lam @ RawExpr::Lambda { .. } => {
-                Ok(self.synth_lam(lam)?)
+            RawExpr::Lambda { args, range, body  } => {
+                Ok(self.synth_lam(args, range.as_deref(), body)?)
             },
             RawExpr::Application { exp, args } => {
                 let rator: Typed<Expr> = self.synth(exp)?;
@@ -397,11 +397,12 @@ impl Ctx {
         }        
     }
 
-    pub fn synth_lam(&mut self, lambda: &RawExpr) -> Result<Typed<Expr>, LofyError> {
-        let RawExpr::Lambda { args, range, body } = lambda else {
-            panic!("Never happens")
-        };
-
+    pub fn synth_lam(
+        &mut self,
+        args: &Vec<Spanned<FullArg>>,
+        range: Option<&Spanned<RawExpr>>,
+        body: &Spanned<RawExpr>
+    ) -> Result<Typed<Expr>, LofyError> {
         let (arg_types, range, body) = self.with_scope(|ctx| -> Result<_, LofyError> {
             let mut arg_types = vec![];
             for spanned_arg in args {
@@ -418,7 +419,7 @@ impl Ctx {
             };
             
             /* If function provides a return type hint, check that it's a 'Type'. */
-            let out_range = range.as_deref()
+            let out_range = range
                 .map(|t| ctx.check_type(t))
                 .transpose()?;
 
@@ -449,91 +450,91 @@ impl Ctx {
         todo!()
     }
 
-    pub fn synth_fun(
-        &mut self,
-        name: Option<&Spanned<Symbol>>,
-        args: &Vec<Spanned<FullArg>>,
-        range: Option<&Spanned<RawExpr>>,
-        body: &Spanned<RawExpr>,
-        is_recursive: bool
-    ) -> Result<Typed<Expr>, LofyError> {
-        /* Begin new scope and introduce all function arguments, checking their types */
-        let (lambda_expr, fun_type_val) = self.with_scope(|ctx| -> Result<(Expr, Val), LofyError> {
-            let mut arg_types = vec![];
-            let mut arg_names = vec![];
-            for spanned_arg in args {
-                let Spanned { inner: arg, span: _ } = spanned_arg;
-                let FullArg { name: arg_name, typ: arg_type } = arg;
-                let out_type = ctx.check_type(arg_type)?;
+    // pub fn synth_fun(
+    //     &mut self,
+    //     name: Option<&Spanned<Symbol>>,
+    //     args: &Vec<Spanned<FullArg>>,
+    //     range: Option<&Spanned<RawExpr>>,
+    //     body: &Spanned<RawExpr>,
+    //     is_recursive: bool
+    // ) -> Result<Typed<Expr>, LofyError> {
+    //     /* Begin new scope and introduce all function arguments, checking their types */
+    //     let (lambda_expr, fun_type_val) = self.with_scope(|ctx| -> Result<(Expr, Val), LofyError> {
+    //         let mut arg_types = vec![];
+    //         let mut arg_names = vec![];
+    //         for spanned_arg in args {
+    //             let Spanned { inner: arg, span: _ } = spanned_arg;
+    //             let FullArg { name: arg_name, typ: arg_type } = arg;
+    //             let out_type = ctx.check_type(arg_type)?;
 
-                /* Neutral binder values contain the de Brujin index. 
-                * After introducing a new binder to the context, it's de brujin index is always 0. */
-                let typ_val = out_type.eval(ctx.as_env());
-                //ctx.define_neut(arg_name, typ_val.clone())?;
-                arg_names.push(arg_name);
-                arg_types.push(Type::new(typ_val, out_type.uni));
-            }
+    //             /* Neutral binder values contain the de Brujin index. 
+    //             * After introducing a new binder to the context, it's de brujin index is always 0. */
+    //             let typ_val = out_type.eval(ctx.as_env());
+    //             //ctx.define_neut(arg_name, typ_val.clone())?;
+    //             arg_names.push(arg_name);
+    //             arg_types.push(Type::new(typ_val, out_type.uni));
+    //         }
 
-            /* If function provides a return type hint, check that it's a 'Type'. */
-            let out_range = range
-                .map(|t| ctx.check_type(t))
-                .transpose()?;
+    //         /* If function provides a return type hint, check that it's a 'Type'. */
+    //         let out_range = range
+    //             .map(|t| ctx.check_type(t))
+    //             .transpose()?;
             
-            /* If return type is available, then calculate function type as a nested Val::PiType */
-            let fun_type = out_range.as_ref().map(|t| ctx.calc_fun_type(&arg_types, t));
+    //         /* If return type is available, then calculate function type as a nested Val::PiType */
+    //         let fun_type = out_range.as_ref().map(|t| ctx.calc_fun_type(&arg_types, t));
             
-            for (name, typ) in arg_names.iter().zip(arg_types.iter()) {
-                ctx.define_neut(name, typ.inner.clone())?;
-            }
+    //         for (name, typ) in arg_names.iter().zip(arg_types.iter()) {
+    //             ctx.define_neut(name, typ.inner.clone())?;
+    //         }
 
-            /* If function is recursive then we need to introduce it's symbol as a neutral Ind.
-            * We do so after the last argument, so that we can evaluate the type of the recusrive function.
-            * This way a recursive lambda can look up the Ind representing itself. */
-            if is_recursive {        
-                let name = name.expect("recursive functions must have a name");
-                let typ = fun_type.as_ref().expect("recursive functions must have a type");
-                ctx.define_neut(name, typ.clone())?;
-            }
+    //         /* If function is recursive then we need to introduce it's symbol as a neutral Ind.
+    //         * We do so after the last argument, so that we can evaluate the type of the recusrive function.
+    //         * This way a recursive lambda can look up the Ind representing itself. */
+    //         if is_recursive {        
+    //             let name = name.expect("recursive functions must have a name");
+    //             let typ = fun_type.as_ref().expect("recursive functions must have a type");
+    //             ctx.define_neut(name, typ.clone())?;
+    //         }
             
-            /* If there is a type hint we type check the body against it,
-            * if not, we have to synthesize the type of the body */
-            let Typed { typ: out_body_typ, inner: out_body } = out_range
-                .map(|out_t| {
-                    let typ_val = out_t.eval(ctx.as_env());
-                    ctx
-                        .check(body, &typ_val)
-                        .map(|body| {
-                            let out_range = typ_val.read_back_type(ctx);
-                            Typed::with_type(body, out_range)
-                        })
-                })
-                .unwrap_or(ctx.synth(body))?;
+    //         /* If there is a type hint we type check the body against it,
+    //         * if not, we have to synthesize the type of the body */
+    //         let Typed { typ: out_body_typ, inner: out_body } = out_range
+    //             .map(|out_t| {
+    //                 let typ_val = out_t.eval(ctx.as_env());
+    //                 ctx
+    //                     .check(body, &typ_val)
+    //                     .map(|body| {
+    //                         let out_range = typ_val.read_back_type(ctx);
+    //                         Typed::with_type(body, out_range)
+    //                     })
+    //             })
+    //             .unwrap_or(ctx.synth(body))?;
 
-            /* Recursive lambda expressions evaluate to Val::RecLam closure.
-            * Such closures remember that they have one additional argument and when applied, need one additional argument,
-            * that is a copy themselves. */
-            let lambda_expr = 
-            if is_recursive {
-                Expr::RecLambda { num_args: args.len() + 1, body: Box::new(out_body) }
-            } else {
-                Expr::Lambda { num_args: args.len(), body: Box::new(out_body) }
-            };
+    //         /* Recursive lambda expressions evaluate to Val::RecLam closure.
+    //         * Such closures remember that they have one additional argument and when applied, need one additional argument,
+    //         * that is a copy themselves. */
+    //         let lambda_expr = 
+    //         if is_recursive {
+    //             Expr::RecLambda { num_args: args.len() + 1, body: Box::new(out_body) }
+    //         } else {
+    //             Expr::Lambda { num_args: args.len(), body: Box::new(out_body) }
+    //         };
 
-            /* If PiType not yet calculated, get it out of the function body */
-            let fun_type_val = fun_type.unwrap_or(ctx.calc_fun_type(&arg_types, &out_body_typ));
+    //         /* If PiType not yet calculated, get it out of the function body */
+    //         let fun_type_val = fun_type.unwrap_or(ctx.calc_fun_type(&arg_types, &out_body_typ));
 
-            /* Here we exit the function declaration scope.
-            * fun_type_val still uses indices that belong to this scope, but it's built up by
-            * nesting closures that bind to those indices, so the resulting values are meaningful. */
+    //         /* Here we exit the function declaration scope.
+    //         * fun_type_val still uses indices that belong to this scope, but it's built up by
+    //         * nesting closures that bind to those indices, so the resulting values are meaningful. */
             
-            Ok((lambda_expr, fun_type_val))
-        })?;
+    //         Ok((lambda_expr, fun_type_val))
+    //     })?;
         
-        /* This read_back needs to be outside of the function declaration scope.
-         * This is because reading back the type assumes nothing and introduces 
-         * fresh binders on the fly. */
-        Ok(Typed::with_type(lambda_expr, fun_type_val.read_back_type(self)))
-    }
+    //     /* This read_back needs to be outside of the function declaration scope.
+    //      * This is because reading back the type assumes nothing and introduces 
+    //      * fresh binders on the fly. */
+    //     Ok(Typed::with_type(lambda_expr, fun_type_val.read_back_type(self)))
+    // }
 
     fn check_lam_app_arg_num(
         &self, 
