@@ -155,7 +155,11 @@ impl TypeChecker for Ctx {
                 Ok(Typed::with_type(inner, final_type))
             },
             RawExpr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
-            RawExpr::Match { target: _, branches: _ } => todo!()
+            RawExpr::Match { target: _, branches: _ } => {
+                /* Match synthesis is impossible because syntax does not provide
+                 * an explicit motive - a way to construct the type in each branch. */
+                Err(TypeError::MissingTypeHint { span: e.span }.into())
+            }
         }
     }
 
@@ -182,6 +186,11 @@ impl TypeChecker for Ctx {
     }
 
     fn check(&mut self, e: &Spanned<RawExpr>, t: &Val) -> Result<Expr, LofyError> {
+        /* Only RawExpr::Match is checked. Everything else is synthesized. */
+        if let RawExpr::Match { .. } = &**e {
+            return self.check_match(e, t);
+        }
+
         let synthed = self.synth(e)?;
         let typ_val = synthed.typ.inner.eval(self.as_env());
 
