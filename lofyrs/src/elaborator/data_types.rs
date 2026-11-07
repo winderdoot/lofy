@@ -2,7 +2,7 @@ use std::{collections::HashMap, rc::Rc};
 
 use chumsky::span::Spanned;
 
-use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr, errors::{LofyError, TypeError}, evaluation::value::{Eval, Neut, NeutMaker, Val, ValMaker}, read_back::ReadBackType}, parsing::ast::{DataDecl, DataMaker}};
+use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr, errors::{LofyError, TypeError, ValueError}, evaluation::value::{Eval, Neut, NeutKind, NeutMaker, Val, ValKind, ValMaker}, read_back::ReadBackType}, parsing::ast::{DataDecl, DataMaker, RawExpr}};
 use crate::parsing::ast::{FullArg, AnonArg};
 
 pub type GlobalId = usize;
@@ -107,6 +107,104 @@ impl Family {
             }
         )
     }
+
+    pub fn check_constructor_range(
+        &self,
+        ctx: &mut Ctx,
+        target: &Spanned<RawExpr>,
+    ) -> Result<Type<Expr>, LofyError> {
+        let target_out = ctx.check_type(target)?;
+        let target_val = target_out.eval(ctx.as_env());
+        let target_ret = target_val.read_back_type(ctx);
+
+        /* We have to ensure that:
+         * 1. The expression returned by a constructor is a type
+         * 2. The expressions value is a neutral application of the family constructor or a Global
+         * Note: Ctx::check already ensures that the types of the values
+         * in the application are correct. We still need to check that each
+         * argument that corresponds to a parameter is exactly the same as
+         * in the declaration of the type. */   
+        
+        let ValKind::Neut { typ: _, neut } = target_val.as_ref() else {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: "type that is being defined".to_string(),
+                got: target_ret.inner.clone(),
+                names: ctx.get_names()
+            }.into());
+        };
+        
+        if let NeutKind::Global(glob) = neut.as_ref() {
+            if *glob != self.base.global {
+                return Err(ValueError::ExpectedStr {
+                    span: target.span,
+                    expected: format!("global '{}'", self.base.global),
+                    got: target_ret.inner.clone(),
+                    names: ctx.get_names()
+                }.into());
+            }
+            return Ok(target_ret)
+        }
+
+        let NeutKind::App { fun, args } = neut.as_ref() else {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: "a neutral application or global".to_string(),
+                got: target_ret.inner.clone(),
+                names: ctx.get_names() 
+            }.into());
+        };
+        let NeutKind::Global(glob) = fun.as_ref() else {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: format!("global '{}'", self.base.global),
+                got: target_ret.inner.clone(),
+                names: ctx.get_names()
+            }.into());
+        };
+
+        if *glob != self.base.global {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: format!("global '{}'", self.base.global),
+                got: target_ret.inner.clone(),
+                names: ctx.get_names()
+            }.into());
+        }
+
+        if args.len() != self.params.len() + self.indices.len() {
+            return Err(ValueError::ExpectedStr {
+                span: target.span,
+                expected: format!("'{}' parameters", self.params.len()),
+                got: target_ret.inner.clone(),
+                names: ctx.get_names()
+            }.into());
+        }
+        
+        let errs = args
+            .iter()
+            .zip(self.params.iter())
+            .filter_map(|(arg, param)| {
+                let i = ctx.sym_to_ind(*param.name).unwrap();
+                let expected = ctx.def(i);
+                if arg.inner != expected {
+                    return Some(ValueError::ExpectedStr {
+                        span: target.span,
+                        expected: format!("'{}' parameters", self.params.len()),
+                        got: target_ret.inner.clone(),
+                        names: ctx.get_names()
+                    }.into());
+                }
+                None
+            })
+            .collect::<Vec<LofyError>>();
+
+        if !errs.is_empty() {
+            Err(LofyError::Many(errs))
+        } else {
+            Ok(target_ret)
+        }
+    }
 }
 
 /// A value constructor of a family (what was `DataConstructor`), e.g. `vcons`, `same`.
@@ -206,19 +304,9 @@ impl Constructor {
     pub fn constructor_range(ctx: &mut Ctx, family: &Family, data_decl: &Spanned<DataMaker>) -> Result<Type<Expr>, LofyError> {
         data_decl.range
             .as_ref()
-            .map(|range| {
-                ctx.check_constructor_range(
-                    range,
-                    family.base.global,
-                    &family.params
-                        .iter()
-                        .map(|p| { p.name.inner })
-                        .collect::<Vec::<Symbol>>(),
-                    family.indices.len()
-                )
-            })
+            .map(|range| family.check_constructor_range(ctx, range))
             /* If not, get it by taking the value of the family
-            * and applying a list of its parameters to itself */
+             * and applying a list of its parameters to itself */
             .unwrap_or_else(|| -> Result<Type<Expr>, LofyError> {
                 if !family.indices.is_empty() {
                     return Err(TypeError::DataConstructorReturnTypeMissing {
@@ -265,13 +353,13 @@ impl Constructor {
 /// used to implement Values for data and type constructors
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
 pub struct Globals {
-    /* Counter of global symbols */
+    /// Counter of global symbols
     globals: usize,
     pub sym_to_global: HashMap<Symbol, GlobalId>,
     pub global_to_sym: Vec<Symbol>,
-    /// Registered data type families, keyed by their `GlobalId`.
+    /// Registered data type families.
     pub families: HashMap<GlobalId, Family>,
-    /// Registered constructors, keyed by their `GlobalId`.
+    /// Registered data constructors.
     pub constructors: HashMap<GlobalId, Constructor>,
 }
 
