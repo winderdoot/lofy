@@ -28,7 +28,11 @@ pub enum Expr {
         body: Box<Expr>
     },
     Match,
-    Universe(UniId)
+    Universe(UniId),
+    Let {
+        bind: Box<Expr>,
+        body: Box<Expr>
+    }
 }
 
 // impl ExtractUni for Expr {
@@ -178,6 +182,11 @@ impl ExprToString for Expr {
                     } else {
                         format!("Type({})", *id)
                     }
+                },
+                Expr::Let { bind, body } => {
+                    let string_bind = to_string_inner(level, bind, names);
+                    let string_body = to_string_inner(level + 1, body, names);
+                    format!("@{level} = {string_bind}; {string_body}")
                 },
             }
         } 

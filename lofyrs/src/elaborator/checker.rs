@@ -98,20 +98,27 @@ impl TypeChecker for Ctx {
                     return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
                 };
                 let typ_val = self.typ(ind);
-                let typ_out = typ_val.read_back_type(self); // tutaj
+                let typ_out = typ_val.read_back_type(self);
                 let expr_out = self.def(ind).read_back(self, &typ_val);
                 Ok(Typed::with_type(expr_out, typ_out))
             },
             RawExpr::Let { bind, exp } => {
-                let Typed { typ: typ_out, inner: def_out  } = self.synth_let(&bind.inner, e.span)?;
+                let Typed { typ: def_typ, inner: def_out  } = self.synth_let(&bind.inner, e.span)?;
                 let bind_val = def_out.eval(self.as_env());
-                let bind_typ = typ_out.eval(self.as_env());
+                let bind_typ = def_typ.eval(self.as_env());
 
-                self.with_scope(|ctx| {
-                    ctx.define(&bind.name, bind_val, bind_typ)?;
+                let (body_out, body_type) = self.with_scope(|ctx| -> Result<_, LofyError> {
+                    ctx.define(&bind.name, bind_val.clone(), bind_typ.clone())?;
                     let expr_out = ctx.synth(exp)?;
-                    Ok(expr_out)
-                })
+                    Ok((expr_out.inner, expr_out.typ))
+                })?;
+
+                let mut extended_env = self.as_env().to_vec();
+                extended_env.push(bind_val);
+                let type_out = body_type.eval(&extended_env).read_back_type(self);
+
+                let let_expr = Expr::Let { bind: Box::new(def_out), body: Box::new(body_out) };
+                Ok(Typed::with_type(let_expr, type_out))
             },
             RawExpr::PiType { args, range } => {
                 self.synth_pi_type(args, range)
