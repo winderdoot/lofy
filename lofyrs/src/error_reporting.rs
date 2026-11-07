@@ -59,10 +59,11 @@ impl<'a> ErrorReporter<'a> {
             TypeError::ExpectedExpr { span, expected: _, got: _, names: _ } => {
                 self.show_error(&msg, vec![Some(span)])
             },
-            //TypeError::ExpectedStr { span, expected, got } => todo!(),
             TypeError::DataConstructorReturnTypeMissing { span, names: _ } => self.show_error(&msg, vec![Some(span)]),
             TypeError::ExpectedType { span, names: _ } => self.show_error(&msg, vec![Some(span)]),
             TypeError::TooManyArguments { span, expected: _ } => self.show_error(&msg, vec![Some(span)]),
+            TypeError::MissingTypeHint { span } => self.show_error(&msg, vec![Some(span)]),
+            TypeError::InvalidMatchTarget { span, names: _ } => self.show_error(&msg, vec![Some(span)]),
         }
     }
 

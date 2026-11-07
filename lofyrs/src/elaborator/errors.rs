@@ -67,12 +67,6 @@ pub enum TypeError {
         expected: Type<Expr>,
         got: Type<Expr>
     },
-    // #[error("Expression has type 'got', when 'expected' was expected")]
-    // ExpectedStr {
-    //     span: SimpleSpan,
-    //     expected: String,
-    //     got: CoreExpr,
-    // },
     #[error("Data type has indices that need to be provided. Can't deduce the type returned by this data constructor.")]
     DataConstructorReturnTypeMissing {
         span: SimpleSpan,
@@ -87,12 +81,21 @@ pub enum TypeError {
     TooManyArguments {
         span: SimpleSpan,
         expected: usize
+    },
+    #[error("Can't deduce the typ of 'span'. Consider adding a type annotation")]
+    MissingTypeHint {
+        span: SimpleSpan
+    },
+    #[error("Match target must be a variable or constructor application")]
+    InvalidMatchTarget {
+        span: SimpleSpan,
+        names: CtxNames
     }
 }
 
 impl ErrorMessage for TypeError {
     fn msg(&self, _ctx: &mut Ctx) -> String {
-        let pref = "Value error:".to_string();
+        let pref = "Type error:".to_string();
 
         match self {
             TypeError::ExpectedExpr { span: _, expected, got, names } => {
@@ -107,6 +110,12 @@ impl ErrorMessage for TypeError {
             }
             TypeError::TooManyArguments { span: _, expected } => {
                 format!("Too many arguments supplied at once, expected up to {} arguments", expected)
+            },
+            TypeError::MissingTypeHint { span: _ } => {
+                format!("Can't deduce the type of the expression. Add a type annotation")
+            },
+            TypeError::InvalidMatchTarget { span: _, names: _ } => {
+                format!("{pref} Match target must be a variable or constructor application")
             },
         }
     }

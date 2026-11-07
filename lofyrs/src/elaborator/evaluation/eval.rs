@@ -160,7 +160,28 @@ impl Elim for Val {
                     arg_vals.push(Typed::with_type(arg, typed_domain));
                 }
 
-                Val::neut(Neut::app(fun.clone(), Rc::from(arg_vals)), range_val)
+                /* If the neutral being applied is already a neutral application
+                 * (e.g. from curried calls like 'f(a)(b)(c)' or 'Vec(E)(n)'),
+                 * recursively unroll all nested applications so that the head
+                 * 'fun' is never another NeutKind::App, and combine all argument
+                 * lists into a single flat NeutKind::App. */
+                fn unroll_app(neut: &Neut, all_args: &mut Vec<Typed<Val>>) -> Neut {
+                    match neut.as_ref() {
+                        NeutKind::App { fun, args } => {
+                            let base = unroll_app(fun, all_args);
+                            all_args.extend(args.iter().cloned());
+                            base
+                        },
+                        _ => neut.clone(),
+                    }
+                }
+
+                let mut all_args = Vec::new();
+                let base_fun = unroll_app(fun, &mut all_args);
+                all_args.extend(arg_vals);
+                let app_neut = Neut::app(base_fun, Rc::from(all_args));
+
+                Val::neut(app_neut, range_val)
             },
             _ => panic!("Value is not callable. Type checker failed."),
         }
