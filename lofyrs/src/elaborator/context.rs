@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
-use crate::elaborator::data_types::{Globals};
+use crate::elaborator::data_types::{GlobalId, Globals};
 use crate::elaborator::evaluation::neut::{Neut, NeutMaker};
 use crate::elaborator::{errors::*};
 use crate::parsing::{ast::*};
@@ -193,26 +193,38 @@ impl Ctx {
     }
 
     pub fn get_names(&mut self) -> CtxNames {
-        CtxNames::new(self.names
+        let names = self.names
             .iter()
             .map(|n| { self.interner.resolve(n).to_string() })
-            .collect()
-        )
+            .collect();
+
+        let globals = self.globals
+            .get_symbols()
+            .iter()
+            .map(|s| self.interner.resolve(s).to_string())
+            .collect();
+
+        CtxNames::new(names, globals)
     }
 }
 
 #[derive(Debug)]
 pub struct CtxNames {
-    names: Vec<String>
+    names: Vec<String>,
+    globals: Vec<String>
 }
 
 impl CtxNames {
-    fn new(names: Vec<String>) -> Self {
-        CtxNames { names }
+    fn new(names: Vec<String>, globals: Vec<String>) -> Self {
+        CtxNames { names, globals }
     }
 
     pub fn resolve(&self, level: usize, ind: usize) -> String {
         self.names[self.names.len() + level - ind - 1].clone()
+    }
+
+    pub fn global(&self, global: GlobalId) -> String {
+        self.globals[global].clone()
     }
 }
 

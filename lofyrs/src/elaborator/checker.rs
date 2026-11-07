@@ -155,7 +155,7 @@ impl TypeChecker for Ctx {
                 Ok(Typed::with_type(inner, final_type))
             },
             RawExpr::Pair { fst, snd } => self.synth_pair_constr(fst, snd),
-            RawExpr::Match { range: _, branches: _ } => todo!()
+            RawExpr::Match { target: _, branches: _ } => todo!()
         }
     }
 

@@ -371,6 +371,15 @@ pub struct Globals {
 }
 
 impl Globals {
+
+    /// Return a `Vec` of symbols for each global in increasing order
+    pub fn get_symbols(&self) -> Vec<Symbol> {
+        (0..self.globals)
+            .into_iter()
+            .map(|i| self.global_to_sym[i])
+            .collect()
+    }
+
     /// Define a global symbol and return its index.
     /// Global symbols are used to back up Neut::global values.
     /// Ctx stores a mapping between Symbols and globals.

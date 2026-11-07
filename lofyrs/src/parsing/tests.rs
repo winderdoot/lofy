@@ -786,7 +786,7 @@ mod test {
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let RawExpr::Match { range: target, branches } = result.unwrap().inner else {
+            let RawExpr::Match { target, branches } = result.unwrap().inner else {
                 panic!();
             };
             assert_ident(&target, "e", &mut state);
@@ -822,7 +822,7 @@ mod test {
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let RawExpr::Match { range: target, branches } = result.unwrap().inner else {
+            let RawExpr::Match { target, branches } = result.unwrap().inner else {
                 panic!();
             };
             assert_ident(&target, "vec", &mut state);
@@ -884,7 +884,7 @@ mod test {
             assert!(!result.has_errors());
             assert!(result.has_output());
 
-            let RawExpr::Match { range: target, branches } = result.unwrap().inner else {
+            let RawExpr::Match { target, branches } = result.unwrap().inner else {
                 panic!();
             };
             assert_ident(&target, "vec", &mut state);

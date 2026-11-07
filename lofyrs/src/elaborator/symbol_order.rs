@@ -116,7 +116,7 @@ impl<'a> SymbolCollector<'a> {
             //         self.stack.push(Action::PushLocal(symbol.inner));
             //     }
             // },
-            RawExpr::Match { range: target, branches } => self.process_match(target, branches, locals),
+            RawExpr::Match { target, branches } => self.process_match(target, branches, locals),
             RawExpr::Lambda { args, range: target, body } => {
                 self.process_lambda(args, target.as_ref().map(|t| &t.inner), body, locals)
             }

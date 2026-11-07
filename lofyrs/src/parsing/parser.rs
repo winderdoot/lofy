@@ -599,7 +599,7 @@ where
         )
         .map(|(target, branches)| {
             RawExpr::Match {
-                range: Box::new(target),
+                target: Box::new(target),
                 branches
             }
         })
