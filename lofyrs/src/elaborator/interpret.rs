@@ -1,13 +1,12 @@
 use chumsky::span::{SimpleSpan, Spanned};
-use crate::common::interner::*;
 use crate::elaborator::context::Ctx;
 use crate::elaborator::core_ast::ExprToString;
-use crate::elaborator::data_types::{Constructor, Family, GlobalId};
+use crate::elaborator::data_types::{Constructor, Family};
+use crate::elaborator::evaluation::eval::Eval;
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
-use crate::elaborator::{core_ast::Expr, checker::*, errors::*, read_back::{ReadBackVal}};
+use crate::elaborator::{checker::*, errors::*, read_back::{ReadBackVal}};
 use crate::parsing::{ast::*};
-use crate::elaborator::evaluation::{value::*};
 
 /// Parsing language elements
 impl Ctx {

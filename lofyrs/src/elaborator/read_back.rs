@@ -1,6 +1,6 @@
 use crate::{
     common::universe_id::UniId, elaborator::{
-        checker::{ExtractUni, Type}, context::Ctx, core_ast::Expr, evaluation::{closure::Closure, value::{Elim, Neut, NeutKind, Val, ValKind, ValMaker}}
+        checker::{ExtractUni, Type}, context::Ctx, core_ast::{Branch, Expr}, evaluation::{branch_closure::BranchClosure, closure::Closure, neut::{Neut, NeutKind}, eval::Elim, value::{Val, ValKind, ValMaker}}
     }
 };
 
@@ -73,6 +73,17 @@ impl ReadBackNeut for Neut {
                 }
                 Expr::App { exp: func, args: params }
             }
+            NeutKind::Match { target, num_params, expected_type: ty, branches } => {
+                let target_expr = target.read_back(ctx);
+                let branches_expr = read_back_branches(ctx, branches);
+                let outer_type = ty.inner.read_back_type(ctx);
+                Expr::Match {
+                    target: Box::new(target_expr),
+                    num_params: *num_params,
+                    typ: Box::new(outer_type),
+                    branches: branches_expr,
+                }
+            }
         }
     }
 }
@@ -144,4 +155,39 @@ fn lambda_val_readback(lam: &Val, ctx: &mut Ctx, domain: &Val, range: &Closure, 
         let val = lam.elim_app(args.clone());
         Box::new(val.read_back(ctx, &range_val))
     })
+}
+
+
+/// Read back a slice of [`BranchClosure`] into their [`Branch`] representations.
+fn read_back_branches(ctx: &mut Ctx, branches: &[BranchClosure]) -> Vec<Branch> {
+    branches.iter().map(|bc| {
+        ctx.with_scope(|ctx| {
+            let num_fields = bc.num_fields();
+            let mut field_vals: Vec<Val> = Vec::with_capacity(num_fields);
+            let mut field_type_exprs = Vec::with_capacity(num_fields);
+
+            for i in 0..num_fields {
+                let val = bc.eval_field_type_at(i, &field_vals);
+                /* Save the read back type before introducing the neutral,
+                * so De Bruijn indices inside the type are still valid. */
+                field_type_exprs.push(val.inner.read_back_type(ctx));
+                let neutral = ctx.define_neut_fresh(val.inner);
+                field_vals.push(neutral);
+            }
+
+            /* Evaluate and read back the body against the refined result type. */
+            let result_typ = bc.result_type(&field_vals);
+            let typ_expr = result_typ.inner.read_back_type(ctx);
+            let body_val = bc.apply_body(&field_vals);
+            let body_expr = body_val.read_back(ctx, &result_typ.inner);
+
+            Branch {
+                constructor: bc.constructor(),
+                field_types: field_type_exprs,
+                body: body_expr,
+                typ: typ_expr,
+            }
+        })
+    })
+    .collect()
 }

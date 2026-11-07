@@ -6,6 +6,7 @@ use std::rc::Rc;
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
 use crate::elaborator::data_types::{Globals};
+use crate::elaborator::evaluation::neut::{Neut, NeutMaker};
 use crate::elaborator::{errors::*};
 use crate::parsing::{ast::*};
 use crate::elaborator::evaluation::{value::*};
@@ -141,7 +142,7 @@ impl Ctx {
     /// If a symbol with this name already exists, return an Err.
     /// The only way to get symbol shadowing is to enter a new scope.
     pub fn define_neut(&mut self, sym: &Spanned<Symbol>, typ: Val) -> Result<(), LofyError> {
-        let val = Val::neut(typ.clone(), Neut::level(self.current_level()));
+        let val = Val::neut(Neut::level(self.current_level()), typ.clone());
         self.define(sym, val, typ)
     }
 
