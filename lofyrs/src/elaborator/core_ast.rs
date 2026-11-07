@@ -203,21 +203,28 @@ impl ExprToString for Expr {
                         return format!("match {} {{}}", target_str);
                     }
                     let mut result = format!("match {} {{ ", target_str);
-                    for branch in branches {
-                        /* To get data constructor names we need to store global names in CtxNames */
-                        let dt_name = format!("glob({})", branch.constructor);
-                        let base = locals.len();
+                    for (i, branch) in branches.iter().enumerate() {
                         let num_fields = branch.field_types.len();
-                        let mut field_names = Vec::with_capacity(num_fields);
-                        for i in 0..branch.field_types.len() {
-                            let name = format!("@{}", base + i);
-                            locals.push(name.clone());
-                            field_names.push(name);
-                        }
-                        let fields_str = field_names.join(", ");
+                        let dt_name = names.global(branch.constructor);
+                        let base = locals.len();
+                        let dt_str = if num_fields == 0 {
+                            dt_name
+                        } else {
+                            let mut field_names = Vec::with_capacity(num_fields);
+                            for i in 0..num_fields {
+                                let name = format!("@{}", base + i);
+                                locals.push(name.clone());
+                                field_names.push(name);
+                            }
+                            let fields_str = field_names.join(", ");
+                            format!("{dt_name}({fields_str})")
+                        };
                         let body_str = to_string_inner(locals, &branch.body, names);
                         locals.truncate(base);
-                        result.push_str(&format!("{}({}) => {}, ", dt_name, fields_str, body_str));
+                        result.push_str(&format!("{dt_str} => {}", body_str));
+                        if i != branches.len() - 1 {
+                            result.push_str(", ");
+                        }
                     }
                     result.push('}');
                     result

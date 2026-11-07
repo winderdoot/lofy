@@ -39,38 +39,6 @@ impl BranchClosure {
         self.branch.field_types.len()
     }
 
-    /// Evaluate the field types of this branch in sequence.
-    ///
-    /// Each `Type<Expr>` in `self.branch.field_types` is evaluated in the context
-    /// `[self.env, field_0, ..., field_{i-1}]`. The environment is built incrementally.
-    /// incrementally using the caller-supplied `field_vals` prefix.
-    ///
-    /// Typically called with an empty `field_vals` to get the type of the *first*
-    /// field, then extended one field at a time (the caller defines fresh neutrals
-    /// for each field and passes them in).
-    ///
-    /// Returns an iterator of evaluated field types in declaration order.
-    pub fn eval_field_types<'a>(
-        &'a self,
-        field_vals: &'a [Val],
-    ) -> impl Iterator<Item = Type<Val>> + 'a {
-        let mut env: Vec<Val> = Vec::with_capacity(self.env.len() + field_vals.len());
-        env.extend_from_slice(&self.env);
-        env.extend_from_slice(field_vals);
-
-        self.branch.field_types.iter().map(move |ft| {
-            let val = ft.inner.eval(&env);
-            let typ = Type::new(val, ft.uni);
-            // Extend env with a placeholder so each subsequent field type sees
-            // the previous ones. The caller must replace this with the actual
-            // neutral when it uses the type; here we push a dummy so the
-            // De Bruijn indexing stays consistent when iterating *without* a ctx.
-            // For progressive evaluation with real neutrals, see `eval_field_type_at`.
-            env.push(Val::universe(UniId::ZERO)); // placeholder, overwritten by caller
-            typ
-        })
-    }
-
     /// Evaluate the type of a single field at position `index`, given
     /// the values of all *preceding* fields in `prev_fields`.
     pub fn eval_field_type_at(&self, index: usize, prev_fields: &[Val]) -> Type<Val> {
@@ -109,11 +77,6 @@ impl BranchClosure {
         env.extend_from_slice(fields);
         let val = self.branch.typ.inner.eval(&env);
         Type::new(val, self.branch.typ.uni)
-    }
-
-    /// Evaluate the result type of the branch with no field arguments.
-    pub fn result_type_bare(&self) -> Type<Val> {
-        self.result_type(&[])
     }
 
     /// Produce a `Typed<Val>` for the branch body applied to `fields`.
