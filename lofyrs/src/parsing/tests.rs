@@ -775,6 +775,25 @@ mod test {
         }
     }
 
+    #[test]
+    fn parse_match_empty() {
+        let inputs = vec!["match e{}", "match e {}", "match e {   }"];
+
+        for i in inputs {
+            prepare_state!(interner, state);
+            let result = match_expr(expr().boxed()).parse_with_state(i, &mut state);
+    
+            assert!(!result.has_errors());
+            assert!(result.has_output());
+
+            let RawExpr::Match { range: target, branches } = result.unwrap().inner else {
+                panic!();
+            };
+            assert_ident(&target, "e", &mut state);
+            assert_eq!(branches.len(), 0);
+        }
+    }
+
     /*
     data Vec ( E : Type ) [ Nat ] {
         vnil -> Vec ( E, zero ),
@@ -791,7 +810,7 @@ mod test {
                 vcons(n, e, es) => add(e,sum(n,es))
             }",
             "match vec {
-                vnil () => { zero },
+                vnil() => { zero },
                 vcons(n, e, es) => { add(e, sum(n, es)) }
             }",
         ];
