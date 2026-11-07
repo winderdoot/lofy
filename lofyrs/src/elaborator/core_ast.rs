@@ -184,8 +184,11 @@ impl ExprToString for Expr {
                     }
                 },
                 Expr::Let { bind, body } => {
-                    let string_bind = to_string_inner(level, bind, names);
-                    let string_body = to_string_inner(level + 1, body, names);
+                    let level = locals.len();
+                    let string_bind = to_string_inner(locals, bind, names);
+                    locals.push("@{level}".to_string());
+                    let string_body = to_string_inner(locals, body, names);
+                    locals.pop();
                     format!("@{level} = {string_bind}; {string_body}")
                 },
             }
