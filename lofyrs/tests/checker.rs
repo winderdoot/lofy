@@ -1,14 +1,7 @@
 use lofyrs::{
-    common::universe_id::UniId,
-    elaborator::{
-        checker::{Type, TypeChecker, Typed},
-        context::Ctx,
-        core_ast::Expr,
-        data_types::{Constructor, Family},
-        errors::{LofyError, TypeError},
-        evaluation::value::{Val, ValMaker},
-    },
-    parsing::ast::{with_empty_span, DataDecl, DataMaker, LetDecl, RawExpr},
+    common::universe_id::UniId, elaborator::{
+        checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr::{self, Universe}, data_types::{Constructor, Family}, errors::{LofyError, TypeError}, evaluation::value::{Val, ValMaker},
+    }, parsing::ast::{DataDecl, DataMaker, LetDecl, RawExpr, with_empty_span},
 };
 
 #[test]
@@ -89,7 +82,10 @@ fn let_annotation_respects_cumulativity_and_restores_scope() {
             assert_eq!(
                 result.unwrap(),
                 Typed::with_type(
-                    Expr::Universe(UniId::ZERO),
+                    Expr::Let {
+                        bind: Box::new(Universe(UniId::ZERO)),
+                        body: Box::new(Universe(UniId::ZERO))
+                    },
                     Type::new(Expr::Universe(UniId::ONE), UniId::new(2)),
                 )
             );
