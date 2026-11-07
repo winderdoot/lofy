@@ -166,6 +166,11 @@ impl Eval<Val> for Expr {
             },
             Expr::Match => todo!(),
             Expr::Universe(id) => Val::universe(*id),
+            Expr::Let { bind, body } => {
+                let mut env_extenend = env.to_vec();
+                env_extenend.push(bind.eval(env));
+                body.eval(&env_extenend)
+            },
         }
     }
 }
