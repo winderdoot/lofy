@@ -2,6 +2,7 @@
 //! It is type checked and all parser symbols are replaced by De Brujin indices
 
 use crate::elaborator::context::{CtxNames};
+use crate::elaborator::data_types::GlobalId;
 use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -27,12 +28,33 @@ pub enum Expr {
         num_args: usize,
         body: Box<Expr>
     },
-    Match,
     Universe(UniId),
     Let {
         bind: Box<Expr>,
         body: Box<Expr>
+    },
+    Match {
+        target: Box<Expr>,
+        /// Number of family parameters. Skip them to get to fields
+        num_params: usize,
+        /// The return type of the whole match, to be read back in the same
+        /// context as the match expression itself.
+        typ: Box<Type<Expr>>,
+        /// All reachable constructors, in declaration order.
+        branches: Vec<Branch>,
     }
+}
+
+/// Elaborated branch of a match expression
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Branch {
+    pub constructor: GlobalId,
+    /// Field types - constructor arguments (not counting family params).
+    /// Each type `Expr` depends on the previous one
+    pub field_types: Vec<Type<Expr>>,
+    /// Body and refined result type in the context with all fields introduced
+    pub body: Expr,
+    pub typ: Type<Expr>
 }
 
 // impl ExtractUni for Expr {
@@ -175,7 +197,31 @@ impl ExprToString for Expr {
                     locals.truncate(to_keep);
                     format!("|{args}| {{ {string_body} }}")
                 },
-                Expr::Match => todo!(),
+                Expr::Match { target, num_params: _, typ: _, branches } => {
+                    let target_str = to_string_inner(locals, target, names);
+                    if branches.is_empty() {
+                        return format!("match {} {{}}", target_str);
+                    }
+                    let mut result = format!("match {} {{ ", target_str);
+                    for branch in branches {
+                        /* To get data constructor names we need to store global names in CtxNames */
+                        let dt_name = format!("glob({})", branch.constructor);
+                        let base = locals.len();
+                        let num_fields = branch.field_types.len();
+                        let mut field_names = Vec::with_capacity(num_fields);
+                        for i in 0..branch.field_types.len() {
+                            let name = format!("@{}", base + i);
+                            locals.push(name.clone());
+                            field_names.push(name);
+                        }
+                        let fields_str = field_names.join(", ");
+                        let body_str = to_string_inner(locals, &branch.body, names);
+                        locals.truncate(base);
+                        result.push_str(&format!("{}({}) => {}, ", dt_name, fields_str, body_str));
+                    }
+                    result.push('}');
+                    result
+                },
                 Expr::Universe(id) => {
                     if *id == UniId::ZERO {
                         "Type".to_string()

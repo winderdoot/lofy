@@ -9,7 +9,7 @@ use crate::elaborator::context::LofyBuiltin;
 use crate::elaborator::evaluation::value::ValKind;
 use crate::elaborator::read_back::ReadBackType;
 use crate::parsing::ast::{AnonArg, RawExpr, FullArg, LetDecl};
-use crate::elaborator::evaluation::{value::{Eval, Neut, NeutMaker, Val, ValMaker}, closure::Closure};
+use crate::elaborator::evaluation::{neut::{Neut, NeutMaker}, eval::Eval, value::{Val, ValMaker}, closure::Closure};
 use crate::elaborator::{context::Ctx, core_ast::Expr, errors::*, read_back::{ReadBackVal}};
 
 /// Used to hold an object that is a type. Holds the level of the universe that the type occupies.
@@ -277,7 +277,7 @@ impl Ctx {
             Typed::with_type(f_val, Type::new(f_typ.clone(), self.expect_uni(&f_typ)))
         ];
         /* Pair(X, f) : Type(0) */
-        let typ_val = Val::neut(Val::universe(UniId::ZERO), Neut::app(Neut::global(tctr_glob), Rc::new(args.clone())));
+        let typ_val = Val::neut(Neut::app(Neut::global(tctr_glob), Rc::new(args.clone())), Val::universe(UniId::ZERO));
 
         /* Construct the value of the pair */
         /* pair(X, f, x, y) */
@@ -287,7 +287,7 @@ impl Ctx {
             Typed::with_type(fst_val, Type::new(fst_typ_val, i)),
             Typed::with_type(snd_val, Type::new(snd_typ_val, snd_typ.uni))
         ];
-        let val = Val::neut(typ_val.clone(), Neut::app(Neut::global(dcts_glob), Rc::new(args)));
+        let val = Val::neut(Neut::app(Neut::global(dcts_glob), Rc::new(args)), typ_val.clone());
         
         let typ = typ_val.read_back_type(self);
         let pair = val.read_back(self, &typ_val);

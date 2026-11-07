@@ -2,7 +2,7 @@ use std::{collections::HashMap, rc::Rc};
 
 use chumsky::span::Spanned;
 
-use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr, errors::{LofyError, TypeError, ValueError}, evaluation::value::{Eval, Neut, NeutKind, NeutMaker, Val, ValKind, ValMaker}, read_back::ReadBackType}, parsing::ast::{DataDecl, DataMaker, RawExpr}};
+use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr, errors::{LofyError, TypeError, ValueError}, evaluation::{value::{Val, ValKind, ValMaker}, eval::Eval, neut::{Neut, NeutKind, NeutMaker}}, read_back::ReadBackType}, parsing::ast::{DataDecl, DataMaker, RawExpr}};
 use crate::parsing::ast::{FullArg, AnonArg};
 
 pub type GlobalId = usize;
@@ -88,7 +88,7 @@ impl Family {
             } else {
                 Val::universe(UniId::ZERO)
             };
-            let family_val = Val::neut(family_typ.clone(), Neut::global(family_glob));
+            let family_val = Val::neut(Neut::global(family_glob), family_typ.clone());
 
             Ok(
                 Family {
@@ -241,8 +241,8 @@ impl Constructor {
 
         let constr_glob = ctx.globals.define(**name);
         // TODO: Universe of family can be nonzero
-        let constr_typ = Val::neut(Val::universe(UniId::ZERO), Neut::global(family.base.global));
-        let constr_val = Val::neut(constr_typ.clone(), Neut::global(constr_glob));
+        let constr_typ = Val::neut(Neut::global(family.base.global), Val::universe(UniId::ZERO));
+        let constr_val = Val::neut(Neut::global(constr_glob), constr_typ.clone());
 
         Ok(
             Constructor {
@@ -300,7 +300,7 @@ impl Constructor {
 
         let constr_glob = ctx.globals.define(**name);
         let constr_typ = ctx.calc_fun_type(&constr_arg_types, &range);
-        let constr_val = Val::neut(constr_typ.clone(), Neut::global(constr_glob));
+        let constr_val = Val::neut(Neut::global(constr_glob), constr_typ.clone());
 
         Ok(
             Constructor {
@@ -341,12 +341,12 @@ impl Constructor {
 
                 let range_val = if family.params.is_empty() {
                     // TODO: universe can be nonzero
-                    Val::neut(Val::universe(UniId::ZERO), Neut::global(family.base.global))
+                    Val::neut(Neut::global(family.base.global), Val::universe(UniId::ZERO))
                 } else {
                     Val::neut(
+                        Neut::app(Neut::global(family.base.global), Rc::from(family_typed_params)),
                         // TODO: universe can be nonzero
-                        Val::universe(UniId::ZERO),
-                        Neut::app(Neut::global(family.base.global), Rc::from(family_typed_params))
+                        Val::universe(UniId::ZERO)
                     )
                 };
                 let range_out = range_val.read_back_type(ctx);
