@@ -6,7 +6,9 @@ use std::rc::Rc;
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
 use crate::elaborator::data_types::{GlobalId, Globals};
-use crate::elaborator::evaluation::neut::{Neut, NeutMaker};
+use crate::elaborator::evaluation::eval::Eval;
+use crate::elaborator::evaluation::neut::{Neut, NeutKind, NeutMaker};
+use crate::elaborator::read_back::{ReadBackType, ReadBackVal};
 use crate::elaborator::{errors::*};
 use crate::parsing::{ast::*};
 use crate::elaborator::evaluation::{value::*};
@@ -84,6 +86,8 @@ impl Ctx {
         self.defs.len()
     }
 
+    /// Enter a new scope, calculate `f` and then exit the scope.
+    /// If f fails, this guarantees that the context is clean afterwards.
     pub fn with_scope<T>(
         &mut self,
         f: impl FnOnce(&mut Self) -> T
@@ -127,13 +131,6 @@ impl Ctx {
         self.names.push(sym.inner);
         Ok(())
     }
-
-    // This should not be neccesarry. Keep commented in case I am wrong.
-    // pub fn define_fresh(&mut self, val: Val, typ: Val) -> Result<Spanned<Symbol>, LofyError> {
-    //     let sym = self.gen_fresh_sym();
-    //     self.define(&sym, val, typ)?;
-    //     Ok(sym)
-    // }
 
     /// Define a new symbol with a neutral value. This is most commonly a function argument.
     /// The neutral value is NeutKind::Level(current_depth)
@@ -206,6 +203,52 @@ impl Ctx {
 
         CtxNames::new(names, globals)
     }
+
+    /* Functions for context refinement */
+
+    /// Saves `defs` and `types`, runs `f` in a new scope and then restores them afterwards.
+    pub fn with_refinement<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let saved_defs = self.defs.clone();
+        let saved_types = self.types.clone();
+        let res = self.with_scope(f);
+        self.defs = saved_defs;
+        self.types = saved_types;
+        res
+    }
+
+    /// Normalize a value `v` of type `t` by reading back in `self` and evaluating in `self.as_env()`.
+    pub fn normalize(&mut self, v: &Val, t: &Val) -> Val {
+        let expr = v.read_back(self, t);
+        expr.eval(self.as_env())
+    }
+
+    /// Normalize a type value `t` by reading back as a type and evaluating in `self.as_env()`.
+    pub fn normalize_type(&mut self, t: &Val) -> Val {
+        let expr = t.read_back_type(self);
+        expr.inner.eval(self.as_env())
+    }
+
+    /// Check whether the binder at depth `level` has been solved to a value.
+    pub fn is_solved(&self, level: usize) -> bool {
+        match self.defs[level].as_ref() {
+            ValKind::Neut { neut, .. } => !matches!(neut.as_ref(), NeutKind::Level(l) if *l == level),
+            _ => true,
+        }
+    }
+
+    /// Set the neutral variable at `level` to `value`, then re-quote and re-evaluate
+    /// all newer context entries (`i > level`) that could depend on it. This updates
+    /// all dependent types.
+    pub fn solve(&mut self, level: usize, value: Val) {
+        self.defs[level] = value;
+        for i in (level + 1)..self.current_level() {
+            let new_typ = self.normalize_type(&self.types[i].clone());
+            self.types[i] = new_typ.clone();
+            let new_def = self.normalize(&self.defs[i].clone(), &new_typ);
+            self.defs[i] = new_def;
+        }
+    }
+
 }
 
 #[derive(Debug)]

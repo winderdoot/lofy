@@ -1,12 +1,11 @@
 use std::rc::Rc;
 
 use crate::{
-    common::universe_id::UniId,
     elaborator::{
         checker::{Type, Typed},
         core_ast::Branch,
         data_types::GlobalId,
-        evaluation::{value::{Val, ValMaker}, eval::Eval}
+        evaluation::{value::{Val}, eval::Eval}
     },
 };
 
