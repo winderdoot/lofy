@@ -4,7 +4,7 @@ use lofyrs::{
         checker::{Type, TypeChecker, Typed},
         context::Ctx,
         core_ast::Expr,
-        data_types::{DataConstructor, TypeConstructor},
+        data_types::{Constructor, Family},
         errors::{LofyError, TypeError},
         evaluation::value::{Val, ValMaker},
     },
@@ -129,12 +129,12 @@ fn user_data_type_distinguishes_type_from_constructor() {
     };
 
     let tc = ctx
-        .with_scope(|ctx| TypeConstructor::from_decl(ctx, &decl))
+        .with_scope(|ctx| Family::from_decl(ctx, &decl))
         .unwrap();
     ctx.define(&tc.base.name, tc.base.def.clone(), tc.base.typ.clone())
         .unwrap();
 
-    let dc = DataConstructor::from_decl(&mut ctx, &tc, &decl.makers[0]).unwrap();
+    let dc = Constructor::from_decl(&mut ctx, &tc, &decl.makers[0]).unwrap();
     ctx.define(&dc.base.name, dc.base.def, dc.base.typ).unwrap();
 
     let unit_ty = with_empty_span(RawExpr::Ident(unit_sym));

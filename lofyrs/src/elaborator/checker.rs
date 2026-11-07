@@ -247,10 +247,10 @@ impl Ctx {
         let snd_typ_val = snd_typ.eval(self.as_env());
         let snd_val = snd_out.eval(self.as_env());
 
-        let dctr_sym = self.builtin_to_sym(&LofyBuiltin::PairDCtr);
+        let dctr_sym = self.builtin_to_sym(&LofyBuiltin::PairConstructor);
         let dcts_glob = self.globals.sym_to_global[&dctr_sym];
 
-        let tctr_sym = self.builtin_to_sym(&LofyBuiltin::PairTCtr);
+        let tctr_sym = self.builtin_to_sym(&LofyBuiltin::PairFamily);
         let tctr_glob = self.globals.sym_to_global[&tctr_sym];
 
         /* Construct the non dependent pair type */

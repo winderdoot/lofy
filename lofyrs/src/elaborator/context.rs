@@ -12,8 +12,8 @@ use crate::elaborator::evaluation::{value::*};
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub enum LofyBuiltin {
-    PairTCtr,
-    PairDCtr
+    PairFamily,
+    PairConstructor
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -71,8 +71,8 @@ impl Ctx {
         let fst = self.interner.get_or_intern("Pair");
         let snd = self.interner.get_or_intern("pair");
 
-        self.builtin_to_sym.insert(LofyBuiltin::PairTCtr, fst);
-        self.builtin_to_sym.insert(LofyBuiltin::PairDCtr, snd);
+        self.builtin_to_sym.insert(LofyBuiltin::PairFamily, fst);
+        self.builtin_to_sym.insert(LofyBuiltin::PairConstructor, snd);
     }
 
     pub fn builtin_to_sym(&self, builtin: &LofyBuiltin) -> Symbol {
