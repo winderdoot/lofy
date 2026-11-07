@@ -46,8 +46,8 @@ let_expr      = "{" , { let_bind } , expr , "}"
 
 match_expr    = "match" , expr , "{ " [ , match_branch { , "," , match_branch } , ] "}" .
 untyped_args  = [ ident [ , ":" , expr ] ] { , "," , ident [ , ":" , expr ] } .
-match_branch  = ident , [ "(" , untyped_args , ")" ] , "=>" , match_val .
-match_val     = expr | let_expr
+match_branch  = ident , [ "(" , untyped_args , ")" ] , "=>" , branch_val .
+branch_val     = expr | let_expr
 
 lambda_expr   = "|" , full_args , "|" , [ "->" , expr , ] , let_expr .
 
@@ -563,24 +563,21 @@ fn match_expr<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<RawEx
 where
     P: Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + Clone
 {
-    let match_val = choice((
-            exp
-                .clone()
-                .padded(),
-            let_expr(exp.clone())
-        ));
+    let branch_val = choice((
+        exp.clone(),
+        let_expr(exp.clone())
+    ));
 
     let branch =
         to_symbol(ident())
-        .padded()
         .then(
             untyped_arg_list(exp.clone(), 0)
-            .delimited_by(just("("), just(")"))
             .padded()
+            .delimited_by(just("("), just(")"))
             .or_not()
         )
         .then_ignore(just("=>").padded())
-        .then(match_val)
+        .then(branch_val)
         .map(|((name, args), val)| {
             MatchBranch {
                 name,
@@ -594,9 +591,10 @@ where
         .ignore_then(exp.clone().padded())
         .then(
             branch
-            .padded()
-            .separated_by(just(","))
+            .separated_by(just(",").padded())
             .collect::<Vec<_>>()
+            /* In case the list is empty */
+            .padded()
             .delimited_by(just("{"), just("}"))
         )
         .map(|(target, branches)| {
