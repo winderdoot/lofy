@@ -2,7 +2,7 @@ use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::*;
 use crate::elaborator::context::Ctx;
 use crate::elaborator::core_ast::ExprToString;
-use crate::elaborator::data_types::{DataConstructor, GlobalId, TypeConstructor};
+use crate::elaborator::data_types::{Constructor, Family, GlobalId};
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{core_ast::Expr, checker::*, errors::*, read_back::{ReadBackVal}};
@@ -35,9 +35,9 @@ impl Ctx {
     }
 
     /// TODO: Move/refactor this
-    pub fn match_expr_to_data_type(
+    pub fn check_constructor_range(
         &mut self, target: &Spanned<RawExpr>, 
-        ct_global: GlobalId, 
+        family_global: GlobalId, 
         params: &[Symbol],
         indices_num: usize
     ) -> Result<Type<Expr>, LofyError> {
@@ -46,10 +46,10 @@ impl Ctx {
         let target_ret = target_val.read_back_type(self);
 
         /* We have to ensure that:
-         * 1. The expression returned by a DC is a Type
-         * 2. The expressions value is a neutral application of the TC or a Global
+         * 1. The expression returned by a constructor is a type
+         * 2. The expressions value is a neutral application of the family constructor or a Global
          * Note: Ctx::check already ensures that the types of the values
-         * in the application are correct. We still need to check that each 
+         * in the application are correct. We still need to check that each
          * argument that corresponds to a parameter is exactly the same as
          * in the declaration of the type. */   
         
@@ -63,10 +63,10 @@ impl Ctx {
         };
         
         if let NeutKind::Global(glob) = neut.as_ref() {
-            if *glob != ct_global {
+            if *glob != family_global {
                 return Err(ValueError::ExpectedStr {
                     span: target.span,
-                    expected: format!("global '{}'", ct_global),
+                    expected: format!("global '{}'", family_global),
                     got: target_ret.inner.clone(),
                     names: self.get_names()
                 }.into());
@@ -85,16 +85,16 @@ impl Ctx {
         let NeutKind::Global(glob) = fun.as_ref() else {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
-                expected: format!("global '{}'", ct_global),
+                expected: format!("global '{}'", family_global),
                 got: target_ret.inner.clone(),
                 names: self.get_names()
             }.into());
         };
 
-        if *glob != ct_global {
+        if *glob != family_global {
             return Err(ValueError::ExpectedStr {
                 span: target.span,
-                expected: format!("global '{}'", ct_global),
+                expected: format!("global '{}'", family_global),
                 got: target_ret.inner.clone(),
                 names: self.get_names()
             }.into());
@@ -146,46 +146,48 @@ impl Ctx {
         5. Redefine each DCtr again, using the proper TCtr definiton
      */
     fn interpret_data_decl(&mut self, decl: &DataDecl) -> Result<(), LofyError> {
-        let (tc, dcs) = self.with_scope(|ctx| {
-            let tc = TypeConstructor::from_decl(ctx, decl)?; 
-            
-            /* Temporarily insert the type constructor into context.
-            * This is so that individual data constructors can make use of
-            * it's type and value. It will be dropped with the declaration scope
-            * and reintroduced later. The data constructors don't mind this as the type and value
+        let (family, constrs) = self.with_scope(|ctx| {
+            let family = Family::from_decl(ctx, decl)?;
+
+            /* Temporarily insert the family into context.
+            * This is so that individual constructors can make use of
+            * its type and value. It will be dropped with the declaration scope
+            * and reintroduced later. The constructors don't mind this as the type and value
             * will remain consistent with the new definitions that happen at the end of this function. */
-            ctx.define(&tc.base.name, tc.base.def.clone(), tc.base.typ.clone())?;
-            /* After introducing typeconstructor we can introduce parameters into scope.
+            ctx.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;
+            /* After introducing the family we can introduce parameters into scope.
             * As they are later needed as constructors' arguments, they need to be introduced here
-            * so their temporary position in environment will miror the postition they will be in
+            * so their temporary position in environment will mirror the position they will be in
             * when acting as explicit argument of constructors */
-            for param in &tc.params {
+            for param in &family.params {
                 ctx.define_neut(&param.name, param.typ.inner.clone())?;
             }
 
-            let (dcs, dc_errors): (Vec<_>, Vec<_>) = decl.makers
+            let (constrs, constr_errors): (Vec<_>, Vec<_>) = decl.makers
                 .iter()
                 .map(|maker| {
-                    DataConstructor::from_decl(ctx, &tc, maker)
+                    Constructor::from_decl(ctx, &family, maker)
                 })
                 .partition(|res| res.is_ok());
 
-            if !dc_errors.is_empty() {
-                return Err(LofyError::Many(dc_errors.into_iter().map(Result::unwrap_err).collect()));
+            if !constr_errors.is_empty() {
+                return Err(LofyError::Many(constr_errors.into_iter().map(Result::unwrap_err).collect()));
             }
 
-            let dcs = dcs.into_iter().map(Result::unwrap).collect::<Vec<_>>();
+            let constrs = constrs.into_iter().map(Result::unwrap).collect::<Vec<_>>();
 
-            Ok((tc, dcs))
+            Ok((family, constrs))
         })?;
 
-        /* Redefine type constructor */
-        self.define(&tc.base.name, tc.base.def, tc.base.typ)?;
-        // self.globals.add_type_constructor(tconstr_glob, maker_globs);
+        /* Redefine family */
+        self.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;
 
-        for dc in dcs {
-            self.define(&dc.base.name, dc.base.def, dc.base.typ)?;
+        for constr in &constrs {
+            self.define(&constr.base.name, constr.base.def.clone(), constr.base.typ.clone())?;
         }
+
+        /* Register family and constructors in globals for future match elaboration */
+        self.globals.register_family(family, constrs);
 
         Ok(())
     }
