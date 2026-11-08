@@ -1,8 +1,23 @@
 use std::{collections::HashMap, rc::Rc};
 
-use chumsky::span::Spanned;
+use chumsky::span::{SimpleSpan, Spanned};
 
-use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr, evaluation::{eval::Eval, neut::{Neut, NeutKind, NeutMaker}, value::{Val, ValKind, ValMaker}}, read_back::ReadBackType}, errors::{lofy::LofyError, r#type::TypeError, value::ValueError}, parsing::ast::{DataDecl, DataMaker, RawExpr}};
+use crate::{
+    common::{interner::Symbol, universe_id::UniId},
+    elaborator::{
+        checker::{Type, TypeChecker, Typed},
+        context::Ctx,
+        core_ast::Expr,
+        evaluation::{
+            eval::Eval,
+            neut::{Neut, NeutKind, NeutMaker},
+            value::{Val, ValKind, ValMaker},
+        },
+        read_back::ReadBackType,
+    },
+    errors::{lofy::LofyError, semantic::SemanticError, r#type::TypeError, value::ValueError},
+    parsing::ast::{DataDecl, DataMaker, RawExpr},
+};
 use crate::parsing::ast::{FullArg, AnonArg};
 
 pub type GlobalId = usize;
@@ -44,9 +59,19 @@ pub struct Family {
 }
 
 impl Family {
-    pub fn from_decl(ctx: &mut Ctx, decl: &DataDecl) -> Result<Self, LofyError> {
+    pub fn from_decl(ctx: &mut Ctx, decl: &DataDecl, uni: UniId) -> Result<Self, LofyError> {
+        let global = ctx.globals.define(*decl.name);
+        Self::from_decl_with_global(ctx, decl, global, uni)
+    }
+
+    pub fn from_decl_with_global(
+        ctx: &mut Ctx,
+        decl: &DataDecl,
+        global: GlobalId,
+        uni: UniId,
+    ) -> Result<Self, LofyError> {
         ctx.with_scope(|ctx| {
-            ctx.define_neut_fresh(Val::universe(UniId::new(0)));
+            ctx.define_neut_fresh(Val::universe(uni));
             let DataDecl { name, params, indices, makers: _ } = decl;
             let (arg_types, param_names, param_types, index_types)
             = ctx.with_scope(|ctx| -> Result<_, LofyError> {
@@ -81,14 +106,12 @@ impl Family {
                 Ok((arg_types, param_names, param_types, index_types))
             })?;
 
-            let family_glob = ctx.globals.define(**name);
             let family_typ = if !arg_types.is_empty() {
-                /* TODO: Algorithm to calculate universe of the family application */
-                ctx.calc_fun_type(&arg_types, &Type::new(Expr::Universe(UniId::ZERO), UniId::ONE))
+                ctx.calc_fun_type(&arg_types, &Type::new(Expr::Universe(uni), uni.next()))
             } else {
-                Val::universe(UniId::ZERO)
+                Val::universe(uni)
             };
-            let family_val = Val::neut(Neut::global(family_glob), family_typ.clone());
+            let family_val = Val::neut(Neut::global(global), family_typ.clone());
 
             Ok(
                 Family {
@@ -96,7 +119,7 @@ impl Family {
                         name: *name,
                         def: family_val,
                         typ: family_typ,
-                        global: family_glob
+                        global
                     },
                     params: param_names
                         .into_iter()
@@ -104,8 +127,8 @@ impl Family {
                         .map(|(sym, typ)| Param::new(*sym, typ))
                         .collect::<Vec<_>>(),
                     indices: index_types,
-                    uni: UniId::ZERO,
-                    constructors: vec![]
+                    uni,
+                    constructors: vec![],
                 }
             )
         })
@@ -219,6 +242,116 @@ impl Family {
         } else {
             Ok(target_ret)
         }
+    }
+
+    /// Infers the field universe with this family already bound in the context.
+    pub(crate) fn infer_universe(
+        &self,
+        ctx: &mut Ctx,
+        decl: &DataDecl,
+    ) -> Result<UniId, LofyError> {
+        let mut universe = UniId::ZERO;
+        for maker in &decl.makers {
+            let constructor_universe = ctx.with_scope(|ctx| -> Result<_, LofyError> {
+                for param in &self.params {
+                    ctx.define_neut(&param.name, param.typ.inner.clone())?;
+                }
+
+                let mut universe = UniId::ZERO;
+                for arg in &maker.args {
+                    let AnonArg { name, typ } = &arg.inner;
+                    let checked_type = ctx.check_type(typ)?;
+                    let type_val = checked_type.eval(ctx.as_env());
+                    let normalized_type = type_val.read_back_type(ctx);
+                    let family_index = ctx.sym_to_ind(self.base.name.inner)
+                        .ok_or(SemanticError::UndefinedSymbol {
+                            symbol: ctx.resolve(&self.base.name.inner),
+                            use_at: Some(typ.span),
+                        })?;
+
+                    if !contains_family(&normalized_type.inner, family_index, typ.span)? {
+                        universe = UniId::max(universe, checked_type.uni);
+                    } else if !is_direct_family_application(
+                        &normalized_type.inner,
+                        family_index,
+                        typ.span,
+                    )? {
+                        return Err(TypeError::UnsupportedRecursiveOccurrence {
+                            span: typ.span,
+                        }.into());
+                    }
+
+                    if let Some(name) = name {
+                        ctx.define_neut(name, type_val)?;
+                    } else {
+                        ctx.define_neut_fresh(type_val);
+                    }
+                }
+                Ok(universe)
+            })?;
+            universe = UniId::max(universe, constructor_universe);
+        }
+        Ok(universe)
+    }
+}
+
+/// Searches a read-back expression for the family's current De Bruijn index.
+fn contains_family(
+    expr: &Expr,
+    family_index: usize,
+    span: SimpleSpan,
+) -> Result<bool, LofyError> {
+    match expr {
+        Expr::Ind(index) => Ok(*index == family_index),
+        Expr::Universe(_) => Ok(false),
+        Expr::App { exp, args } => {
+            let mut found = contains_family(exp, family_index, span)?;
+            for arg in args {
+                found |= contains_family(arg, family_index, span)?;
+            }
+            Ok(found)
+        },
+        Expr::PiType { domain, range } => {
+            let in_domain = contains_family(&domain.inner, family_index, span)?;
+            let in_range = contains_family(&range.inner, family_index + 1, span)?;
+            Ok(in_domain || in_range)
+        },
+        Expr::Lambda { num_args, body } => {
+            contains_family(body, family_index + num_args, span)
+        },
+        Expr::Let { bind, body } => {
+            let in_bind = contains_family(bind, family_index, span)?;
+            let in_body = contains_family(body, family_index + 1, span)?;
+            Ok(in_bind || in_body)
+        },
+        Expr::RecLambda { .. } | Expr::Match { .. } => {
+            Err(TypeError::UnsupportedRecursiveOccurrence { span }.into())
+        },
+    }
+}
+
+/// Recognizes a family head applied only to arguments without family occurrences.
+fn is_direct_family_application(
+    expr: &Expr,
+    family_index: usize,
+    span: SimpleSpan,
+) -> Result<bool, LofyError> {
+    match expr {
+        Expr::Ind(index) => Ok(*index == family_index),
+        Expr::App { exp, args } => {
+            let direct_head = is_direct_family_application(exp, family_index, span)?;
+            let mut recursive_argument = false;
+            for arg in args {
+                recursive_argument |= contains_family(arg, family_index, span)?;
+            }
+            Ok(direct_head && !recursive_argument)
+        },
+        Expr::RecLambda { .. } | Expr::Match { .. } => {
+            Err(TypeError::UnsupportedRecursiveOccurrence { span }.into())
+        },
+        Expr::Universe(_) | Expr::PiType { .. } | Expr::Lambda { .. } | Expr::Let { .. } => {
+            Ok(false)
+        },
     }
 }
 
@@ -342,13 +475,11 @@ impl Constructor {
                     .collect::<Vec<_>>();
 
                 let range_val = if family.params.is_empty() {
-                    // TODO: universe can be nonzero
-                    Val::neut(Neut::global(family.base.global), Val::universe(UniId::ZERO))
+                    Val::neut(Neut::global(family.base.global), Val::universe(family.uni))
                 } else {
                     Val::neut(
                         Neut::app(Neut::global(family.base.global), Rc::from(family_typed_params)),
-                        // TODO: universe can be nonzero
-                        Val::universe(UniId::ZERO)
+                        Val::universe(family.uni),
                     )
                 };
                 let range_out = range_val.read_back_type(ctx);

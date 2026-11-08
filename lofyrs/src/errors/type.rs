@@ -87,6 +87,10 @@ pub enum TypeError {
         span: SimpleSpan,
         lhs: String,
         rhs: String
+    },
+    #[error("Universe inference currently supports only direct recursive fields. An occurrence of the family inside another type expression is not supported.")]
+    UnsupportedRecursiveOccurrence {
+        span: SimpleSpan,
     }
 }
 
