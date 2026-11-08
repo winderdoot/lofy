@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use chumsky::span::{SimpleSpan, Spanned};
+use crate::common::universe_id::UniId;
 use crate::elaborator::context::Ctx;
 use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::data_types::{Constructor, Family};
@@ -38,26 +39,22 @@ impl Ctx {
         self.define(name, fun_val, fun_typ_val)
     }
 
-    /* 
-        1. Save information about the TCtr
-        2. Parse each DCtr
-           - Check each field
-             - Get it's type
-             - Check for soundness
-             - If sound, calculate universe level (can save as 0 if it refers to TCtr soundly)
-        3. After all DCtr checked, calculate TCtr instance universe level
-        4. Then exit scope, redefine the TCtr with the proper universe level
-        5. Redefine each DCtr again, using the proper TCtr definiton
-     */
+    // First infer the universe with a provisional family so recursive fields can be checked.
+    // Then rebuild the family and constructors at that universe, discarding provisional values
+    // whose stored types would not be updated by changing `family.uni` alone.
     fn interpret_data_decl(&mut self, decl: &DataDecl) -> Result<(), LofyError> {
-        let (family, constrs) = self.with_scope(|ctx| {
-            let family = Family::from_decl(ctx, decl)?;
+        // First infer the universe with a provisional family, then rebuild the family and
+        // constructors at that universe so their stored types use the final universe.
+        let (global, uni) = self.with_scope(|ctx| -> Result<_, LofyError> {
+            let family = Family::from_decl(ctx, decl, UniId::ZERO)?;
+            ctx.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;
+            let uni = family.infer_universe(ctx, decl)?;
+            Ok((family.base.global, uni))
+        })?;
 
-            /* Temporarily insert the family into context.
-            * This is so that individual constructors can make use of
-            * its type and value. It will be dropped with the declaration scope
-            * and reintroduced later. The constructors don't mind this as the type and value
-            * will remain consistent with the new definitions that happen at the end of this function. */
+        // Rebuild in a fresh scope so provisional values do not enter the final constructors.
+        let (family, constrs) = self.with_scope(|ctx| {
+            let family = Family::from_decl_with_global(ctx, decl, global, uni)?;
             ctx.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;
         
             let (constrs, constr_errors): (Vec<_>, Vec<_>) = decl.makers

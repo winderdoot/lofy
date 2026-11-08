@@ -118,7 +118,7 @@ fn user_data_type_distinguishes_type_from_constructor() {
     };
 
     let tc = ctx
-        .with_scope(|ctx| Family::from_decl(ctx, &decl))
+        .with_scope(|ctx| Family::from_decl(ctx, &decl, UniId::ZERO))
         .unwrap();
     ctx.define(&tc.base.name, tc.base.def.clone(), tc.base.typ.clone())
         .unwrap();
