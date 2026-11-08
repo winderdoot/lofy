@@ -55,6 +55,7 @@ impl<'a> ErrorReporter<'a> {
     pub fn report_type(&self, err: TypeError, ctx: &mut Ctx) {
         let msg = err.msg(ctx);
         
+        // TODO: refactor this
         match err {
             TypeError::ExpectedExpr { span, expected: _, got: _, names: _ } => {
                 self.show_error(&msg, vec![Some(span)])
@@ -64,6 +65,9 @@ impl<'a> ErrorReporter<'a> {
             TypeError::TooManyArguments { span, expected: _ } => self.show_error(&msg, vec![Some(span)]),
             TypeError::MissingTypeHint { span } => self.show_error(&msg, vec![Some(span)]),
             TypeError::InvalidMatchTarget { span, names: _ } => self.show_error(&msg, vec![Some(span)]),
+            TypeError::ConstructorNotInFamily { span, names: _, target_family: _ } => self.show_error(&msg, vec![Some(span)]),
+            TypeError::DuplicateBranch { span_first, span_duplicate } => self.show_error(&msg, vec![Some(span_first), Some(span_duplicate)]),
+            TypeError::InvalidArgsNum4Constructor { span, expected: _, got: _ } => self.show_error(&msg, vec![Some(span)]),
         }
     }
 

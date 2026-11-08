@@ -1,3 +1,6 @@
+use core::num;
+use std::collections::HashMap;
+
 use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::elaborator::checker::{TypeChecker, Typed};
@@ -5,7 +8,7 @@ use crate::elaborator::data_types::GlobalId;
 use crate::elaborator::evaluation::neut::NeutKind;
 use crate::elaborator::evaluation::value::ValKind;
 use crate::elaborator::read_back::ReadBackType;
-use crate::parsing::ast::RawExpr;
+use crate::parsing::ast::{MatchBranch, RawExpr};
 use crate::elaborator::evaluation::{eval::Eval, value::Val};
 use crate::elaborator::{context::Ctx, core_ast::Expr, errors::*};
 
@@ -129,9 +132,59 @@ enum MatchTarget {
     Constructor(ConstructorInfo)
 }
 
+/// Verifies that each match branch written by the user is correct. Returns a `Vec<GlobalId>` of found constructors
+fn validate_branches(
+    ctx: &mut Ctx, 
+    written: &Vec<Spanned<MatchBranch>>, 
+    family_id: GlobalId
+) -> Result<Vec<GlobalId>, LofyError> {
+    let family = ctx.globals.families.get(&family_id).unwrap();
+    let family_constrs = &family.constructors;
+    let mut visited = family_constrs.iter()
+                    .map(|g| -> (GlobalId, Option<SimpleSpan>) { (*g, None) })
+                    .collect::<HashMap<_, _>>();
+
+    for branch in written {
+        let Some(glob) = ctx.globals.sym_to_global.get(&branch.name) else {
+            panic!("TODO: Can this happen?")
+        };
+
+        if !visited.contains_key(glob) {
+            return Err(TypeError::ConstructorNotInFamily { 
+                span: branch.name.span, 
+                names: ctx.get_names(), 
+                target_family: family_id
+            }.into())
+        }
+
+        if let Some(Some(span)) = visited.insert(*glob, Some(branch.name.span)) {
+            return Err(TypeError::DuplicateBranch { span_first: span, span_duplicate: branch.span }.into())
+        }
+
+        let num_fields = ctx.globals.constructors[glob].num_fields;
+        let branch_args_num = branch.args.len();
+        if branch_args_num != num_fields {
+            return Err(TypeError::InvalidArgsNum4Constructor { 
+                span: branch.span, 
+                expected: num_fields, 
+                got: branch_args_num 
+            }.into())
+        }
+    }
+
+    Ok(visited.iter()
+        .filter_map(|(g, opt)| -> Option<GlobalId> { 
+            match opt {
+                Some(_) => Some(*g),
+                None => None,
+            }
+        }).collect()
+    )
+}
+
 impl Ctx {
     pub fn check_match(&mut self, e: &Spanned<RawExpr>, t: &Val) -> Result<Expr, LofyError> {
-        let RawExpr::Match { target, branches: _branches } = &**e else {
+        let RawExpr::Match { target, branches } = &**e else {
             unreachable!();
         };
         
@@ -163,9 +216,8 @@ impl Ctx {
             }
         };
 
-        /* TODO: Check if extract_uni(t) <= universe level of the family */
-
-        /* Then the rest of the algorithm... */
+        /* Validate written branches */
+        let found_branches = validate_branches(self, branches, family_info.global);
 
         todo!()
     } 
