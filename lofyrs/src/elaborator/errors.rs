@@ -3,7 +3,7 @@ use std::io;
 use chumsky::{span::SimpleSpan};
 use thiserror::Error;
 
-use crate::{common::interner::Symbol, elaborator::{checker::Type, context::{Ctx, CtxNames}, core_ast::{Expr, ExprToString}, evaluation::value::Val, read_back::ReadBackType}, parsing::errors::ParsingError};
+use crate::{common::interner::Symbol, elaborator::{checker::Type, context::{Ctx, CtxNames}, core_ast::{Expr, ExprToString}, data_types::GlobalId, evaluation::value::Val, read_back::ReadBackType}, parsing::errors::ParsingError};
 
 pub trait ErrorMessage {
     fn msg(&self, ctx: &mut Ctx) -> String;
@@ -90,10 +90,28 @@ pub enum TypeError {
     InvalidMatchTarget {
         span: SimpleSpan,
         names: CtxNames
+    },
+    #[error("Constructor in match branch is not of target family")]
+    ConstructorNotInFamily {
+        span: SimpleSpan,
+        names: CtxNames,
+        target_family: GlobalId
+    },
+    #[error("Two branches with the same contructor")]
+    DuplicateBranch {
+        span_first: SimpleSpan,
+        span_duplicate: SimpleSpan
+    },
+    #[error("Invalid number of arguments for contructor, expected: {expected}, got: {got}")]
+    InvalidArgsNum4Constructor {
+        span: SimpleSpan,
+        expected: usize,
+        got: usize
     }
 }
 
 impl ErrorMessage for TypeError {
+    // TODO: delete _ctx. All errors that don't use their fields should be handled via their to string message
     fn msg(&self, _ctx: &mut Ctx) -> String {
         let pref = "Type error:".to_string();
 
@@ -117,6 +135,14 @@ impl ErrorMessage for TypeError {
             TypeError::InvalidMatchTarget { span: _, names: _ } => {
                 format!("{pref} Match target must be a variable or constructor application")
             },
+            TypeError::ConstructorNotInFamily { span: _, names, target_family } => {
+                format!("Branch contructor does not belong to target type family; type family: {}", 
+                    names.global(*target_family))
+            },
+            TypeError::DuplicateBranch { span_first: _, span_duplicate: _ } => {
+                format!("{self}")
+            },
+            TypeError::InvalidArgsNum4Constructor { span, expected, got } => format!("{self}"),
         }
     }
 }
