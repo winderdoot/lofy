@@ -1,14 +1,11 @@
-use chumsky::span::SimpleSpan;
+use chumsky::{span::SimpleSpan};
 use thiserror::Error;
 
 use crate::{
-    common::interner::Symbol,
-    elaborator::{
-        checker::Type,
-        context::Ctx,
-        core_ast::{Expr, ExprToString},
-        data_types::GlobalId
-    },
+    common::interner::Symbol, elaborator::{
+        checker::Type, context::Ctx, core_ast::{Expr, ExprToString}, data_types::GlobalId,
+        evaluation::value::Val, read_back::ReadBackVal
+    }
 };
 
 #[derive(Error, Debug)]
@@ -67,6 +64,33 @@ pub enum TypeError {
         span: SimpleSpan,
         expected: usize,
         got: usize
+    },
+    #[error("This type annotation should be '{expected}'")]
+    WrongAnnotation {
+        span: SimpleSpan,
+        expected: String
+    },
+    #[error("Branch '{name}' is impossible. Replace the body with 'never!'")]
+    BranchImpossible {
+        span: SimpleSpan,
+        name: String
+    },
+    #[error("Branch '{name}' is possible and needs to have a body.")]
+    MissingBranchBody {
+        span: SimpleSpan,
+        name: String
+    },
+    #[error("Cannot unify '{lhs}' with '{rhs}'")]
+    CannotUnify {
+        span: SimpleSpan,
+        lhs: String,
+        rhs: String
+    },
+    #[error("Unifying '{lhs}' with '{rhs}' is not implemented yet")]
+    UnifyNotImplemented {
+        span: SimpleSpan,
+        lhs: String,
+        rhs: String
     }
 }
 
@@ -151,5 +175,29 @@ impl TypeError {
             expected,
             got
         }
+    }
+
+    pub fn wrong_annotation(ctx: &mut Ctx, span: SimpleSpan, expected: &Type<Expr>) -> Self {
+        Self::WrongAnnotation { span, expected: expected.to_string(ctx) }
+    }
+
+    pub fn branch_impossible(ctx: &mut Ctx, ctr: GlobalId, span: SimpleSpan) -> Self {
+        Self::BranchImpossible { name: ctx.resolve_global(ctr), span }
+    }
+
+    pub fn no_branch_body(ctx: &mut Ctx, ctr: GlobalId, span: SimpleSpan) -> Self {
+        Self::MissingBranchBody { name: ctx.resolve_global(ctr), span }
+    }
+
+    pub fn cannot_unify(ctx: &mut Ctx, span: SimpleSpan, lhs: &Val, rhs: &Val, typ: &Val) -> Self {
+        let lhs = lhs.read_back(ctx, typ).to_string(ctx);
+        let rhs = rhs.read_back(ctx, typ).to_string(ctx);
+        Self::CannotUnify { span, lhs, rhs }
+    }
+
+    pub fn unify_not_implemented(ctx: &mut Ctx, span: SimpleSpan, lhs: &Val, rhs: &Val, typ: &Val) -> Self {
+        let lhs = lhs.read_back(ctx, typ).to_string(ctx);
+        let rhs = rhs.read_back(ctx, typ).to_string(ctx);
+        Self::UnifyNotImplemented { span, lhs, rhs }
     }
 }

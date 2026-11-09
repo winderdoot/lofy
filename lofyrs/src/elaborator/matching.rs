@@ -1,16 +1,20 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 
-use crate::elaborator::checker::{TypeChecker, Typed};
+use crate::common::universe_id::UniId;
+use crate::elaborator::checker::{ExtractUni, Type, TypeChecker, Typed};
+use crate::elaborator::core_ast::{Branch, ExprToString};
 use crate::elaborator::data_types::GlobalId;
-use crate::elaborator::evaluation::neut::NeutKind;
-use crate::elaborator::evaluation::value::ValKind;
-use crate::elaborator::read_back::ReadBackType;
+use crate::elaborator::evaluation::closure::Closure;
+use crate::elaborator::evaluation::neut::{Neut, NeutKind, NeutMaker};
+use crate::elaborator::evaluation::value::{ValKind, ValMaker};
+use crate::elaborator::read_back::{ReadBackType, ReadBackVal};
 use crate::errors::lofy::LofyError;
 use crate::errors::r#type::TypeError;
 use crate::errors::value::ValueError;
-use crate::parsing::ast::{MatchBody, MatchBranch, RawExpr, with_span};
+use crate::parsing::ast::{MatchBranch, RawExpr, UntypedArg, with_span};
 use crate::elaborator::evaluation::{eval::Eval, value::Val};
 use crate::elaborator::{context::Ctx, core_ast::Expr};
 
@@ -20,9 +24,10 @@ struct FamilyInfo {
     indices: Vec<Typed<Val>>
 }
 
-struct ConstructorInfo {
-    global: GlobalId,
-    args: Vec<Typed<Val>>
+struct TargetInfo {
+    val: Val,
+    typ: Type<Val>,
+    level: usize
 }
 
 /// Verify that type `t` is a neutral application of a user type.
@@ -42,10 +47,10 @@ fn extract_family(ctx: &mut Ctx, t: &Val, span: SimpleSpan) -> Result<FamilyInfo
 
             /* If these ever panic I am buying you a beer */
             let Some(family) = ctx.globals.families.get(g) else {
-                panic!("Assert failed!")
+                unreachable!()
             };
             if !family.params.is_empty() || !family.indices.is_empty() {
-                panic!("Assert failed!")
+                unreachable!()
             }
             FamilyInfo {
                 global: *g,
@@ -61,13 +66,13 @@ fn extract_family(ctx: &mut Ctx, t: &Val, span: SimpleSpan) -> Result<FamilyInfo
             };
 
             let Some(family) = ctx.globals.families.get(g) else {
-                panic!("Assert failed!")
+                unreachable!()
             };
 
             let num_params = family.params.len();
             let num_indices = family.indices.len();
             if args.len() != num_params + num_indices {
-                panic!("Assert failed")
+                unreachable!()
             }
 
             let params = args[..num_params]
@@ -92,36 +97,42 @@ fn extract_family(ctx: &mut Ctx, t: &Val, span: SimpleSpan) -> Result<FamilyInfo
     Ok(fam)
 }
 
-/// Verifies that user has provided all constructors of the family. Returns a `Vec<GlobalId>` of the constructors not marked as "never!".
+/// Verifies that user has provided all constructors of the family.
+/// Returns a mapping between the order of constructors as defined in the type and
+/// their occurrences in the match expression
 fn validate_branches(
     ctx: &mut Ctx,
     match_span: SimpleSpan,
     written: &Vec<Spanned<MatchBranch>>, 
     family_id: GlobalId
-) -> Result<Vec<GlobalId>, LofyError> {
+) -> Result<Vec<usize>, LofyError> {
     let family = ctx.globals.families.get(&family_id).unwrap();
     let family_ctrs = &family.constructors;
-    /* True if not marked as 'never!' */
-    let mut found_ctrs = HashMap::<GlobalId, (SimpleSpan, bool)>::new();
+    let mut found_ctrs = HashMap::<GlobalId, SimpleSpan>::new();
+    let mut mapping = vec![0; family_ctrs.len()];
 
-    for branch in written {
+    for (i, branch) in written.iter().enumerate() {
         let Some(ctr) = ctx.globals.sym_to_global.get(&branch.name) else {
             return Err(TypeError::expected_constructor(ctx, branch.span, &branch.name).into());
         };
 
-        if !family_ctrs.contains(ctr) {
+        let Some(family_ctr_ind) = family_ctrs
+            .iter()
+            .enumerate()
+            .find_map(|(i, glob)| (*glob == *ctr).then_some(i))
+        else {
             return Err(TypeError::constructor_not_in_family(
                 ctx,
                 branch.name.span,
                 &branch.name.inner,
                 family_id,
             ).into())
-        }
+        };
 
-        let has_body = matches!(branch.body.inner, MatchBody::Expr(_));
-        if let Some((span, _)) = found_ctrs.insert(*ctr, (branch.span, has_body)) {
+        if let Some(span) = found_ctrs.insert(*ctr, branch.span) {
             return Err(TypeError::duplicate_branch(span, branch.span).into())
         }
+        mapping[family_ctr_ind] = i;
 
         let num_fields = ctx.globals.constructors[ctr].num_fields;
         let branch_args_num = branch.args.len();
@@ -149,12 +160,450 @@ fn validate_branches(
         return Err(LofyError::Many(errs));
     }
 
-    let res = found_ctrs
-        .into_iter()
-        .filter_map(|(k, (_span, has_body))| has_body.then_some(k))
-        .collect();
+    Ok(mapping)
+}
 
-    Ok(res)
+struct UnificationEq {
+    lhs: Val,
+    rhs: Val,
+    t: Type<Val>
+}
+
+enum UnifyResult {
+    Success,
+    Impossible
+}
+
+pub fn occurs_in(ctx: &mut Ctx, level: usize, val: &Val) -> bool {
+    let mut visited = HashSet::new();
+    occurs_in_val(ctx, level, val, &mut visited)
+}
+
+fn occurs_in_val(ctx: &mut Ctx, level: usize, val: &Val, visited: &mut HashSet<usize>) -> bool {
+    match val.as_ref() {
+        ValKind::Neut { neut, .. } => occurs_in_neut(ctx, level, neut, visited),
+        ValKind::PiType { domain, range, .. } => {
+            if occurs_in_val(ctx, level, domain, visited) {
+                return true;
+            }
+            ctx.with_scope(|ctx| {
+                let fresh = ctx.define_neut_fresh(domain.clone());
+                let applied_range = range.apply(&[fresh]);
+                occurs_in_val(ctx, level, &applied_range, visited)
+            })
+        }
+        ValKind::Lambda(closure) => {
+            ctx.with_scope(|ctx| {
+                let dummy_type = Val::universe(UniId::ZERO);
+                let fresh_args = (0..closure.arg_num)
+                    .map(|_| ctx.define_neut_fresh(dummy_type.clone()))
+                    .collect::<Vec<_>>();
+                let body_val = closure.apply(&fresh_args);
+                occurs_in_val(ctx, level, &body_val, visited)
+            })
+        }
+        ValKind::RecLambda(closure) => {
+            ctx.with_scope(|ctx| {
+                let dummy_ret = Val::universe(UniId::ZERO);
+                let dummy_fn_type = (0..closure.arg_num).fold(dummy_ret, |_acc, _| {
+                    Val::pi_type(
+                        Val::universe(UniId::ZERO),
+                        UniId::ZERO,
+                        Closure::wrap_type_expr(&[], 1, Expr::Universe(UniId::ZERO), UniId::ZERO),
+                    )
+                });
+                let self_neut = ctx.define_neut_fresh(dummy_fn_type);
+                let fresh_args = (0..closure.arg_num)
+                    .map(|_| ctx.define_neut_fresh(Val::universe(UniId::ZERO)))
+                    .collect::<Vec<_>>();
+                let bound = closure.bind_front(self_neut);
+                let body_val = bound.apply(&fresh_args);
+                occurs_in_val(ctx, level, &body_val, visited)
+            })
+        }
+        ValKind::Universe(_) => false,
+    }
+}
+
+fn occurs_in_neut(ctx: &mut Ctx, level: usize, neut: &Neut, visited: &mut HashSet<usize>) -> bool {
+    match neut.as_ref() {
+        NeutKind::Global(_) => false,
+        NeutKind::Level(l) => {
+            if *l == level {
+                true
+            } else if visited.insert(*l) {
+                if *l < ctx.current_level() && ctx.is_solved(*l) {
+                    let solved_val = ctx.as_env()[*l].clone();
+                    occurs_in_val(ctx, level, &solved_val, visited)
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        },
+        NeutKind::App { fun, args } => {
+            let in_fun = occurs_in_neut(ctx, level, fun, visited);
+            let in_args = args.iter().any(|arg| occurs_in_val(ctx, level, &arg.inner, visited));
+
+            in_fun || in_args
+        },
+        NeutKind::Match { target, expected_type, branches, .. } => {
+            let in_target = occurs_in_neut(ctx, level, target, visited);
+            let in_expected = occurs_in_val(ctx, level, &expected_type.inner, visited);
+            if in_target || in_expected {
+                return true;
+            }
+            for branch in branches.iter() {
+                let found = ctx.with_scope(|ctx| {
+                    let dummy_type = Val::universe(UniId::ZERO);
+                    let fields = (0..branch.num_fields())
+                        .map(|_| ctx.define_neut_fresh(dummy_type.clone()))
+                        .collect::<Vec<_>>();
+                    if let Some(body_val) = branch.apply_body(&fields) {
+                        occurs_in_val(ctx, level, &body_val, visited)
+                    } else {
+                        false
+                    }
+                });
+                if found {
+                    return true;
+                }
+            }
+            false
+        }
+    }
+}
+
+fn unify(ctx: &mut Ctx, mut queue: VecDeque<UnificationEq>, span: SimpleSpan) -> Result<UnifyResult, LofyError> {
+    while let Some(eq) = queue.pop_front() {
+        let UnificationEq { lhs, rhs, t } = eq;
+        let t = ctx.normalize_type(&t.inner);
+        let lhs = ctx.normalize(&lhs, &t);
+        let rhs = ctx.normalize(&rhs, &t);
+
+        /* We learn nothing from 'x' == 'x' so we can just skip it */
+        if lhs == rhs {
+            continue;
+        }
+
+        match (lhs.as_ref(), rhs.as_ref()) {
+            /* Type(u1) = Type(u2) */
+            (ValKind::Universe(u1), ValKind::Universe(u2)) => {
+                if u1 != u2 {
+                    return Ok(UnifyResult::Impossible);
+                }
+            }
+
+            /* Disjoint value kinds */
+            (ValKind::Universe(_), ValKind::PiType { .. } | ValKind::Lambda(_) | ValKind::RecLambda(_))
+            | (ValKind::PiType { .. } | ValKind::Lambda(_) | ValKind::RecLambda(_), ValKind::Universe(_))
+            | (ValKind::PiType { .. }, ValKind::Lambda(_) | ValKind::RecLambda(_))
+            | (ValKind::Lambda(_) | ValKind::RecLambda(_), ValKind::PiType { .. }) => {
+                return Ok(UnifyResult::Impossible);
+            }
+
+            /* Closures and PiTypes are possible to implement but a bit difficult */
+            (ValKind::PiType { .. }, ValKind::PiType { .. })
+            | (ValKind::Lambda(_), ValKind::Lambda(_))
+            | (ValKind::RecLambda(_), ValKind::RecLambda(_))
+            | (ValKind::Lambda(_), ValKind::RecLambda(_))
+            | (ValKind::RecLambda(_), ValKind::Lambda(_)) => {
+                return Err(TypeError::unify_not_implemented(ctx, span, &lhs, &rhs, &t).into());
+            }
+
+            /* Neut = Neut */
+            (ValKind::Neut { neut: n1, .. }, ValKind::Neut { neut: n2, .. }) => {
+                match (n1.as_ref(), n2.as_ref()) {
+                    /* Level(i) = Level(j) */
+                    (NeutKind::Level(i), NeutKind::Level(j)) => {
+                        /* We subsitute the higher level (more recent) variable to be
+                         * defined as the lower level one, to keep other things in the
+                         * scope well defined. */
+                        if *i > *j {
+                            ctx.solve(*i, rhs);
+                        }
+                        else {
+                            ctx.solve(*j, lhs)
+                        }
+                    }
+
+                    /* Level(i) = non-Level neutral (Global, App, Match) */
+                    (NeutKind::Level(i), neut) | (neut, NeutKind::Level(i)) => {
+                        match neut {
+                            NeutKind::Global(_) => {
+                                /* For example 'x = Z'. Simple to solve */
+                                /* Reconstruct the value that has a neut inside */
+                                let neut_val = Val::neut(Neut::kind(neut.clone()), t);
+                                ctx.solve(*i, neut_val);
+                            },
+                            /* If the application is something like S(n) then solving is possible.
+                             * If it's x = f(y) then we do not know how to perform it. */
+                            NeutKind::App { fun, .. } => match fun.as_ref() {
+                                NeutKind::Global(_) => {
+                                    /* Constructor application. e.g: x = S(y)
+                                     * If lhs occurs in rhs then we have a contradiction. */
+                                    let neut_val = Val::neut(Neut::kind(neut.clone()), t);
+                                    if occurs_in(ctx, *i, &neut_val) {
+                                        return Ok(UnifyResult::Impossible);
+                                    }
+                                    ctx.solve(*i, neut_val);
+                                },
+                                NeutKind::Level(_) | NeutKind::Match { .. } => {
+                                    /* Neutral app. e.g: x = f(y)
+                                     * If x occurs on the rhs then we do not know how to proceed. */
+                                    let neut_val = Val::neut(Neut::kind(neut.clone()), t.clone());
+                                    if occurs_in(ctx, *i, &neut_val) {
+                                        return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into())
+                                    }
+                                    ctx.solve(*i, neut_val);
+                                }
+                                NeutKind::App { .. } => unreachable!("Nested neutral applications are flattened"),
+                            },
+                            NeutKind::Match { .. } => {
+                                /* A neutral match. e.g: x = match y { ... }
+                                 * If x occurs on the rhs then we do not know how to proceed. */
+                                let neut_val = Val::neut(Neut::kind(neut.clone()), t.clone());
+                                if occurs_in(ctx, *i, &neut_val) {
+                                    return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into())
+                                }
+                                ctx.solve(*i, neut_val);
+                            },
+                            NeutKind::Level(_) => unreachable!("Already covered")
+                        }
+                    }
+
+                    /* Global(i) = Global(j) */
+                    (NeutKind::Global(g1), NeutKind::Global(g2)) => {
+                        if g1 != g2 {
+                            return Ok(UnifyResult::Impossible);
+                        }
+                    }
+
+                    /* Global vs App */
+                    (NeutKind::Global(g1), NeutKind::App { fun, .. })
+                    | (NeutKind::App { fun, .. }, NeutKind::Global(g1)) => match fun.as_ref() {
+                        NeutKind::Global(g2) => {
+                            if g1 != g2 {
+                                /* for example Z = S(n) : Nat */
+                                return Ok(UnifyResult::Impossible);
+                            }
+                            unreachable!("Unapplied global and applied global of the same id cannot share a type");
+                        }
+                        NeutKind::Level(_) | NeutKind::Match { .. } => {
+                            return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into());
+                        }
+                        NeutKind::App { .. } => unreachable!("Nested neutral applications are flattened"),
+                    },
+
+                    /* app = app */
+                    (NeutKind::App { fun: f1, args: args1 }, NeutKind::App { fun: f2, args: args2 }) => {
+                        match (f1.as_ref(), f2.as_ref()) {
+                            (NeutKind::Global(g1), NeutKind::Global(g2)) => {
+                                if g1 != g2 {
+                                    return Ok(UnifyResult::Impossible);
+                                }
+                                /* Equation constructor(a1,...,an) = constructor(b1,...,bn). 
+                                 * We remove the constructor and push n new equations */
+                                if args1.len() != args2.len() {
+                                    return Ok(UnifyResult::Impossible);
+                                }
+                                /* We iterate through the arguments in reverse order and push their equations
+                                 * to the front. This means that we end up processing `a1 = b1 : T` first.
+                                 * This matters because the types of later arguments can depend on the earlier ones. */
+                                for (a1, a2) in args1.iter().zip(args2.iter()).rev() {
+                                    let eq = UnificationEq {
+                                        lhs: a1.inner.clone(),
+                                        rhs: a2.inner.clone(),
+                                        t: a1.typ.clone()
+                                    };
+                                    queue.push_front(eq);
+                                }
+                            }
+                            (NeutKind::App { .. }, _) | (_, NeutKind::App { .. }) => {
+                                unreachable!("Nested neutral applications are flattened")
+                            }
+                            _ => {
+                                /* At least one fun is stuck (Level or Match) */
+                                return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into());
+                            }
+                        }
+                    }
+
+                    /* Match = non-Level */
+                    (NeutKind::Match { .. }, _) | (_, NeutKind::Match { .. }) => {
+                        return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into());
+                    }
+                }
+            }
+
+            /* Neut = non-Neut */
+            (ValKind::Neut { neut, .. }, other) | (other, ValKind::Neut { neut, .. }) => {
+                match neut.as_ref() {
+                    NeutKind::Level(i) => {
+                        let other_val = Val::kind(other.clone());
+                        if occurs_in(ctx, *i, &other_val) {
+                            /* We are not smart enough to solve it in this case.
+                             * Theoretically, the occurence of *i in the lambda/pitype/match could disappear when evaluated. */
+                            return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into());
+                        }
+                        ctx.solve(*i, other_val);
+                        /* Do not fall to the match at the bottom */
+                        continue;
+                    }
+                    NeutKind::Global(_) => {},
+                    NeutKind::App { fun, .. } => match fun.as_ref() {
+                        NeutKind::Global(_) => {},
+                        NeutKind::Level(_) | NeutKind::Match { .. } => {
+                            return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into());
+                        }
+                        NeutKind::App { .. } => unreachable!("Nested neutral applications are flattened"),
+                    },
+                    NeutKind::Match { .. } => {
+                        return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into());
+                    }
+                }
+
+                /* `neut` is a bare global (Z) or a global application (S(n)) */
+                match other {
+                    ValKind::Universe(_) | ValKind::PiType { .. } => return Ok(UnifyResult::Impossible),
+                    ValKind::Lambda(_) | ValKind::RecLambda(_) => {
+                        return Err(TypeError::unify_not_implemented(ctx, span, &lhs, &rhs, &t).into());
+                    }
+                    ValKind::Neut { .. } => unreachable!(),
+                }
+            }
+        }
+    }
+
+    Ok(UnifyResult::Success)
+}
+
+fn refine_constructors(
+    ctx: &mut Ctx,
+    target: TargetInfo,
+    expected_typ: &Val,
+    branches: &Vec<Spanned<MatchBranch>>,
+    ctr_to_branch: &Vec<usize>,
+    family_info: &FamilyInfo
+) -> Result<Vec<Branch>, LofyError> {
+    let _ = (&target, expected_typ);
+    let family = &ctx.globals.families[&family_info.global];
+    let num_params = family.params.len();
+    let num_ctrs = family.constructors.len();
+
+    let mut refined = Vec::with_capacity(family.constructors.len());
+
+    /* For each defined constructor calculate the unified branch */
+    for ctr_i in 0..num_ctrs {
+        let refined_branch = ctx.with_refinement(|ctx| -> Result<Branch, LofyError> {
+            let family = &ctx.globals.families[&family_info.global];
+            let ctr_glob = family.constructors[ctr_i];
+            let ctr = ctx.globals.constructors.get(&ctr_glob).unwrap();
+            let num_fields = ctr.num_fields;
+            let mut ctr_typ = ctr.base.typ.clone();
+
+            /* Apply parameters to constructor from the target's type */
+            for i in 0..num_params {
+                let ValKind::PiType { domain: _, domain_uni: _, range } = &*ctr_typ else {
+                    unreachable!();
+                };
+                ctr_typ = range.apply(&[family_info.params[i].inner.clone()]);
+            }
+
+            /* Field types of the branch as Type<Expr>. Used in the final Expr representation  */
+            let mut field_types = vec![];
+            /* Save constructor arguments to create a neutral application later */
+            let mut ctr_args = family_info.params.clone();
+
+            let MatchBranch { name, args, body } = &*branches[ctr_to_branch[ctr_i]];
+            println!("Branch {}", ctx.resolve(name));
+
+            /* Introduce each field */
+            for i in 0..num_fields {
+                let ValKind::PiType { domain, domain_uni, range } = &*ctr_typ else {
+                    unreachable!();
+                };
+                field_types.push(domain.read_back_type(ctx));
+                
+                let UntypedArg { name, typ } = &*args[i];
+                /* Check annotation if provided */
+                if let Some(annot) = typ {
+                    let annot_expr = ctx.check_type(annot)?;
+                    let annot_val = annot_expr.eval(ctx.as_env());
+                    /* Here we do not check for subtyping but for definitional equality */
+                    if *domain != annot_val {
+                        let expected = domain.read_back_type(ctx);
+                        return Err(TypeError::wrong_annotation(ctx, args[i].span, &expected).into())
+                    }
+                }
+
+                /* Introduce field neutral */
+                ctx.define_neut(name, domain.clone())?;
+
+                /* Save field neutral to constructor arguments */
+                let field_val = ctx.def(0);
+                ctr_args.push(Typed::new(field_val.clone(), domain.clone(), *domain_uni));
+
+                /* Apply the constructor type to the field neutral */
+                ctr_typ = range.apply(&[field_val]);
+            }
+
+            /* There will be 2 kinds of unification equations:
+             * k equations from learning the concrete index of the family
+             * 1 equation from learning the concrete value of the target (it can be used in expressions defined later than itself) */
+            let neut = ctr_typ.expect_neut();
+            let ctr_indices = match neut.as_ref() {
+                NeutKind::Global(_) => &[],
+                NeutKind::App { fun: _, args } => {
+                    &args[num_params..]
+                },
+                _ => unreachable!()
+            };
+            let ctr_val = if ctr_args.is_empty() {
+                Val::neut(Neut::global(ctr_glob), ctr_typ.clone())
+            } else {
+                let app = Neut::app(Neut::global(ctr_glob), Rc::from(ctr_args));
+                Val::neut(app, ctr_typ.clone())
+            };
+
+            let mut eq_queue = VecDeque::with_capacity(ctr_indices.len() + 1);
+
+            for (target_index, ctr_index) in family_info.indices.iter().zip(ctr_indices.iter()) {
+                let eq = UnificationEq {
+                    lhs: target_index.inner.clone(),
+                    rhs: ctr_index.inner.clone(),
+                    t: target_index.typ.clone()
+                };
+                eq_queue.push_back(eq);
+
+                debug_assert_eq!(target_index.typ, ctr_index.typ);
+            }
+            let eq = UnificationEq { lhs: target.val.clone(), rhs: ctr_val.clone(), t: target.typ.clone()};
+            eq_queue.push_back(eq);
+
+            let branch_span = &branches[ctr_to_branch[ctr_i]].span;
+            let unify_result = unify(ctx, eq_queue, *branch_span)?;
+
+            match (unify_result, &body) {
+                (UnifyResult::Success, Some(raw_body)) => {
+                    let refined_expected = ctx.normalize_type(expected_typ);
+                    let checked_body = ctx.check(raw_body, &refined_expected)?;
+
+                    let expected_expr = refined_expected.read_back_type(ctx);
+                    let typed_body = Typed::with_type(checked_body, expected_expr);
+                    Ok(Branch::new(ctr_glob, field_types, typed_body))
+                },
+                (UnifyResult::Success, None) => Err(TypeError::no_branch_body(ctx, ctr_glob, *branch_span).into()),
+                (UnifyResult::Impossible, Some(_)) => Err(TypeError::branch_impossible(ctx, ctr_glob, *branch_span).into()),
+                (UnifyResult::Impossible, None) => Ok(Branch::never(ctr_glob, field_types))
+            }
+        })?;
+
+        refined.push(refined_branch);
+    }
+
+    Ok(refined)
 }
 
 impl Ctx {
@@ -166,8 +615,9 @@ impl Ctx {
         let Typed { inner, typ } = self.synth(target)?;
         let target_val = inner.eval(self.as_env());
         let target_typ_val = typ.eval(self.as_env());
+        let target_typ_val = Type::new(target_typ_val.clone(), self.expect_uni(&target_typ_val));
 
-        let family_info = extract_family(&mut *self, &target_typ_val, target.span)?;
+        let family_info = extract_family(&mut *self, &target_typ_val.inner, target.span)?;
 
         let ValKind::Neut { neut, .. } = &*target_val else {
             return Err(TypeError::invalid_match_target(target.span).into());
@@ -178,9 +628,24 @@ impl Ctx {
             _ => return Err(TypeError::invalid_match_target(target.span).into()),
         };
 
-        /* Validate written branches */
-        let found_branches = validate_branches(self, e.span, branches, family_info.global)?;
+        /* Validate written branches and map them to data constructors */
+        let ctr_to_branch = validate_branches(self, e.span, branches, family_info.global)?;
+        
+        let target_info = TargetInfo {
+            val: target_val,
+            typ: target_typ_val,
+            level: target_level,
+        };
 
-        todo!("not finished")
-    } 
+        let refined = refine_constructors(self, target_info, t, branches, &ctr_to_branch, &family_info)?;
+        
+        let res = Expr::Match { 
+            target: Box::new(inner), 
+            num_params: family_info.params.len(),
+            typ: Box::new(t.read_back_type(self)),
+            branches: refined
+        };
+
+        Ok(res)
+    }
 }

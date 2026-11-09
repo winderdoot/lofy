@@ -100,6 +100,7 @@ fn eval_match(m: &Expr, env: &[Val]) -> Val {
     if let Some(branch_closure) = branches.iter().find(|b| b.constructor == dc_global) {
         let bc = BranchClosure::new(Rc::from(env), Rc::new(branch_closure.clone()));
         bc.apply_body(&field_vals)
+            .expect("Iota-reduction reached a 'never!' branch. Type checker failed.")
     }
     else {
         /* Type checker should guarantee all reachable constructors have a match branch */

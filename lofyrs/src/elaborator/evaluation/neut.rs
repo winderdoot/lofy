@@ -41,6 +41,7 @@ pub trait NeutMaker {
     fn level(id: usize) -> Neut;
     fn app(fun: Neut, args: Rc<[Typed<Val>]>) -> Neut;
     fn match_neut(target: Neut, num_params: usize, ty: Type<Val>, branches: Rc<[BranchClosure]>) -> Neut;
+    fn kind(kind: NeutKind) -> Neut;
 }
 
 impl NeutMaker for Neut {
@@ -58,5 +59,9 @@ impl NeutMaker for Neut {
 
     fn match_neut(target: Neut, num_params: usize, ty: Type<Val>, branches: Rc<[BranchClosure]>) -> Neut {
         Rc::new(NeutKind::Match { target, num_params, expected_type: ty, branches })
+    }
+    
+    fn kind(kind: NeutKind) -> Neut {
+        Rc::new(kind)
     }
 }
