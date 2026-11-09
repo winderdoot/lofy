@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use crate::elaborator::errors::{LofyError, SemanticError};
+use crate::common::interner::{Interner};
+use crate::errors::lofy::LofyError;
+use crate::errors::semantic::SemanticError;
 use crate::parsing::ast::*;
 use crate::common::{interner::Symbol, graph::*};
 
@@ -106,16 +108,6 @@ impl<'a> SymbolCollector<'a> {
                         }
                     });
             },
-            // Keep this code around for the future when we implement syntax sugar for sigma types
-            // DO NOT REMOVE YET
-            // Expr::SigmaType { arg, target } => {
-            //     self.stack.push(Action::TruncLocals(locals.len()));
-            //     self.stack.push(Action::ProcessExpr(target));
-            //     self.stack.push(Action::ProcessExpr(&arg.typ));
-            //     if let Some(symbol) = arg.inner.name {
-            //         self.stack.push(Action::PushLocal(symbol.inner));
-            //     }
-            // },
             RawExpr::Match { target, branches } => self.process_match(target, branches, locals),
             RawExpr::Lambda { args, range: target, body } => {
                 self.process_lambda(args, target.as_ref().map(|t| &t.inner), body, locals)
@@ -208,29 +200,35 @@ pub struct SymbolTable<'a> {
 }
 
 /// Helper struct that holds all context used while building the raw symbol table
-struct SymbolTableCtx<'a> {
+struct SymbolTableCtx<'a, 'b> {
     def_table: HashMap<Symbol, Spanned<Definition<'a>>>,
     graph: Graph<Symbol>,
     locals: Vec<Symbol>,
     errors: Vec<SemanticError>,
-    recursive: HashSet<Symbol>
+    recursive: HashSet<Symbol>,
+    interner: &'b mut Interner
 }
 
-impl<'a> SymbolTableCtx<'a> {
-    fn new() -> Self {
+impl<'a, 'b> SymbolTableCtx<'a, 'b> {
+    fn new(interner: &'b mut Interner) -> Self {
         Self {
             def_table: HashMap::<Symbol, Spanned<Definition>>::new(),
             graph: Graph::<Symbol>::new(),
             locals: Vec::<Symbol>::new(),
             errors: vec![],
-            recursive: HashSet::default()
+            recursive: HashSet::default(),
+            interner
         }
     }
 
     fn try_insert_unique(&mut self, name: &Symbol, def: Spanned<Definition<'a>>) {
         /* Check for name collision */
         if let Some(previous) = self.def_table.get(name) {
-            self.errors.push(SemanticError::NameCollision { symbol: *name, first_use: Some(previous.span), second_use: Some(def.span) });
+            self.errors.push(SemanticError::NameCollision { 
+                symbol: self.interner.resolve(name).to_string(), 
+                first_use: Some(previous.span), 
+                second_use: Some(def.span) }
+            );
         }
         else {
             self.def_table.insert(*name, def);
@@ -381,11 +379,11 @@ impl<'a> SymbolTableCtx<'a> {
     }
 }
 
-impl<'a> SymbolTable<'a> {   
+impl<'a, 'b> SymbolTable<'a> {   
     // Creates a symbol table. Does not check for advanced semantic errors.
     // Only checks for name collisions and undefined names.
-    pub fn from_program(p: &'a RawAst) -> Result<Self, LofyError> {
-        let mut ctx = SymbolTableCtx::new();
+    pub fn from_program(p: &'a RawAst, interner: &'b mut Interner) -> Result<Self, LofyError> {
+        let mut ctx = SymbolTableCtx::new(interner);
         let mut order = Vec::<Symbol>::new();
         let mut expressions = Vec::<Spanned<&RawExpr>>::new();
 
@@ -410,7 +408,12 @@ impl<'a> SymbolTable<'a> {
                     .map(|sym| ctx.def_table[sym].span)
                     .collect::<Vec<_>>();
 
-                ctx.errors.push(SemanticError::CyclicDependency { symbols: cycle, spans });
+                ctx.errors.push(SemanticError::CyclicDependency { 
+                    symbols: cycle.iter().map(|sym| -> String { 
+                        ctx.interner.resolve(sym).to_string() 
+                    }).collect(), 
+                    spans 
+                });
             },
         }
 
@@ -474,7 +477,7 @@ mod test_symbol_table {
         ";
         let mut ctx = Ctx::default();
         let ast = RawAst::from_source(input, &mut ctx).expect("Expected Ok");
-        let Ok(table) = SymbolTable::from_program(&ast) else {
+        let Ok(table) = SymbolTable::from_program(&ast, &mut ctx.interner) else {
             panic!();
         };
 

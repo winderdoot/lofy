@@ -8,8 +8,8 @@ use clap::Parser;
 
 
 use lofyrs::{
-    elaborator::context::Ctx,
-    error_reporting::ErrorReporter
+    elaborator::context::Ctx, 
+    errors::reporter::ErrorReporter,
 };
 use rustyline::{
     Cmd, Completer, Editor, EventHandler, Helper, Hinter, KeyCode, KeyEvent, Modifiers, Validator,
@@ -117,6 +117,6 @@ fn eval_prog(prog: &str, ctx: &mut Ctx, file_name: &str) {
 
     match ctx.eval_str(prog) {
         Ok(lines) => if !lines.is_empty() { println!("{}", lines.join("\n")) },
-        Err(err) => reporter.report_error(err, ctx)
+        Err(err) => reporter.report_error(err)
     }
 }

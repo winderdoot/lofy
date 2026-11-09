@@ -1,8 +1,7 @@
 use chumsky::{Parser, extra::{SimpleState}, input::MapExtra, prelude::*};
 
-use crate::{common::{interner::{Interner, Symbol}, universe_id::UniId}, elaborator::{context::Ctx, errors::LofyError}};
+use crate::{common::{interner::{Interner, Symbol}, universe_id::UniId}, elaborator::context::Ctx, errors::{lofy::LofyError, parsing::ParsingError}};
 use crate::parsing::parser::main_program;
-use crate::parsing::errors::ParsingError;
 
 pub const ZERO: &str = "Z";
 pub const SUCC: &str = "S";

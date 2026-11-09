@@ -2,7 +2,7 @@ use std::{collections::HashMap, rc::Rc};
 
 use chumsky::span::Spanned;
 
-use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr, errors::{LofyError, TypeError, ValueError}, evaluation::{value::{Val, ValKind, ValMaker}, eval::Eval, neut::{Neut, NeutKind, NeutMaker}}, read_back::ReadBackType}, parsing::ast::{DataDecl, DataMaker, RawExpr}};
+use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr, evaluation::{eval::Eval, neut::{Neut, NeutKind, NeutMaker}, value::{Val, ValKind, ValMaker}}, read_back::ReadBackType}, errors::{lofy::LofyError, r#type::TypeError, value::ValueError}, parsing::ast::{DataDecl, DataMaker, RawExpr}};
 use crate::parsing::ast::{FullArg, AnonArg};
 
 pub type GlobalId = usize;

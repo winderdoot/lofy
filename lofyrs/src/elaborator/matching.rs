@@ -1,4 +1,3 @@
-use core::num;
 use std::collections::HashMap;
 
 use chumsky::span::{SimpleSpan, Spanned};
@@ -8,9 +7,12 @@ use crate::elaborator::data_types::GlobalId;
 use crate::elaborator::evaluation::neut::NeutKind;
 use crate::elaborator::evaluation::value::ValKind;
 use crate::elaborator::read_back::ReadBackType;
+use crate::errors::lofy::LofyError;
+use crate::errors::r#type::TypeError;
+use crate::errors::value::ValueError;
 use crate::parsing::ast::{MatchBranch, RawExpr};
 use crate::elaborator::evaluation::{eval::Eval, value::Val};
-use crate::elaborator::{context::Ctx, core_ast::Expr, errors::*};
+use crate::elaborator::{context::Ctx, core_ast::Expr};
 
 struct FamilyInfo {
     global: GlobalId,
