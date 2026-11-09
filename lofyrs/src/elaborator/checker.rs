@@ -8,9 +8,13 @@ use crate::common::universe_id::UniId;
 use crate::elaborator::context::LofyBuiltin;
 use crate::elaborator::evaluation::value::ValKind;
 use crate::elaborator::read_back::ReadBackType;
+use crate::errors::lofy::LofyError;
+use crate::errors::semantic::SemanticError;
+use crate::errors::r#type::TypeError;
+use crate::errors::value::ValueError;
 use crate::parsing::ast::{AnonArg, RawExpr, FullArg, LetDecl};
 use crate::elaborator::evaluation::{neut::{Neut, NeutMaker}, eval::Eval, value::{Val, ValMaker}, closure::Closure};
-use crate::elaborator::{context::Ctx, core_ast::Expr, errors::*, read_back::{ReadBackVal}};
+use crate::elaborator::{context::Ctx, core_ast::Expr, read_back::{ReadBackVal}};
 
 /// Used to hold an object that is a type. Holds the level of the universe that the type occupies.
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
@@ -95,7 +99,10 @@ impl TypeChecker for Ctx {
             RawExpr::Ident(symbol) => {
                 /* Lookup De Brujin Index */
                 let Some(ind) = self.sym_to_ind(*symbol) else {
-                    return Err(SemanticError::UndefinedSymbol { symbol: *symbol, use_at: Some(e.span) }.into())
+                    return Err(SemanticError::UndefinedSymbol { 
+                        symbol: self.interner.resolve(symbol).to_string(), 
+                        use_at: Some(e.span) 
+                    }.into())
                 };
                 let typ_val = self.typ(ind);
                 let typ_out = typ_val.read_back_type(self);
@@ -143,7 +150,7 @@ impl TypeChecker for Ctx {
                         }
                         _ => return Err(ValueError::ExpectedFun { 
                             span: exp.span,
-                            found_typ: rator_type,
+                            found_typ: rator_type.read_back_type(self).inner,
                             names: self.get_names() 
                         }.into())
                     }

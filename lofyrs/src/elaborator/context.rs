@@ -9,7 +9,8 @@ use crate::elaborator::data_types::{GlobalId, Globals};
 use crate::elaborator::evaluation::eval::Eval;
 use crate::elaborator::evaluation::neut::{Neut, NeutKind, NeutMaker};
 use crate::elaborator::read_back::{ReadBackType, ReadBackVal};
-use crate::elaborator::{errors::*};
+use crate::errors::lofy::LofyError;
+use crate::errors::semantic::SemanticError;
 use crate::parsing::{ast::*};
 use crate::elaborator::evaluation::{value::*};
 
@@ -120,7 +121,7 @@ impl Ctx {
         let curr_map = self.maps.last_mut().unwrap();
         if let Some(duplicate) = curr_map.get(sym) {
             return Err((SemanticError::NameCollision {
-                symbol: sym.inner,
+                symbol: self.interner.resolve(&sym.inner).to_string(),
                 first_use: Some(duplicate.defined_at),
                 second_use: Some(sym.span)
             }).into());

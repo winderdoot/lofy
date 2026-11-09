@@ -1,6 +1,5 @@
 #![doc = include_str!("../docs/elaborator.md")]
 
-pub mod errors;
 pub mod core_ast;
 
 /// Pre-processing
