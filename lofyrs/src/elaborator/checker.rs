@@ -364,18 +364,17 @@ impl Ctx {
 
     /// Helper function to implement let expressions and let declarations
     pub fn synth_let(&mut self, decl: &LetDecl, _span: SimpleSpan) -> Result<Typed<Expr>, LofyError> {
-        let LetDecl { name: _, typ: typ_hint, def } = decl;
-        let Typed { typ: out_typ, inner: out_exp } = self.synth(def)?;
-        if let Some(typ_hint) = typ_hint {
-            let out_hint = self.check_type(typ_hint)?;
-            let got = out_typ.inner.eval(self.as_env());
-            let expected = out_hint.inner.eval(self.as_env());
-            if !self.is_subtype(&got, &expected) {
-                return Err(TypeError::expected_expr(self, def.span, &out_hint, &out_typ).into())
-            }
-        }
+        let LetDecl { name: _, typ, def } = decl;
         
-        Ok(Typed::with_type(out_exp, out_typ))
+        if let Some(typ_hint) = typ {
+            let hint_expr = self.check_type(typ_hint)?;
+            let hint_val = hint_expr.eval(self.as_env());
+            let def_expr = self.check(def, &hint_val)?;
+            Ok(Typed::with_type(def_expr, hint_expr))
+        }
+        else {
+            Ok(self.synth(def)?)
+        }
     }
 
     /// Returns a nested PiType based on a CoreExpr return type (that uses Introduced De Brujin Indices)

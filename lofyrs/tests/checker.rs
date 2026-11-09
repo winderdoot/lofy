@@ -1,7 +1,7 @@
 use lofyrs::{
     common::universe_id::UniId, elaborator::{
         checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr::{self, Universe}, data_types::{Constructor, Family}, evaluation::value::{Val, ValMaker},
-    }, errors::{lofy::LofyError, r#type::TypeError}, parsing::ast::{DataDecl, DataMaker, LetDecl, RawExpr, with_empty_span},
+    }, errors::{lofy::LofyError, r#type::TypeError}, parsing::ast::{DataDecl, DataMaker, RawAst, RawExpr, RawItem, with_empty_span},
 };
 
 #[test]
@@ -52,32 +52,21 @@ fn check_universe_respects_cumulativity() {
 #[test]
 fn let_annotation_respects_cumulativity_and_restores_scope() {
     let mut ctx = Ctx::default();
-    let x_sym = ctx.interner.get_or_intern("x");
+    ctx.load_str("let x = Type(1);").unwrap();
 
-    ctx.define(
-        &with_empty_span(x_sym),
-        Val::universe(UniId::ONE),
-        Val::universe(UniId::new(2)),
-    )
-    .unwrap();
-
-    for (annotation, succeeds) in [
-        (None, true),
-        (Some(UniId::ONE), true),
-        (Some(UniId::new(2)), true),
-        (Some(UniId::ZERO), false),
+    for (annotation, succeeds, expected_uni) in [
+        ("", true, UniId::ONE),
+        (": Type(1)", true, UniId::ONE),
+        (": Type(2)", true, UniId::new(2)),
+        (": Type(0)", false, UniId::ZERO),
     ] {
-        let bind = LetDecl {
-            name: with_empty_span(x_sym),
-            typ: annotation.map(|i| with_empty_span(RawExpr::Universe(i))),
-            def: with_empty_span(RawExpr::Universe(UniId::ZERO)),
+        let prog = format!("|dummy: Nat| {{ let x {annotation} = Type; x }}");
+        let ast = RawAst::from_source(&prog, &mut ctx).unwrap();
+        let RawItem::Expr(RawExpr::Lambda { body, .. }) = &ast.items[0].inner else {
+            panic!("Expected lambda expression");
         };
-        let raw = with_empty_span(RawExpr::Let {
-            bind: Box::new(with_empty_span(bind)),
-            exp: Box::new(with_empty_span(RawExpr::Ident(x_sym))),
-        });
 
-        let result = ctx.synth(&raw);
+        let result = ctx.synth(body);
         if succeeds {
             assert_eq!(
                 result.unwrap(),
@@ -86,7 +75,7 @@ fn let_annotation_respects_cumulativity_and_restores_scope() {
                         bind: Box::new(Universe(UniId::ZERO)),
                         body: Box::new(Universe(UniId::ZERO))
                     },
-                    Type::new(Expr::Universe(UniId::ONE), UniId::new(2)),
+                    Type::new(Expr::Universe(expected_uni), expected_uni + 1),
                 )
             );
         } else {
@@ -97,8 +86,12 @@ fn let_annotation_respects_cumulativity_and_restores_scope() {
         }
 
         assert_eq!(ctx.current_level(), 1);
+        let x_expr = RawAst::from_source("x", &mut ctx).unwrap();
+        let RawItem::Expr(raw_x) = &x_expr.items[0].inner else {
+            panic!("Expected expression");
+        };
         assert_eq!(
-            ctx.synth(&with_empty_span(RawExpr::Ident(x_sym))).unwrap(),
+            ctx.synth(&with_empty_span(raw_x.clone())).unwrap(),
             Typed::with_type(
                 Expr::Universe(UniId::ONE),
                 Type::new(Expr::Universe(UniId::new(2)), UniId::new(3)),
