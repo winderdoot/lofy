@@ -186,10 +186,7 @@ impl RawAst {
             Err(errs) => {
                 let vec = errs
                     .into_iter()
-                    .map(|e| ParsingError::Spanned {
-                        span: *e.span(),
-                        reason: e.reason().to_string() 
-                    })
+                    .map(|e| ParsingError::spanned(*e.span(), e.reason().to_string()))
                     .map(LofyError::Parsing)
                     .collect::<Vec<_>>();
 

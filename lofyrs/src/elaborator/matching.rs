@@ -25,48 +25,11 @@ struct ConstructorInfo {
     args: Vec<Typed<Val>>
 }
 
-fn extract_constructor(ctx: &mut Ctx, v: &Val, span: SimpleSpan) -> Result<ConstructorInfo, LofyError> {
-    let error = TypeError::InvalidMatchTarget {
-        span,
-        names: ctx.get_names(),
-    }.into();
-
-    let ValKind::Neut { neut, .. } = &**v else {
-        return Err(error);
-    };
-
-    match neut.as_ref() {
-        NeutKind::Global(g) if ctx.globals.constructors.contains_key(g) => {
-            Ok(ConstructorInfo {
-                global: *g,
-                args: vec![],
-            })
-        },
-        NeutKind::App { fun, args } => {
-            let NeutKind::Global(g) = &**fun else {
-                return Err(error);
-            };
-            if !ctx.globals.constructors.contains_key(g) {
-                return Err(error);
-            }
-            Ok(ConstructorInfo {
-                global: *g,
-                args: args.iter().cloned().collect(),
-            })
-        },
-        _ => Err(error),
-    }
-}
-
 /// Verify that type `t` is a neutral application of a user type.
 /// Evaluate the parameters and indices
 fn extract_family(ctx: &mut Ctx, t: &Val, span: SimpleSpan) -> Result<FamilyInfo, LofyError> {
-    let expected_user_type = ValueError::ExpectedStr {
-        span,
-        expected: "An expression with a user defined type".to_string(),
-        got: t.read_back_type(ctx).inner,
-        names: ctx.get_names() 
-    };
+    let got = t.read_back_type(ctx).inner;
+    let expected_user_type = ValueError::expected_str(ctx, span, "An expression with a user defined type", &got);
 
     let ValKind::Neut { neut, .. } = &**t else {
         return Err(expected_user_type.into());
@@ -129,12 +92,7 @@ fn extract_family(ctx: &mut Ctx, t: &Val, span: SimpleSpan) -> Result<FamilyInfo
     Ok(fam)
 }
 
-enum MatchTarget {
-    Variable(usize),
-    Constructor(ConstructorInfo)
-}
-
-/// Verifies that each match branch written by the user is correct. Returns a `Vec<GlobalId>` of found constructors
+/// Verifies that user has provided all constructors of the family. Returns a `Vec<GlobalId>` of the constructors not marked as "never!".
 fn validate_branches(
     ctx: &mut Ctx, 
     written: &Vec<Spanned<MatchBranch>>, 
@@ -142,9 +100,10 @@ fn validate_branches(
 ) -> Result<Vec<GlobalId>, LofyError> {
     let family = ctx.globals.families.get(&family_id).unwrap();
     let family_constrs = &family.constructors;
-    let mut visited = family_constrs.iter()
-                    .map(|g| -> (GlobalId, Option<SimpleSpan>) { (*g, None) })
-                    .collect::<HashMap<_, _>>();
+    let mut visited = family_constrs
+        .iter()
+        .map(|g| -> (GlobalId, Option<SimpleSpan>) { (*g, None) })
+        .collect::<HashMap<_, _>>();
 
     for branch in written {
         let Some(glob) = ctx.globals.sym_to_global.get(&branch.name) else {
@@ -152,25 +111,28 @@ fn validate_branches(
         };
 
         if !visited.contains_key(glob) {
-            return Err(TypeError::ConstructorNotInFamily { 
-                span: branch.name.span, 
-                names: ctx.get_names(), 
-                target_family: family_id
-            }.into())
+            return Err(TypeError::constructor_not_in_family(
+                ctx,
+                branch.name.span,
+                &branch.name.inner,
+                family_id,
+            )
+            .into())
         }
 
         if let Some(Some(span)) = visited.insert(*glob, Some(branch.name.span)) {
-            return Err(TypeError::DuplicateBranch { span_first: span, span_duplicate: branch.span }.into())
+            return Err(TypeError::duplicate_branch(span, branch.span).into())
         }
 
         let num_fields = ctx.globals.constructors[glob].num_fields;
         let branch_args_num = branch.args.len();
         if branch_args_num != num_fields {
-            return Err(TypeError::InvalidArgsNum4Constructor { 
-                span: branch.span, 
-                expected: num_fields, 
-                got: branch_args_num 
-            }.into())
+            return Err(TypeError::invalid_args_num_4_constructor(
+                branch.span,
+                num_fields,
+                branch_args_num,
+            )
+            .into())
         }
     }
 
@@ -197,25 +159,12 @@ impl Ctx {
         let family_info = extract_family(&mut *self, &target_typ_val, target.span)?;
 
         let ValKind::Neut { neut, .. } = &*target_val else {
-            return Err(TypeError::InvalidMatchTarget {
-                span: target.span,
-                names: self.get_names(),
-            }.into());
+            return Err(TypeError::invalid_match_target(target.span).into());
         };
 
-        let match_target = match neut.as_ref() {
-            NeutKind::Level(level) => MatchTarget::Variable(*level),
-            _ => {
-                let info = extract_constructor(&mut *self, &target_val, target.span)?;
-                let constr = &self.globals.constructors[&info.global];
-                if constr.family != family_info.global {
-                    return Err(TypeError::InvalidMatchTarget {
-                        span: target.span,
-                        names: self.get_names(),
-                    }.into());
-                }
-                MatchTarget::Constructor(info)
-            }
+        let target_level = match neut.as_ref() {
+            NeutKind::Level(level) => *level,
+            _ => return Err(TypeError::invalid_match_target(target.span).into()),
         };
 
         /* Validate written branches */

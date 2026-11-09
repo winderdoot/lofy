@@ -105,7 +105,7 @@ impl Family {
                         .collect::<Vec<_>>(),
                     indices: index_types,
                     uni: UniId::ZERO,
-                    constructors: vec![],
+                    constructors: vec![]
                 }
             )
         })
@@ -129,59 +129,68 @@ impl Family {
          * in the declaration of the type. */   
         
         let ValKind::Neut { typ: _, neut } = target_val.as_ref() else {
-            return Err(ValueError::ExpectedStr {
-                span: target.span,
-                expected: "type that is being defined".to_string(),
-                got: target_ret.inner.clone(),
-                names: ctx.get_names()
-            }.into());
+            return Err(ValueError::expected_str(
+                ctx,
+                target.span,
+                "type that is being defined",
+                &target_ret.inner
+            )
+            .into());
         };
         
         if let NeutKind::Global(glob) = neut.as_ref() {
             if *glob != self.base.global {
-                return Err(ValueError::ExpectedStr {
-                    span: target.span,
-                    expected: format!("global '{}'", self.base.global),
-                    got: target_ret.inner.clone(),
-                    names: ctx.get_names()
-                }.into());
+                let glob_name = ctx.resolve_global(self.base.global);
+                return Err(ValueError::expected_str(
+                    ctx,
+                    target.span,
+                    glob_name,
+                    &target_ret.inner
+                )
+                .into());
             }
             return Ok(target_ret)
         }
 
         let NeutKind::App { fun, args } = neut.as_ref() else {
-            return Err(ValueError::ExpectedStr {
-                span: target.span,
-                expected: "a neutral application or global".to_string(),
-                got: target_ret.inner.clone(),
-                names: ctx.get_names() 
-            }.into());
+            return Err(ValueError::expected_str(
+                ctx,
+                target.span,
+                "a neutral application or global",
+                &target_ret.inner
+            )
+            .into());
         };
         let NeutKind::Global(glob) = fun.as_ref() else {
-            return Err(ValueError::ExpectedStr {
-                span: target.span,
-                expected: format!("global '{}'", self.base.global),
-                got: target_ret.inner.clone(),
-                names: ctx.get_names()
-            }.into());
+            let glob_name = ctx.resolve_global(self.base.global);
+            return Err(ValueError::expected_str(
+                ctx,
+                target.span,
+                glob_name,
+                &target_ret.inner
+            )
+            .into());
         };
 
         if *glob != self.base.global {
-            return Err(ValueError::ExpectedStr {
-                span: target.span,
-                expected: format!("global '{}'", self.base.global),
-                got: target_ret.inner.clone(),
-                names: ctx.get_names()
-            }.into());
+            let glob_name = ctx.resolve_global(self.base.global);
+            return Err(ValueError::expected_str(
+                ctx,
+                target.span,
+                glob_name,
+                &target_ret.inner,
+            )
+            .into());
         }
 
         if args.len() != self.params.len() + self.indices.len() {
-            return Err(ValueError::ExpectedStr {
-                span: target.span,
-                expected: format!("'{}' parameters", self.params.len()),
-                got: target_ret.inner.clone(),
-                names: ctx.get_names()
-            }.into());
+            return Err(ValueError::expected_str(
+                ctx,
+                target.span,
+                format!("'{}' parameters", self.params.len()),
+                &target_ret.inner,
+            )
+            .into());
         }
         
         let errs = args
@@ -191,12 +200,15 @@ impl Family {
                 let i = ctx.sym_to_ind(*param.name).unwrap();
                 let expected = ctx.def(i);
                 if arg.inner != expected {
-                    return Some(ValueError::ExpectedStr {
-                        span: target.span,
-                        expected: format!("'{}' parameters", self.params.len()),
-                        got: target_ret.inner.clone(),
-                        names: ctx.get_names()
-                    }.into());
+                    return Some(
+                        ValueError::expected_str(
+                            ctx,
+                            target.span,
+                            format!("'{}' parameters", self.params.len()),
+                            &target_ret.inner,
+                        )
+                        .into(),
+                    );
                 }
                 None
             })
@@ -233,10 +245,7 @@ impl Constructor {
         let DataMaker { name, args: _, range } = &**data_decl;
 
         if let None = range.as_ref() && !family.indices.is_empty() {
-            return Err(TypeError::DataConstructorReturnTypeMissing {
-                span: data_decl.span,
-                names: ctx.get_names()
-            }.into())
+            return Err(TypeError::data_constructor_return_type_missing(data_decl.span).into())
         }
 
         let constr_glob = ctx.globals.define(**name);
@@ -324,10 +333,7 @@ impl Constructor {
              * and applying a list of its parameters to itself */
             .unwrap_or_else(|| -> Result<Type<Expr>, LofyError> {
                 if !family.indices.is_empty() {
-                    return Err(TypeError::DataConstructorReturnTypeMissing {
-                        span: data_decl.span,
-                        names: ctx.get_names()
-                    }.into())
+                    return Err(TypeError::data_constructor_return_type_missing(data_decl.span).into())
                 }
 
                 let family_typed_params = family.params

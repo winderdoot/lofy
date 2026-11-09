@@ -15,11 +15,6 @@ item          = ident | "(" , expr , ")" | pair | match_expr | lambda_expr | nat
 pair          = "(" , expr , "," , expr , ")"
 expr_list     = expr , { "," , expr } .
 
-// CURRENTLY UNUSED
-sigma_type    = "Pair" , "(" , sigma_args , ")" .
-sigma_args    = [ ident , ":" , ] expr , "," , expr .
-// END
-
 universe      = "Type" [ , "(" , num_lit , ")" ]
 
 pi_type       = "Fun" , "(" , anon_args , ")" .
@@ -237,14 +232,6 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
         );
 
         /* Dependent type expressions */
-        // Keep this code around for the future when we implement syntax sugar for sigma types
-        // DO NOT REMOVE YET
-        // let sigma = just("Pair")
-        //     .padded()
-        //     .ignore_then(
-        //         sigma_arg_list(exp.clone())
-        //         .delimited_by(just("("), just(")"))
-        //     );
 
         let pi = just("Fun")
             .ignore_then(
@@ -318,35 +305,6 @@ where
         .at_least(min_size)
         .collect()
 }
-
-// Keep this code around for the future when we implement syntax sugar for sigma types
-// DO NOT REMOVE YET
-
-// fn sigma_arg_list<'src, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>>
-// where
-//     P: Parser<'src, &'src str, Spanned<Expr>, MyExtra<'src>> + Clone
-// {
-//     let name = 
-//         to_option_symbol(
-//             ident()
-//             .padded()
-//             .then_ignore(just(':').padded())
-//             .or_not()
-//         );
-    
-//     let arg = name
-//         .then(exp.clone())
-//         .map(|(name, typ)| AnonArg { name, typ })
-//         .map_with(spanned);
-
-//     arg
-//         .then_ignore(just(',').padded())
-//         .then(exp.clone())
-//         .map(|(arg, target)| {
-//             Expr::SigmaType { arg: Box::new(arg), target: Box::new(target) }
-//         })
-//         .map_with(spanned)
-// }
 
 fn full_arg_list<'src, 'b, P>(exp: P, min_size: usize) -> impl Parser<'src, &'src str, Vec<Spanned<FullArg>>, MyExtra<'src, 'b>>
 where
