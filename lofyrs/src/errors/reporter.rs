@@ -104,6 +104,11 @@ fn get_span_from_type(err: &TypeError) -> Vec<SimpleSpan> {
         | TypeError::ConstructorNotInFamily { span, .. }
         | TypeError::MissingFamilyConstructor { span, .. }
         | TypeError::ExpectedConstructor { span, .. }
+        | TypeError::WrongAnnotation { span, .. }
+        | TypeError::BranchImpossible { span, .. }
+        | TypeError::MissingBranchBody { span, .. }
+        | TypeError::CannotUnify { span, .. }
+        | TypeError::UnifyNotImplemented { span, .. }
         | TypeError::InvalidFieldsNum { span, .. } => vec![*span],
         TypeError::DuplicateBranch { span_first, span_duplicate } => vec![*span_first, *span_duplicate],
     }

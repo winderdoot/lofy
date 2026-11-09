@@ -65,16 +65,10 @@ pub enum RawItem {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub enum MatchBody {
-    Expr(RawExpr),
-    Never
-}
-
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct MatchBranch {
     pub name: Spanned<Symbol>,
     pub args: Vec<Spanned<UntypedArg>>,
-    pub body: Spanned<MatchBody>
+    pub body: Option<Spanned<RawExpr>>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]

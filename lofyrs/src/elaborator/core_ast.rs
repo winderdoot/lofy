@@ -3,7 +3,7 @@
 
 use crate::elaborator::context::{Ctx, LofyBuiltin};
 use crate::elaborator::data_types::GlobalId;
-use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type}}};
+use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type, Typed}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Expr {
@@ -52,9 +52,27 @@ pub struct Branch {
     /// Field types - constructor arguments (not counting family params).
     /// Each type `Expr` depends on the previous one
     pub field_types: Vec<Type<Expr>>,
-    /// Body and refined result type in the context with all fields introduced
-    pub body: Expr,
-    pub typ: Type<Expr>
+    /// Body and refined result type in the context with all fields introduced.
+    /// `None` for `never!` branches.
+    pub body: Option<Typed<Expr>>,
+}
+
+impl Branch {
+    pub fn never(global: GlobalId, field_types: Vec<Type<Expr>>) -> Self {
+        Self {
+            constructor: global,
+            field_types,
+            body: None
+        }
+    }
+
+    pub fn new(global: GlobalId, field_types: Vec<Type<Expr>>, body: Typed<Expr>) -> Self {
+        Self {
+            constructor: global,
+            field_types,
+            body: Some(body)
+        }
+    }
 }
 
 // impl ExtractUni for Expr {
@@ -222,7 +240,10 @@ impl ExprToString for Expr {
                             let fields_str = field_names.join(", ");
                             format!("{dt_name}({fields_str})")
                         };
-                        let body_str = to_string_inner(locals, &branch.body, ctx);
+                        let body_str = branch.body
+                            .as_ref()
+                            .map(|body| to_string_inner(locals, &body.inner, ctx))
+                            .unwrap_or("never!".to_string());
                         locals.truncate(base);
                         result.push_str(&format!("{dt_str} => {}", body_str));
                         if i != branches.len() - 1 {

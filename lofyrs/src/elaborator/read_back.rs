@@ -1,6 +1,12 @@
 use crate::{
     common::universe_id::UniId, elaborator::{
-        checker::{ExtractUni, Type}, context::Ctx, core_ast::{Branch, Expr}, evaluation::{branch_closure::BranchClosure, closure::Closure, neut::{Neut, NeutKind}, eval::Elim, value::{Val, ValKind, ValMaker}}
+        checker::{ExtractUni, Type, Typed},
+        context::Ctx, core_ast::{Branch, Expr},
+        evaluation::{branch_closure::BranchClosure,
+        closure::Closure,
+        neut::{Neut, NeutKind},
+        eval::Elim,
+        value::{Val, ValKind, ValMaker}}
     }
 };
 
@@ -175,17 +181,20 @@ fn read_back_branches(ctx: &mut Ctx, branches: &[BranchClosure]) -> Vec<Branch> 
                 field_vals.push(neutral);
             }
 
-            /* Evaluate and read back the body against the refined result type. */
-            let result_typ = bc.result_type(&field_vals);
-            let typ_expr = result_typ.inner.read_back_type(ctx);
-            let body_val = bc.apply_body(&field_vals);
-            let body_expr = body_val.read_back(ctx, &result_typ.inner);
+            /* Evaluate and read back the body against the refined result type if reachable. */
+            let body = match (bc.apply_body(&field_vals), bc.result_type(&field_vals)) {
+                (Some(body_val), Some(result_typ)) => {
+                    let typ_expr = result_typ.inner.read_back_type(ctx);
+                    let body_expr = body_val.read_back(ctx, &result_typ.inner);
+                    Some(Typed::with_type(body_expr, typ_expr))
+                }
+                _ => None,
+            };
 
             Branch {
                 constructor: bc.constructor(),
                 field_types: field_type_exprs,
-                body: body_expr,
-                typ: typ_expr,
+                body,
             }
         })
     })

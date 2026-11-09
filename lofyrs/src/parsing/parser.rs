@@ -578,11 +578,11 @@ where
     P: Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + Clone
 {
     let branch_body = choice((exp.clone(), let_expr(exp.clone())))
-        .map(|e| MatchBody::Expr(e.inner))
+        .map(|e| Some(e.inner))
         .map_with(spanned);
 
     let never = just("never!")
-        .to(MatchBody::Never)
+        .to(None)
         .map_with(spanned);
 
     let branch_val = choice((never, branch_body));
@@ -600,10 +600,12 @@ where
         .then_ignore(just("=>").padded_by(filler()))
         .then(branch_val)
         .map(|((name, args), val)| {
+            let transpose = val.inner.map(|inner| with_span(inner, &val.span));
+
             MatchBranch {
                 name,
                 args: args.unwrap_or(vec![]),
-                body: val
+                body: transpose
             }
         })
         .map_with(spanned);

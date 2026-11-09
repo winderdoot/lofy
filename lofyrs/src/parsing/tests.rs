@@ -3,7 +3,7 @@ mod test {
     use chumsky::{Parser, extra::{SimpleState}};
 
     use crate::{common::interner::{Interner}};
-    use crate::parsing::ast::{MatchBody, MatchBranch, RawExpr, SUCC, ZERO};
+    use crate::parsing::ast::{MatchBranch, RawExpr, SUCC, ZERO};
     use std::assert_matches;
     use crate::parsing::parser::*;
     use test_case::test_case;
@@ -817,7 +817,7 @@ mod test {
 
             {
                 let MatchBranch { name, args, body: val } = &branches[0].inner;
-                let MatchBody::Expr(val) = &**val else {
+                let Some(val) = val else {
                     panic!();
                 };
                 assert_eq!(state.resolve(&name), "vnil");
@@ -834,11 +834,11 @@ mod test {
                     assert_eq!(state.resolve(&a.name), n);
                 }
 
-                let MatchBody::Expr(val) = &**val else {
+                let Some(val) = val else {
                     panic!();
                 };
 
-                let RawExpr::Application { exp, args } = &val else {
+                let RawExpr::Application { exp, args } = &**val else {
                     panic!();
                 };
                 assert_ident(&exp, "add", &mut state);
@@ -886,7 +886,7 @@ mod test {
 
             {
                 let MatchBranch { name, args, body: val } = &branches[0].inner;
-                let MatchBody::Expr(val) = &**val else {
+                let Some(val) = val else {
                     panic!();
                 };
                 assert_eq!(state.resolve(&name), "vnil");
@@ -896,7 +896,7 @@ mod test {
 
             {
                 let MatchBranch { name, args, body: val } = &branches[1].inner;
-                let MatchBody::Expr(val) = &**val else {
+                let Some(val) = val else {
                     panic!();
                 };
 
@@ -927,7 +927,7 @@ mod test {
                 assert_ident(&args[0], "E", &mut state);
                 assert_ident(&args[1], "n", &mut state);
 
-                let RawExpr::Application { exp, args } = &val else {
+                let RawExpr::Application { exp, args } = &**val else {
                     panic!();
                 };
                 assert_ident(&exp, "add", &mut state);
@@ -1112,7 +1112,7 @@ mod test {
             let MatchBranch { name, args, body } = &branches[0].inner;
             assert_eq!(state.resolve(name), "First");
             assert_eq!(args.len(), 0);
-            assert_matches!(body.inner, MatchBody::Expr(_));
+            assert_matches!(body, Some(_));
         }
 
         {
@@ -1120,7 +1120,7 @@ mod test {
             assert_eq!(state.resolve(name), "Second");
             assert_eq!(args.len(), 1);
             assert_eq!(state.resolve(&args[0].name), "n");
-            assert_matches!(body.inner, MatchBody::Never);
+            assert_matches!(body, None);
         }
     }
 

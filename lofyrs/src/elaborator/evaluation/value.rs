@@ -47,6 +47,7 @@ pub trait ValMaker {
     fn neut(neut: Neut, typ: Val) -> Val;
     fn universe(id: UniId) -> Val;
     fn kind(kind: ValKind) -> Val;
+    fn expect_neut(&self) -> Neut;
 }
 
 impl ValMaker for Val {
@@ -72,6 +73,13 @@ impl ValMaker for Val {
     
     fn kind(kind: ValKind) -> Val {
         Rc::new(kind)
+    }
+
+    fn expect_neut(&self) -> Neut {
+        match self.as_ref() {
+            ValKind::Neut { neut, .. } => neut.clone(),
+            _ => panic!("Expected a neutral")
+        }
     }
 }
 
