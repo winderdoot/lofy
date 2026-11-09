@@ -42,7 +42,8 @@ let_expr      = "{" , { let_bind } , expr , "}"
 match_expr    = "match" , expr , "{ " [ , match_branch { , "," , match_branch } , ] "}" .
 untyped_args  = [ ident [ , ":" , expr ] ] { , "," , ident [ , ":" , expr ] } .
 match_branch  = ident , [ "(" , untyped_args , ")" ] , "=>" , branch_val .
-branch_val     = expr | let_expr
+branch_val    = expr | let_expr | never
+never         = "never!"
 
 lambda_expr   = "|" , full_args , "|" , [ "->" , expr , ] , let_expr .
 
@@ -74,6 +75,9 @@ pub type RecursiveExpr<'src, 'b> = MyRecursive<'src, 'b, Spanned<RawExpr>>;
 
 const KEYWORDS: [&str; 5] = ["let", "data", "fun", "Fun", "match"];
 
+/* Regular keywords in place of an identifier cause a parser error.
+ * 'Type' does not cause an error but instead rejects the 'indet()' pattern and redirects to 'universe()'.
+ * 'never!' does not need to be filtered because it contains '!' which is illegal anyway */
 fn ident<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> {
     let letter = any().filter(|c: &char| c.is_ascii_alphabetic() || *c == '_');
     let digit = any().filter(|c: &char| c.is_ascii_digit());
@@ -521,10 +525,15 @@ fn match_expr<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<RawEx
 where
     P: Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + Clone
 {
-    let branch_val = choice((
-        exp.clone(),
-        let_expr(exp.clone())
-    ));
+    let branch_body = choice((exp.clone(), let_expr(exp.clone())))
+        .map(|e| MatchBody::Expr(e.inner))
+        .map_with(spanned);
+
+    let never = just("never!")
+        .to(MatchBody::Never)
+        .map_with(spanned);
+
+    let branch_val = choice((branch_body, never));
 
     let branch =
         to_symbol(ident())

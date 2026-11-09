@@ -65,10 +65,16 @@ pub enum RawItem {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum MatchBody {
+    Expr(RawExpr),
+    Never
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct MatchBranch {
     pub name: Spanned<Symbol>,
     pub args: Vec<Spanned<UntypedArg>>,
-    pub body: Spanned<RawExpr>
+    pub body: Spanned<MatchBody>
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -93,12 +99,6 @@ pub enum RawExpr {
         args: Vec<Spanned<AnonArg>>,
         range: Box<Spanned<RawExpr>>
     },
-    /* For now, SigmaType syntax has been removed in favour
-     * of defining the Pair type in lofy_lib/pair.lofy  */
-    // SigmaType {
-    //     arg: Box<Spanned<AnonArg>>,
-    //     target: Box<Spanned<Expr>>
-    // },
     Match {
         target: Box<Spanned<RawExpr>>,
         branches: Vec<Spanned<MatchBranch>>
@@ -135,7 +135,7 @@ impl RawExpr {
             BinOp::Add => state.get_or_intern(ADD),
             BinOp::Mul => state.get_or_intern(MUL),
         };
-        let op_expr = RawExpr::Application { 
+        let op_expr = RawExpr::Application {
             exp: Box::new(with_span(RawExpr::Ident(op_name), &span)),
             args: vec![left, right]
         };
@@ -179,7 +179,7 @@ impl RawAst {
         let mut state = SimpleState::from(&mut ctx.interner);
 
         let res = main_program()
-            .parse_with_state(input, &mut state);    
+            .parse_with_state(input, &mut state);
 
         match res.into_result() {
             Ok(ast) => Ok(ast.inner),

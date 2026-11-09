@@ -47,7 +47,9 @@ impl<'a> SymbolCollector<'a> {
 
                 /* The rest happens in reverse order */
                 self.stack.push(Action::TruncLocals(locals.len()));
-                self.stack.push(Action::ProcessExpr(body));
+                if let MatchBody::Expr(e) = &**body {
+                    self.stack.push(Action::ProcessExpr(e));
+                }
                 args
                     .iter()
                     .rev()
