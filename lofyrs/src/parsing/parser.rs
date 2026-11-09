@@ -73,6 +73,19 @@ pub type MyRecursive<'src, 'b, O> = Recursive<
 pub type BoxedExpr<'src, 'b> = MyBoxed<'src, 'b, Spanned<RawExpr>>;
 pub type RecursiveExpr<'src, 'b> = MyRecursive<'src, 'b, Spanned<RawExpr>>;
 
+fn filler<'src, 'b>() -> impl Parser<'src, &'src str, (), MyExtra<'src, 'b>> + Clone {
+    let line_comment = just("//")
+        .then(none_of("\n").repeated())
+        .ignored();
+
+    choice((
+        text::whitespace().at_least(1).ignored(),
+        line_comment,
+    ))
+    .repeated()
+    .ignored()
+}
+
 const KEYWORDS: [&str; 5] = ["let", "data", "fun", "Fun", "match"];
 
 /* Regular keywords in place of an identifier cause a parser error.
@@ -84,8 +97,8 @@ fn ident<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'
 
     letter
         .then(letter.or(digit).repeated())
-        .and_is(universe().not())
         .to_slice()
+        .and_is(universe().not())
         .try_map(|s: &str, span| {
             if KEYWORDS.contains(&s) {
                 Err(Rich::custom(span, format!("'{}' is reserved and can't be used as an identifier", s)))
@@ -195,7 +208,7 @@ fn universe<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
     just("Type")
         .ignore_then(
             num_lit()
-                .padded()
+                .padded_by(filler())
                 .delimited_by(just("("), just(")"))
                 .or_not()
         )
@@ -210,14 +223,14 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
 
         /* Application */
         let appl_args = expr_list(exp.clone(), 1)
-            .padded()
+            .padded_by(filler())
             .delimited_by(just('('), just(')'));
 
         let item = choice((
             ident(),
             exp
                 .clone()
-                .padded()
+                .padded_by(filler())
                 .delimited_by(just('('), just(')')),
             pair_expr(exp.clone()),
             match_expr(exp.clone()),
@@ -240,7 +253,7 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
         let pi = just("Fun")
             .ignore_then(
                 anon_arg_list(exp.clone(), 2)
-                .padded()
+                .padded_by(filler())
                 .delimited_by(just("("), just(")"))
                 .map(|mut vec| {
                     let target = vec.pop().unwrap();
@@ -265,7 +278,7 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
         let mul_op = just('*').to(BinOp::Mul);
         
         let term = factor.clone().foldl_with(
-            mul_op.padded().then(factor).repeated(),
+            mul_op.padded_by(filler()).then(factor).repeated(),
             |left, (operation, right), extra| {
                 let span = left.span.union(right.span);
                 RawExpr::binop(&operation, left, right, span, extra.state())
@@ -276,7 +289,7 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
         let add_op = just('+').to(BinOp::Add);
         
         term.clone().foldl_with(
-            add_op.padded().then(term).repeated(),
+            add_op.padded_by(filler()).then(term).repeated(),
             |left, (operation, right), extra| {
                 let span = left.span.union(right.span);
                 RawExpr::binop(&operation, left, right, span, extra.state())
@@ -291,9 +304,9 @@ where
 {
     exp
         .clone()
-        .then_ignore(just(",").padded())
+        .then_ignore(just(",").padded_by(filler()))
         .then(exp.clone())
-        .padded()
+        .padded_by(filler())
         .delimited_by(just("("), just(")"))
         .map(|(fst, snd)| RawExpr::Pair { fst: Box::new(fst), snd: Box::new(snd) })
         .map_with(spanned)
@@ -305,7 +318,7 @@ where
 {
     exp
         .clone()
-        .separated_by(just(',').padded())
+        .separated_by(just(',').padded_by(filler()))
         .at_least(min_size)
         .collect()
 }
@@ -317,7 +330,7 @@ where
     let arg = 
         to_symbol(
             ident()
-                .then_ignore(just(':').padded())
+                .then_ignore(just(':').padded_by(filler()))
         )
         .then(exp.clone())
         .map(|(name, typ)| {
@@ -326,7 +339,7 @@ where
         .map_with(spanned);
         
     arg
-        .separated_by(just(",").padded())
+        .separated_by(just(",").padded_by(filler()))
         .at_least(min_size)
         .collect::<Vec<_>>()
 }
@@ -338,7 +351,7 @@ where
     let arg = 
         to_option_symbol(
             ident()
-                .then_ignore(just(':').padded())
+                .then_ignore(just(':').padded_by(filler()))
                 .or_not()
         )
         .then(exp.clone())
@@ -348,7 +361,7 @@ where
         .map_with(spanned);
         
     arg
-        .separated_by(just(",").padded())
+        .separated_by(just(",").padded_by(filler()))
         .at_least(min_size)
         .collect::<Vec<_>>()
 }
@@ -359,26 +372,26 @@ fn data_decl<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawItem>, M
 
     let params = 
         full_arg_list(exp.clone(), 0)
-        .padded()
+        .padded_by(filler())
         .delimited_by(just("("), just(")"))
         .boxed();
 
     let indices = 
         expr_list(exp.clone(), 0)
-        .padded()
+        .padded_by(filler())
         .delimited_by(just("["), just("]"));
 
     let data_maker =
         to_symbol(ident())
         .then(
             anon_arg_list(exp.clone(), 0)
-                .padded()
+                .padded_by(filler())
                 .delimited_by(just("("), just(")"))
                 .or_not()
         )
         .then(
             just("->")
-                .padded()
+                .padded_by(filler())
                 .ignore_then(exp.clone())
                 .or_not()
         )
@@ -386,18 +399,18 @@ fn data_decl<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawItem>, M
 
     let branches = 
         data_maker
-        .separated_by(just(",").padded())
+        .separated_by(just(",").padded_by(filler()))
         .collect::<Vec<_>>();
 
     just("data")
-        .ignore_then(to_symbol(ident().padded()))
+        .ignore_then(to_symbol(ident().padded_by(filler())))
         .then(params.or_not())
         .then(indices.or_not())
-        .then_ignore(text::whitespace())
+        .then_ignore(filler())
         .then(
             branches
                 .or_not()
-                .padded()
+                .padded_by(filler())
                 .delimited_by(just("{"), just("}"))
         )
         .map(|(((name, params), indices), branches)| {
@@ -436,15 +449,15 @@ where
     let bind_ident = to_symbol(ident());
 
     just("let")
-        .ignore_then(bind_ident.padded())
+        .ignore_then(bind_ident.padded_by(filler()))
         .then(
             just(":")
-            .padded()
+            .padded_by(filler())
             .ignore_then(exp.clone())
             .or_not()
         )
-        .then_ignore(just("=").padded())
-        .then(exp.clone().padded())
+        .then_ignore(just("=").padded_by(filler()))
+        .then(exp.clone().padded_by(filler()))
         .then_ignore(just(";"))
         .map(|((name, typ), def)| {
             LetDecl { name, typ, def }
@@ -458,10 +471,10 @@ where
     P: Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + Clone
 {
     let_bind(exp.clone())
-        .separated_by(text::whitespace())
+        .separated_by(filler())
         .collect::<Vec<_>>()
-        .then(exp.clone().padded())
-        .padded()
+        .then(exp.clone().padded_by(filler()))
+        .padded_by(filler())
         .delimited_by(just("{"), just("}"))
         .map(|(binds, body)| {
             binds
@@ -483,14 +496,14 @@ fn fun_decl<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawItem>, My
     let fun_ident = to_symbol(ident());
 
     just("fun")
-        .ignore_then(fun_ident.padded())
+        .ignore_then(fun_ident.padded_by(filler()))
         .then(
             full_arg_list(exp.clone(), 1)
-                .padded()
+                .padded_by(filler())
                 .delimited_by(just("("), just(")"))
         )
-        .then_ignore(just("->").padded())
-        .then(exp.clone().padded())
+        .then_ignore(just("->").padded_by(filler()))
+        .then(exp.clone().padded_by(filler()))
         .then(let_expr(exp.clone()))
         .map(|(((name, args), target), def)| {
             RawItem::Fun(FunDecl { name, args, range: target, body: def })
@@ -506,7 +519,7 @@ where
         to_symbol(ident())
         .then(
             just(':')
-                .padded()
+                .padded_by(filler())
                 .ignore_then(exp.clone())
                 .or_not()
         )
@@ -516,7 +529,7 @@ where
         .map_with(spanned);
         
     arg
-        .separated_by(just(",").padded())
+        .separated_by(just(",").padded_by(filler()))
         .at_least(min_size)
         .collect::<Vec<_>>()
 }
@@ -533,17 +546,17 @@ where
         .to(MatchBody::Never)
         .map_with(spanned);
 
-    let branch_val = choice((branch_body, never));
+    let branch_val = choice((never, branch_body));
 
     let branch =
         to_symbol(ident())
         .then(
             untyped_arg_list(exp.clone(), 0)
-            .padded()
+            .padded_by(filler())
             .delimited_by(just("("), just(")"))
             .or_not()
         )
-        .then_ignore(just("=>").padded())
+        .then_ignore(just("=>").padded_by(filler()))
         .then(branch_val)
         .map(|((name, args), val)| {
             MatchBranch {
@@ -555,13 +568,13 @@ where
         .map_with(spanned);
 
     just("match")
-        .ignore_then(exp.clone().padded())
+        .ignore_then(exp.clone().padded_by(filler()))
         .then(
             branch
-            .separated_by(just(",").padded())
+            .separated_by(just(",").padded_by(filler()))
             .collect::<Vec<_>>()
             /* In case the list is empty */
-            .padded()
+            .padded_by(filler())
             .delimited_by(just("{"), just("}"))
         )
         .map(|(target, branches)| {
@@ -578,14 +591,14 @@ where
     P: Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + Clone
 {
     full_arg_list(exp.clone(), 1)
-        .padded()
+        .padded_by(filler())
         .delimited_by(just("|"), just("|"))
-        .then_ignore(text::whitespace())
+        .then_ignore(filler())
         .then(
             just("->")
-            .padded()
+            .padded_by(filler())
             .ignore_then(
-                exp.clone().padded()
+                exp.clone().padded_by(filler())
             ).or_not()
         )
         .then(let_expr(exp.clone()))
@@ -607,7 +620,7 @@ pub fn main_program<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawA
     )).boxed();
 
     decl
-        .padded()
+        .padded_by(filler())
         .repeated()
         .collect::<Vec<_>>()
         .map(|declarations| {

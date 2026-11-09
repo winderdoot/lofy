@@ -3,7 +3,7 @@ mod test {
     use chumsky::{Parser, extra::{SimpleState}};
 
     use crate::{common::interner::{Interner}};
-    use crate::parsing::ast::{RawExpr, SUCC, ZERO};
+    use crate::parsing::ast::{MatchBody, MatchBranch, RawExpr, SUCC, ZERO};
     use std::assert_matches;
     use crate::parsing::parser::*;
     use test_case::test_case;
@@ -1104,6 +1104,40 @@ mod test {
     }
 
     #[test]
+    fn parse_match_branch_with_never() {
+        let input = "match x {
+            First => 0,
+            Second(n) => never!
+        }";
+        prepare_state!(interner, state);
+        let result = match_expr(expr().boxed()).parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let RawExpr::Match { target, branches } = result.unwrap().inner else {
+            panic!("Expected match expr");
+        };
+        assert_ident(&target, "x", &mut state);
+        assert_eq!(branches.len(), 2);
+
+        {
+            let MatchBranch { name, args, body } = &branches[0].inner;
+            assert_eq!(state.resolve(name), "First");
+            assert_eq!(args.len(), 0);
+            assert_matches!(body.inner, MatchBody::Expr(_));
+        }
+
+        {
+            let MatchBranch { name, args, body } = &branches[1].inner;
+            assert_eq!(state.resolve(name), "Second");
+            assert_eq!(args.len(), 1);
+            assert_eq!(state.resolve(&args[0].name), "n");
+            assert_matches!(body.inner, MatchBody::Never);
+        }
+    }
+
+    #[test]
     fn parse_main_program() {
         let input = "
         let x = 1;
@@ -1145,5 +1179,55 @@ mod test {
         assert_ident(&exp, "zero", &mut state);
         assert_eq!(args.len(), 1);
         assert_ident(&args[0], "x", &mut state);
+    }
+
+    #[test]
+    fn parse_line_comments_are_ignored_in_expressions() {
+        let input = "
+        
+        // first comment
+        1 + //inline comment after operator
+        2 // inline comment after operand
+        ";
+        prepare_state!(interner, state);
+        let result = expr().padded_by(filler()).parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+        let output = result.unwrap();
+
+        let RawExpr::Application { exp, args } = output.inner else {
+            panic!("Expected binop application");
+        };
+        assert_ident(exp.as_ref(), "add", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_num(&args[0], 1, &mut state);
+        assert_num(&args[1], 2, &mut state);
+    }
+
+    #[test]
+    fn parse_line_comments_are_ignored_in_program() {
+        let input = "
+        // comment
+        let x = 1; // other comment
+
+        // very cool comment about comments
+        fun zero(n: Nat) -> Nat {
+            // comment inside function comment
+            0
+        }
+
+        // another greatly humorous comment
+        zero(x)
+        // comment with no newline";
+        prepare_state!(interner, state);
+        let result = main_program().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+        let output = result.unwrap();
+
+        let RawAst { items: declarations } = output.inner;
+        assert_eq!(declarations.len(), 3);
     }
 }
