@@ -10,7 +10,7 @@ use crate::elaborator::read_back::ReadBackType;
 use crate::errors::lofy::LofyError;
 use crate::errors::r#type::TypeError;
 use crate::errors::value::ValueError;
-use crate::parsing::ast::{MatchBranch, RawExpr};
+use crate::parsing::ast::{MatchBody, MatchBranch, RawExpr, with_span};
 use crate::elaborator::evaluation::{eval::Eval, value::Val};
 use crate::elaborator::{context::Ctx, core_ast::Expr};
 
@@ -94,56 +94,67 @@ fn extract_family(ctx: &mut Ctx, t: &Val, span: SimpleSpan) -> Result<FamilyInfo
 
 /// Verifies that user has provided all constructors of the family. Returns a `Vec<GlobalId>` of the constructors not marked as "never!".
 fn validate_branches(
-    ctx: &mut Ctx, 
+    ctx: &mut Ctx,
+    match_span: SimpleSpan,
     written: &Vec<Spanned<MatchBranch>>, 
     family_id: GlobalId
 ) -> Result<Vec<GlobalId>, LofyError> {
     let family = ctx.globals.families.get(&family_id).unwrap();
-    let family_constrs = &family.constructors;
-    let mut visited = family_constrs
-        .iter()
-        .map(|g| -> (GlobalId, Option<SimpleSpan>) { (*g, None) })
-        .collect::<HashMap<_, _>>();
+    let family_ctrs = &family.constructors;
+    /* True if not marked as 'never!' */
+    let mut found_ctrs = HashMap::<GlobalId, (SimpleSpan, bool)>::new();
 
     for branch in written {
-        let Some(glob) = ctx.globals.sym_to_global.get(&branch.name) else {
-            panic!("TODO: Can this happen?")
+        let Some(ctr) = ctx.globals.sym_to_global.get(&branch.name) else {
+            return Err(TypeError::expected_constructor(ctx, branch.span, &branch.name).into());
         };
 
-        if !visited.contains_key(glob) {
+        if !family_ctrs.contains(ctr) {
             return Err(TypeError::constructor_not_in_family(
                 ctx,
                 branch.name.span,
                 &branch.name.inner,
                 family_id,
-            )
-            .into())
+            ).into())
         }
 
-        if let Some(Some(span)) = visited.insert(*glob, Some(branch.name.span)) {
+        let has_body = matches!(branch.body.inner, MatchBody::Expr(_));
+        if let Some((span, _)) = found_ctrs.insert(*ctr, (branch.span, has_body)) {
             return Err(TypeError::duplicate_branch(span, branch.span).into())
         }
 
-        let num_fields = ctx.globals.constructors[glob].num_fields;
+        let num_fields = ctx.globals.constructors[ctr].num_fields;
         let branch_args_num = branch.args.len();
+
         if branch_args_num != num_fields {
-            return Err(TypeError::invalid_args_ctr(
+            return Err(TypeError::invalid_branch_fields(
                 branch.span,
                 num_fields,
-                branch_args_num,
-            )
-            .into())
+                branch_args_num
+            ).into())
         }
     }
 
-    Ok(visited.iter()
-        .filter_map(|(g, opt)| -> Option<GlobalId> { 
-            match opt {
-                Some(_) => Some(*g),
-                None => None,
-            }
-        }).collect()
-    )
+    let missing_ctrs = family_ctrs
+        .iter()
+        .filter_map(|fc| (!found_ctrs.contains_key(fc)).then_some(*fc))
+        .collect::<Vec<_>>();
+
+    let errs = missing_ctrs
+        .into_iter()
+        .map(|fc| LofyError::Type(TypeError::missing_family_constructor(ctx, match_span, fc, family_id)))
+        .collect::<Vec<_>>();
+
+    if !errs.is_empty() {
+        return Err(LofyError::Many(errs));
+    }
+
+    let res = found_ctrs
+        .into_iter()
+        .filter_map(|(k, (_span, has_body))| has_body.then_some(k))
+        .collect();
+
+    Ok(res)
 }
 
 impl Ctx {
@@ -168,8 +179,8 @@ impl Ctx {
         };
 
         /* Validate written branches */
-        let found_branches = validate_branches(self, branches, family_info.global);
+        let found_branches = validate_branches(self, e.span, branches, family_info.global)?;
 
-        todo!()
+        todo!("not finished")
     } 
 }

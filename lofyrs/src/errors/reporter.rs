@@ -103,7 +103,8 @@ fn get_span_from_type(err: &TypeError) -> Vec<SimpleSpan> {
         | TypeError::InvalidMatchTarget { span, .. }
         | TypeError::ConstructorNotInFamily { span, .. }
         | TypeError::MissingFamilyConstructor { span, .. }
-        | TypeError::InvalidArgsNum4Constructor { span, .. } => vec![*span],
+        | TypeError::ExpectedConstructor { span, .. }
+        | TypeError::InvalidFieldsNum { span, .. } => vec![*span],
         TypeError::DuplicateBranch { span_first, span_duplicate } => vec![*span_first, *span_duplicate],
     }
 }

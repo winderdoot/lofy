@@ -46,6 +46,11 @@ pub enum TypeError {
         ctr: String,
         fam: String
     },
+    #[error("Symbol '{sym}' is not a constructor")]
+    ExpectedConstructor {
+        span: SimpleSpan,
+        sym: String
+    },
     #[error("Constructor {ctr} of family {fam} is missing")]
     MissingFamilyConstructor {
         span: SimpleSpan,
@@ -57,12 +62,12 @@ pub enum TypeError {
         span_first: SimpleSpan,
         span_duplicate: SimpleSpan
     },
-    #[error("Invalid number of arguments, expected: {expected}, got: {got}")]
-    InvalidArgsNum4Constructor {
+    #[error("Invalid number of fields in constructor, expected: {expected}, got: {got}")]
+    InvalidFieldsNum {
         span: SimpleSpan,
         expected: usize,
         got: usize
-    },
+    }
 }
 
 impl TypeError {
@@ -112,6 +117,14 @@ impl TypeError {
         }
     }
 
+    pub fn expected_constructor(
+        ctx: &mut Ctx,
+        span: SimpleSpan,
+        sym: &Symbol
+    ) -> Self {
+        Self::ExpectedConstructor { span, sym: ctx.resolve(sym) }
+    }
+
     pub fn missing_family_constructor(
         ctx: &mut Ctx,
         span: SimpleSpan,
@@ -132,8 +145,8 @@ impl TypeError {
         }
     }
 
-    pub fn invalid_args_ctr(span: SimpleSpan, expected: usize, got: usize) -> Self {
-        Self::InvalidArgsNum4Constructor {
+    pub fn invalid_branch_fields(span: SimpleSpan, expected: usize, got: usize) -> Self {
+        Self::InvalidFieldsNum {
             span,
             expected,
             got

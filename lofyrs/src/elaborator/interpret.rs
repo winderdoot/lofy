@@ -95,10 +95,12 @@ impl Ctx {
             .filter_map(|s| {
                 let Some(def) = &symbols.definitions.get(&s) else {
                     /* Symbol is not defined in this program. Lookup in the context */
+
                     if self.sym_to_ind(s).is_none() {
                         return Some(Err(SemanticError::undefined_symbol(self, &s, None).into()))
                     }
-                    /* Symbol is defined elsewhere */
+
+                    /* Symbol was defined earlier so we can assume it exists */
                     return None;
                 };
                 let res = match def.inner {

@@ -552,8 +552,10 @@ where
         to_symbol(ident())
         .then(
             untyped_arg_list(exp.clone(), 0)
-            .padded_by(filler())
-            .delimited_by(just("("), just(")"))
+            .delimited_by(
+                just("(").padded_by(filler()), 
+                just(")").padded_by(filler())
+            )
             .or_not()
         )
         .then_ignore(just("=>").padded_by(filler()))
