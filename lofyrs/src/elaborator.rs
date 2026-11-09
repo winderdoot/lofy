@@ -14,3 +14,5 @@ pub mod matching;
 
 pub mod evaluation;
 pub mod interpret;
+
+pub mod recursion;
