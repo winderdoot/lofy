@@ -19,7 +19,7 @@ pub enum TypeError {
         expected: String,
         got: String
     },
-    #[error("Data contructor missing return type")]
+    #[error("Contructor is missing a return type")]
     DataConstructorReturnTypeMissing {
         span: SimpleSpan
     },
@@ -57,7 +57,7 @@ pub enum TypeError {
         span_first: SimpleSpan,
         span_duplicate: SimpleSpan
     },
-    #[error("Invalid number of arguments for contructor, expected: {expected}, got: {got}")]
+    #[error("Invalid number of arguments, expected: {expected}, got: {got}")]
     InvalidArgsNum4Constructor {
         span: SimpleSpan,
         expected: usize,
@@ -132,7 +132,7 @@ impl TypeError {
         }
     }
 
-    pub fn invalid_args_num_4_constructor(span: SimpleSpan, expected: usize, got: usize) -> Self {
+    pub fn invalid_args_ctr(span: SimpleSpan, expected: usize, got: usize) -> Self {
         Self::InvalidArgsNum4Constructor {
             span,
             expected,

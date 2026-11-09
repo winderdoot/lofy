@@ -830,6 +830,9 @@ mod test {
 
             {
                 let MatchBranch { name, args, body: val } = &branches[0].inner;
+                let MatchBody::Expr(val) = &**val else {
+                    panic!();
+                };
                 assert_eq!(state.resolve(&name), "vnil");
                 assert_eq!(args.len(), 0);
                 assert_ident(&val, "zero", &mut state);
@@ -844,7 +847,11 @@ mod test {
                     assert_eq!(state.resolve(&a.name), n);
                 }
 
-                let RawExpr::Application { exp, args } = &val.inner else {
+                let MatchBody::Expr(val) = &**val else {
+                    panic!();
+                };
+
+                let RawExpr::Application { exp, args } = &val else {
                     panic!();
                 };
                 assert_ident(&exp, "add", &mut state);
@@ -892,6 +899,9 @@ mod test {
 
             {
                 let MatchBranch { name, args, body: val } = &branches[0].inner;
+                let MatchBody::Expr(val) = &**val else {
+                    panic!();
+                };
                 assert_eq!(state.resolve(&name), "vnil");
                 assert_eq!(args.len(), 0);
                 assert_ident(&val, "zero", &mut state);
@@ -899,6 +909,10 @@ mod test {
 
             {
                 let MatchBranch { name, args, body: val } = &branches[1].inner;
+                let MatchBody::Expr(val) = &**val else {
+                    panic!();
+                };
+
                 assert_eq!(state.resolve(&name), "vcons");
                 assert_eq!(args.len(), 3);
 
@@ -926,7 +940,7 @@ mod test {
                 assert_ident(&args[0], "E", &mut state);
                 assert_ident(&args[1], "n", &mut state);
 
-                let RawExpr::Application { exp, args } = &val.inner else {
+                let RawExpr::Application { exp, args } = &val else {
                     panic!();
                 };
                 assert_ident(&exp, "add", &mut state);
@@ -1071,6 +1085,22 @@ mod test {
         assert_num(&args[0], 1, &mut state);
         assert_num(&args[1], 2, &mut state);
 
+    }
+
+    #[test_case("Type", UniId::ZERO ; "type_bare")]
+    #[test_case("Type(0)", UniId::ZERO ; "type_0")]
+    #[test_case("Type(1)", UniId::ONE ; "type_1")]
+    #[test_case("Type(10)", UniId::new(10) ; "type_10")]
+    fn parse_expr_uni(input: &str, expected_id: UniId) {
+        prepare_state!(interner, state);
+
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+        let output = result.unwrap();
+
+        assert_universe(&output.inner, expected_id);
     }
 
     #[test]

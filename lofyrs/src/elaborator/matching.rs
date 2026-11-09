@@ -127,7 +127,7 @@ fn validate_branches(
         let num_fields = ctx.globals.constructors[glob].num_fields;
         let branch_args_num = branch.args.len();
         if branch_args_num != num_fields {
-            return Err(TypeError::invalid_args_num_4_constructor(
+            return Err(TypeError::invalid_args_ctr(
                 branch.span,
                 num_fields,
                 branch_args_num,
