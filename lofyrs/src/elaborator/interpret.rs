@@ -96,11 +96,7 @@ impl Ctx {
                 let Some(def) = &symbols.definitions.get(&s) else {
                     /* Symbol is not defined in this program. Lookup in the context */
                     if self.sym_to_ind(s).is_none() {
-                        return Some(Err(SemanticError::UndefinedSymbol { 
-                            symbol: self.interner.resolve(&s).to_string(), 
-                            use_at: None }
-                            .into())
-                        )
+                        return Some(Err(SemanticError::undefined_symbol(self, &s, None).into()))
                     }
                     /* Symbol is defined elsewhere */
                     return None;
@@ -130,7 +126,7 @@ impl Ctx {
     /// Interpret a [`crate::parsing::ast::RawAst`] program, add all defenitions inside it
     /// and return all free expressions evaluated and turned into strings.
     fn eval_program(&mut self, ast: RawAst) -> Result<Vec<String>, LofyError> {
-        let symbols = SymbolTable::from_program(&ast, &mut self.interner)?;
+        let symbols = SymbolTable::from_program(&ast, self)?;
         
         self.load_definitions(&symbols)?;
 
@@ -148,7 +144,7 @@ impl Ctx {
                         let typ_out = typ_val.read_back_type(self);
                         let exp_out = exp.eval(self.as_env()).read_back(self, &typ_val);
 
-                        let output_str = format!("{}: {}", exp_out.to_string(&self.get_names()), typ_out.to_string(&self.get_names()));
+                        let output_str = format!("{}: {}", exp_out.to_string(self), typ_out.to_string(self));
                         Ok(output_str)
                     },
                     Err(err) => Err(err),
@@ -169,7 +165,7 @@ impl Ctx {
     pub fn load_file(&mut self, path: &str) -> Result<(), LofyError> {
         let prog = std::fs::read_to_string(path)?;
         let ast = RawAst::from_source(&prog, self)?;
-        let symbols = SymbolTable::from_program(&ast, &mut self.interner)?;
+        let symbols = SymbolTable::from_program(&ast, self)?;
         self.load_definitions(&symbols)
     }
 
@@ -183,7 +179,7 @@ impl Ctx {
     /// Loads a program from a string slice
     pub fn load_str(&mut self, src: &str) -> Result<(), LofyError> {
         let ast = RawAst::from_source(src, self)?;
-        let symbols = SymbolTable::from_program(&ast, &mut self.interner)?;
+        let symbols = SymbolTable::from_program(&ast, self)?;
         self.load_definitions(&symbols)
     }
 

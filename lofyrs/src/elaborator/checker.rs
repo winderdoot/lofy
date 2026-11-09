@@ -99,10 +99,7 @@ impl TypeChecker for Ctx {
             RawExpr::Ident(symbol) => {
                 /* Lookup De Brujin Index */
                 let Some(ind) = self.sym_to_ind(*symbol) else {
-                    return Err(SemanticError::UndefinedSymbol { 
-                        symbol: self.interner.resolve(symbol).to_string(), 
-                        use_at: Some(e.span) 
-                    }.into())
+                    return Err(SemanticError::undefined_symbol(self, symbol, Some(e.span)).into())
                 };
                 let typ_val = self.typ(ind);
                 let typ_out = typ_val.read_back_type(self);
@@ -148,11 +145,10 @@ impl TypeChecker for Ctx {
                             let eval_arg = elab_arg.eval(self.as_env());
                             rator_type = range.apply(&[eval_arg]);
                         }
-                        _ => return Err(ValueError::ExpectedFun { 
-                            span: exp.span,
-                            found_typ: rator_type.read_back_type(self).inner,
-                            names: self.get_names() 
-                        }.into())
+                        _ => {
+                            let found_typ = rator_type.read_back_type(self).inner;
+                            return Err(ValueError::expected_fun(self, exp.span, &found_typ).into())
+                        }
                     }
                 }
 
@@ -165,7 +161,7 @@ impl TypeChecker for Ctx {
             RawExpr::Match { target: _, branches: _ } => {
                 /* Match synthesis is impossible because syntax does not provide
                  * an explicit motive - a way to construct the type in each branch. */
-                Err(TypeError::MissingTypeHint { span: e.span }.into())
+                Err(TypeError::missing_type_hint(e.span).into())
             }
         }
     }
@@ -209,12 +205,9 @@ impl TypeChecker for Ctx {
             Ok(synthed.inner)
         }
         else {
-            Err(TypeError::ExpectedExpr { 
-                span: e.span, 
-                expected: t.read_back_type(self), 
-                got: typ_val.read_back_type(self) ,
-                names: self.get_names()
-            }.into())
+            let expected = t.read_back_type(self);
+            let got = typ_val.read_back_type(self);
+            Err(TypeError::expected_expr(self, e.span, &expected, &got).into())
         }
     }
 
@@ -223,7 +216,7 @@ impl TypeChecker for Ctx {
 
         let typ_val = synthed.typ.eval(self.as_env());
         let ValKind::Universe(i) = typ_val.as_ref() else {
-            return Err(TypeError::ExpectedType { span: e.span, names: self.get_names() }.into())
+            return Err(TypeError::expected_type(e.span).into())
         };
 
         Ok(Type::new(synthed.inner, *i))
@@ -378,12 +371,7 @@ impl Ctx {
             let got = out_typ.inner.eval(self.as_env());
             let expected = out_hint.inner.eval(self.as_env());
             if !self.is_subtype(&got, &expected) {
-                return Err(TypeError::ExpectedExpr {
-                    span: def.span, 
-                    expected: out_hint, 
-                    got: out_typ,
-                    names: self.get_names() 
-                }.into())
+                return Err(TypeError::expected_expr(self, def.span, &out_hint, &out_typ).into())
             }
         }
         
@@ -552,10 +540,7 @@ impl Ctx {
         };
 
         if applied_args_num > args_num {
-            return Err(TypeError::TooManyArguments { 
-                span, 
-                expected: args_num 
-            }.into());
+            return Err(TypeError::too_many_arguments(span, args_num).into());
         } 
         
         Ok(())

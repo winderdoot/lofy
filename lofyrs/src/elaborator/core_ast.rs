@@ -1,7 +1,7 @@
 //! The core expression tree that is produced by elaboration.
 //! It is type checked and all parser symbols are replaced by De Brujin indices
 
-use crate::elaborator::context::{CtxNames};
+use crate::elaborator::context::{Ctx};
 use crate::elaborator::data_types::GlobalId;
 use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type}}};
 
@@ -76,17 +76,17 @@ impl ExtractUni for Type<Expr> {
 }
 
 pub trait ExprToString {
-    fn to_string(&self, names: &CtxNames) -> String;
+    fn to_string(&self, ctx: &mut Ctx) -> String;
 }
 
 impl ExprToString for Type<Expr> {
-    fn to_string(&self, names: &CtxNames) -> String {
-        self.inner.to_string(names)
+    fn to_string(&self, ctx: &mut Ctx) -> String {
+        self.inner.to_string(ctx)
     }
 }
 
 impl ExprToString for Expr {
-    fn to_string(&self, names: &CtxNames) -> String {
+    fn to_string(&self, ctx: &mut Ctx) -> String {
         enum ToStringRes {
             Str(String),
             PiType {
@@ -97,13 +97,13 @@ impl ExprToString for Expr {
             }
         }
 
-        fn to_string_inner_pitype(locals: &mut Vec<String>, e: &Expr, names: &CtxNames) -> ToStringRes {
+        fn to_string_inner_pitype(locals: &mut Vec<String>, e: &Expr, ctx: &mut Ctx) -> ToStringRes {
             match e {
                 Expr::PiType { domain, range } => {
-                    let domain = to_string_inner(locals, &domain.inner, names);
+                    let domain = to_string_inner(locals, &domain.inner, ctx);
                     let param_name = format!("@{}", locals.len());
                     locals.push(param_name);
-                    let range = to_string_inner_pitype(locals, &range.inner, names);
+                    let range = to_string_inner_pitype(locals, &range.inner, ctx);
                     locals.pop();
                     match range {
                         ToStringRes::Str(range) => {
@@ -117,11 +117,11 @@ impl ExprToString for Expr {
                         },
                     }
                 },
-                _ => ToStringRes::Str(to_string_inner(locals, e, names))
+                _ => ToStringRes::Str(to_string_inner(locals, e, ctx))
             }
         }
 
-        fn to_string_inner(locals: &mut Vec<String>, e: &Expr, names: &CtxNames) -> String {
+        fn to_string_inner(locals: &mut Vec<String>, e: &Expr, ctx: &mut Ctx) -> String {
             match e {
                 Expr::Ind(i) => {
                     // Symbol was introduced by PiType/Lambda/RecLambda in an enclosing call
@@ -132,14 +132,14 @@ impl ExprToString for Expr {
                     // It refers to something defined previously,
                     // at the scope from calling `to_string`
                     else {
-                        names.resolve(locals.len(), *i)
+                        ctx.resolve_level(locals.len(), *i)
                     }
                 },
                 Expr::PiType { domain, range } => {
                     let level = locals.len();
-                    let domain = to_string_inner(locals, &domain.inner, names);
+                    let domain = to_string_inner(locals, &domain.inner, ctx);
                     locals.push(format!("@{}", level));
-                    let range = to_string_inner_pitype(locals, &range.inner, names);
+                    let range = to_string_inner_pitype(locals, &range.inner, ctx);
                     locals.pop();
 
                     match range {
@@ -157,10 +157,10 @@ impl ExprToString for Expr {
                     }
                 },
                 Expr::App { exp, args } => {
-                    let exp = to_string_inner(locals, exp, names);
+                    let exp = to_string_inner(locals, exp, ctx);
                     let args = args
                         .iter()
-                        .map(|a| to_string_inner(locals, a, names))
+                        .map(|a| to_string_inner(locals, a, ctx))
                         .collect::<Vec<_>>()
                         .join(", ");
 
@@ -175,7 +175,7 @@ impl ExprToString for Expr {
                         arg_names.push(name);
                     }
                     let args = arg_names.join(", ");
-                    let string_body = to_string_inner(locals, body, names);
+                    let string_body = to_string_inner(locals, body, ctx);
                     for _ in 0..*num_args {
                         locals.pop();
                     }
@@ -192,20 +192,20 @@ impl ExprToString for Expr {
                         arg_names.push(name);
                     }
                     let args = arg_names.join(", ");
-                    let string_body = to_string_inner(locals, body, names);
+                    let string_body = to_string_inner(locals, body, ctx);
                     let to_keep = locals.len() - num_args - 1;
                     locals.truncate(to_keep);
                     format!("|{args}| {{ {string_body} }}")
                 },
                 Expr::Match { target, num_params: _, typ: _, branches } => {
-                    let target_str = to_string_inner(locals, target, names);
+                    let target_str = to_string_inner(locals, target, ctx);
                     if branches.is_empty() {
                         return format!("match {} {{}}", target_str);
                     }
                     let mut result = format!("match {} {{ ", target_str);
                     for (i, branch) in branches.iter().enumerate() {
                         let num_fields = branch.field_types.len();
-                        let dt_name = names.global(branch.constructor);
+                        let dt_name = ctx.resolve_global(branch.constructor);
                         let base = locals.len();
                         let dt_str = if num_fields == 0 {
                             dt_name
@@ -219,7 +219,7 @@ impl ExprToString for Expr {
                             let fields_str = field_names.join(", ");
                             format!("{dt_name}({fields_str})")
                         };
-                        let body_str = to_string_inner(locals, &branch.body, names);
+                        let body_str = to_string_inner(locals, &branch.body, ctx);
                         locals.truncate(base);
                         result.push_str(&format!("{dt_str} => {}", body_str));
                         if i != branches.len() - 1 {
@@ -238,9 +238,9 @@ impl ExprToString for Expr {
                 },
                 Expr::Let { bind, body } => {
                     let level = locals.len();
-                    let string_bind = to_string_inner(locals, bind, names);
+                    let string_bind = to_string_inner(locals, bind, ctx);
                     locals.push("@{level}".to_string());
-                    let string_body = to_string_inner(locals, body, names);
+                    let string_body = to_string_inner(locals, body, ctx);
                     locals.pop();
                     format!("@{level} = {string_bind}; {string_body}")
                 },
@@ -248,6 +248,6 @@ impl ExprToString for Expr {
         } 
 
         let mut locals = Vec::new();
-        to_string_inner(&mut locals, self, names)
+        to_string_inner(&mut locals, self, ctx)
     }
 }

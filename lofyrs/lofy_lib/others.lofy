@@ -9,7 +9,7 @@ fun cong(
     e: Eq(T, x, y)
 ) -> Eq(U, f(x), f(y)) {
     match e {
-        same (a) => {
+        same(a) => {
             same (U, f(a))
         }
     }
@@ -23,7 +23,7 @@ fun replace(
     base: mot(x)
 ) -> mot(y) {
     match eq {
-        same (a) => {
+        same(a) => {
             base
         }
     }
@@ -39,6 +39,8 @@ fun ind_empty(T: Type, e: Empty) -> T {
 }
 
 // "S(n) is never equal to Z"
-fun proof(n: Nat, e: Eq(Nat, S(n), Z)) -> Empty {
-    match e { }
+fun proof(n: Nat, e: Eq(Nat, S(n), Z)) -> Hehe {
+    match e { 
+        same(a) => never!
+    }
 }

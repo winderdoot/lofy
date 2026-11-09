@@ -5,10 +5,6 @@ use chumsky::{span::SimpleSpan};
 
 use crate::errors::{lofy::LofyError, parsing::ParsingError, semantic::SemanticError, r#type::TypeError, value::ValueError};
 
-pub trait ErrorMessage {
-    fn msg(&self) -> String;
-}
-
 pub struct ErrorReporter<'a> {
     file_name: &'a str,
     source: Source<&'a str>
@@ -29,7 +25,7 @@ impl<'a> ErrorReporter<'a> {
             },
             _ => {
                 let spans = get_spans_from_err(&err);
-                let msg = err.msg();
+                let msg = err.to_string();
                 self.show_error(&msg, spans);
             }
         }
@@ -43,7 +39,7 @@ impl<'a> ErrorReporter<'a> {
     fn show_error(&self, err_msg: &str, spans: Option<Vec<SimpleSpan>>) {
         let mut colors = ColorGenerator::new();
 
-        if let None = spans {
+        if spans.is_none() {
             println!("{err_msg}");
             return;
         }
@@ -61,10 +57,10 @@ impl<'a> ErrorReporter<'a> {
         for span in spans {
             color = colors.next();
             report_builder = report_builder
-                                .with_label(Label::new((self.file_name, span.start .. span.end))
-                                    .with_message("Here")
-                                    .with_color(color)
-                                );
+                .with_label(Label::new((self.file_name, span.start .. span.end))
+                    .with_message("Here")
+                    .with_color(color)
+                );
         }
 
         report_builder
@@ -76,7 +72,7 @@ impl<'a> ErrorReporter<'a> {
 
 fn get_spans_from_parsing(err: &ParsingError) -> Vec<SimpleSpan> {
     match err {
-        ParsingError::Spanned { span, reason: _ } => vec![*span],
+        ParsingError::Spanned { span, reason: _ } => vec![*span]
     }
 }
 
@@ -88,26 +84,25 @@ fn get_spans_from_semantic(err: &SemanticError) -> Option<Vec<SimpleSpan>> {
                 true => None,
                 false => Some(vec),
             }
-        },                                                                                      
-        SemanticError::UndefinedSymbol { symbol: _, use_at } => {
-            match use_at {
-                Some(span) => Some(vec![*span]),
-                None => None,
-            }
         },
-        SemanticError::CyclicDependency { symbols: _, spans } => Some(spans.clone()),
+        SemanticError::UndefinedSymbol { symbol: _, use_at } => match use_at {
+            Some(span) => Some(vec![*span]),
+            None => None,
+        },
+        SemanticError::CyclicDependency { cycle: _, spans } => Some(spans.clone())
     }
 }
 
 fn get_span_from_type(err: &TypeError) -> Vec<SimpleSpan> {
     match err {
-        TypeError::ExpectedExpr { span, .. } 
-        | TypeError::DataConstructorReturnTypeMissing { span, ..}
+        TypeError::ExpectedExpr { span, .. }
+        | TypeError::DataConstructorReturnTypeMissing { span, .. }
         | TypeError::ExpectedType { span, .. }
         | TypeError::TooManyArguments { span, .. }
         | TypeError::MissingTypeHint { span }
         | TypeError::InvalidMatchTarget { span, .. }
         | TypeError::ConstructorNotInFamily { span, .. }
+        | TypeError::MissingFamilyConstructor { span, .. }
         | TypeError::InvalidArgsNum4Constructor { span, .. } => vec![*span],
         TypeError::DuplicateBranch { span_first, span_duplicate } => vec![*span_first, *span_duplicate],
     }
@@ -121,11 +116,11 @@ fn get_span_from_value(err: &ValueError) -> Vec<SimpleSpan> {
 }
 
 fn get_spans_from_err(err: &LofyError) -> Option<Vec<SimpleSpan>> {
-        match err {
-            LofyError::Parsing(parsing_error) => Some(get_spans_from_parsing(parsing_error)),
-            LofyError::Semantic(semantic_error) => get_spans_from_semantic(semantic_error),
-            LofyError::Type(type_error) => Some(get_span_from_type(type_error)),
-            LofyError::Value(value_error) => Some(get_span_from_value(value_error)),
-            _ => unreachable!("This error is not handled in 'get_spans_from_errs'")
-        }
+    match err {
+        LofyError::Parsing(parsing_error) => Some(get_spans_from_parsing(parsing_error)),
+        LofyError::Semantic(semantic_error) => get_spans_from_semantic(semantic_error),
+        LofyError::Type(type_error) => Some(get_span_from_type(type_error)),
+        LofyError::Value(value_error) => Some(get_span_from_value(value_error)),
+        _ => unreachable!("This error is not handled in 'get_spans_from_errs'"),
     }
+}

@@ -118,14 +118,17 @@ impl Ctx {
     /// The only way to get symbol shadowing is to enter a new scope.
     pub fn define(&mut self, sym: &Spanned<Symbol>, val: Val, typ: Val) -> Result<(), LofyError> {
         let len = self.current_level();
-        let curr_map = self.maps.last_mut().unwrap();
-        if let Some(duplicate) = curr_map.get(sym) {
-            return Err((SemanticError::NameCollision {
-                symbol: self.interner.resolve(&sym.inner).to_string(),
-                first_use: Some(duplicate.defined_at),
-                second_use: Some(sym.span)
-            }).into());
+        let curr_map = self.maps.last().unwrap();
+        if let Some(first_use) = curr_map.get(sym) {
+            return Err(SemanticError::name_collision(
+                self,
+                &sym.inner,
+                Some(first_use.defined_at),
+                Some(sym.span)
+            )
+            .into());
         }
+        let curr_map = self.maps.last_mut().unwrap();
         curr_map.insert(sym.inner, SymInfo { stack_depth: len, defined_at: sym.span });
         self.defs.push(val);
         self.types.push(typ);
@@ -190,19 +193,18 @@ impl Ctx {
        with_empty_span(sym)
     }
 
-    pub fn get_names(&mut self) -> CtxNames {
-        let names = self.names
-            .iter()
-            .map(|n| { self.interner.resolve(n).to_string() })
-            .collect();
+    pub fn resolve(&mut self, sym: &Symbol) -> String {
+        self.interner.resolve(sym).to_string()
+    }
 
-        let globals = self.globals
-            .get_symbols()
-            .iter()
-            .map(|s| self.interner.resolve(s).to_string())
-            .collect();
+    pub fn resolve_global(&mut self, global: GlobalId) -> String {
+        let sym = self.globals.global_to_sym[global];
+        self.resolve(&sym)
+    }
 
-        CtxNames::new(names, globals)
+    pub fn resolve_level(&mut self, level: usize, ind: usize) -> String {
+        let sym = self.names[self.names.len() + level - ind - 1];
+        self.resolve(&sym)
     }
 
     /* Functions for context refinement */
@@ -250,26 +252,6 @@ impl Ctx {
         }
     }
 
-}
-
-#[derive(Debug)]
-pub struct CtxNames {
-    names: Vec<String>,
-    globals: Vec<String>
-}
-
-impl CtxNames {
-    fn new(names: Vec<String>, globals: Vec<String>) -> Self {
-        CtxNames { names, globals }
-    }
-
-    pub fn resolve(&self, level: usize, ind: usize) -> String {
-        self.names[self.names.len() + level - ind - 1].clone()
-    }
-
-    pub fn global(&self, global: GlobalId) -> String {
-        self.globals[global].clone()
-    }
 }
 
 /// Represents an execution environment where a De Brujin index can be resolved to a value

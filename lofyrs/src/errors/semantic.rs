@@ -1,7 +1,7 @@
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
-use crate::errors::reporter::ErrorMessage;
+use crate::{common::interner::Symbol, elaborator::context::Ctx};
 
 #[derive(Error, Debug, Clone)]
 pub enum SemanticError {
@@ -16,33 +16,57 @@ pub enum SemanticError {
         symbol: String,
         use_at: Option<SimpleSpan>
     },
-    #[error("Found cyclic dependency in symbol definitions")]
+    #[error("Cyclic dependency found:\n{cycle}")]
     CyclicDependency {
-        symbols: Vec<String>,
+        cycle: String,
         spans: Vec<SimpleSpan>
     }
 }
 
-impl ErrorMessage for SemanticError {
-    fn msg(&self) -> String {
-        let mut msg = "Semantic error: ".to_string();
-        
-        let postfix = match self {
-            SemanticError::CyclicDependency { symbols, spans: _ } => {
-                let mut msg = "Cyclic dependency found:\n".to_string();
-                for s in symbols {
-                    msg.push_str(" -> ");
-                    msg.push_str(s);
-                }
-                msg.push_str(&symbols[0]);
+impl SemanticError {
+    pub fn name_collision(
+        ctx: &mut Ctx,
+        symbol: &Symbol,
+        first_use: Option<SimpleSpan>,
+        second_use: Option<SimpleSpan>
+    ) -> Self {
+        Self::NameCollision {
+            symbol: ctx.resolve(symbol),
+            first_use,
+            second_use,
+        }
+    }
 
-                msg
-            },
-            _ => self.to_string()
-        };
+    pub fn undefined_symbol(
+        ctx: &mut Ctx,
+        symbol: &Symbol,
+        use_at: Option<SimpleSpan>
+    ) -> Self {
+        Self::UndefinedSymbol {
+            symbol: ctx.resolve(symbol),
+            use_at,
+        }
+    }
 
-        msg.push_str(&postfix);
-        
-        msg
+    pub fn cyclic_dependency(
+        ctx: &mut Ctx,
+        symbols: &[Symbol],
+        spans: Vec<SimpleSpan>
+    ) -> Self {
+        let resolved = symbols
+            .iter()
+            .map(|s| ctx.resolve(s))
+            .collect::<Vec<_>>();
+
+        let mut cycle = String::new();
+        for s in &resolved {
+            cycle.push_str(" -> ");
+            cycle.push_str(s);
+        }
+        if let Some(first) = resolved.first() {
+            cycle.push_str(first);
+        }
+
+        Self::CyclicDependency { cycle, spans }
     }
 }

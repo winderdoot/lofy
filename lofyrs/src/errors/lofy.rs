@@ -2,40 +2,25 @@ use std::io;
 
 use thiserror::Error;
 
-use crate::errors::{parsing::ParsingError, reporter::ErrorMessage, semantic::SemanticError, r#type::TypeError, value::ValueError};
+use crate::errors::{
+    parsing::ParsingError,
+    semantic::SemanticError,
+    r#type::TypeError,
+    value::ValueError
+};
 
 #[derive(Error, Debug)]
 pub enum LofyError {
-    #[error(transparent)]
+    #[error("IO error: {0}")]
     IO(#[from] io::Error),
-    #[error(transparent)]
+    #[error("Parsing error: {0}")]
     Parsing(#[from] ParsingError),
-    #[error(transparent)]
+    #[error("Semantic error: {0}")]
     Semantic(#[from] SemanticError),
-    #[error(transparent)]
+    #[error("Type error: {0}")]
     Type(#[from] TypeError),
-    #[error(transparent)]
+    #[error("Value error: {0}")]
     Value(#[from] ValueError),
-    #[error("Found multiple errors")]
+    #[error("Found multiple errors: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))]
     Many(Vec<LofyError>)
-}
-
-impl ErrorMessage for LofyError {
-    fn msg(&self) -> String {
-        match self {
-            LofyError::IO(error) => error.to_string(),
-            LofyError::Parsing(parsing_error) => parsing_error.msg(),
-            LofyError::Semantic(semantic_error) => semantic_error.msg(),
-            LofyError::Type(type_error) => type_error.msg(),
-            LofyError::Value(value_error) => value_error.msg(),
-            LofyError::Many(lofy_errors) => {
-                let mut msg = "Multiple errors:\n".to_string();
-                for e in lofy_errors {
-                    msg.push_str(&e.msg());
-                    msg.push('\n');
-                }
-                msg
-            }
-        }
-    }
 }

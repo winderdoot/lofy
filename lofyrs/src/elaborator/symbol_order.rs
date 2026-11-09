@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use crate::common::interner::{Interner};
+use crate::elaborator::context::Ctx;
 use crate::errors::lofy::LofyError;
 use crate::errors::semantic::SemanticError;
 use crate::parsing::ast::*;
@@ -164,7 +164,7 @@ mod test_collection {
         let symbols = 
             collect_symbols(&expr, &mut locals)
             .into_iter()
-            .map(|s| ctx.interner.resolve(&s).to_string())
+            .map(|s| ctx.resolve(&s))
             .collect::<Vec<_>>();
 
         let expected = vec!["Succ", "Zero", "add1", "global", "add2", "some_sym", "Natty", "z", "Nat", "Vec", "Z", "S", "add", "mul"];
@@ -206,29 +206,30 @@ struct SymbolTableCtx<'a, 'b> {
     locals: Vec<Symbol>,
     errors: Vec<SemanticError>,
     recursive: HashSet<Symbol>,
-    interner: &'b mut Interner
+    ctx: &'b mut Ctx
 }
 
 impl<'a, 'b> SymbolTableCtx<'a, 'b> {
-    fn new(interner: &'b mut Interner) -> Self {
+    fn new(ctx: &'b mut Ctx) -> Self {
         Self {
             def_table: HashMap::<Symbol, Spanned<Definition>>::new(),
             graph: Graph::<Symbol>::new(),
             locals: Vec::<Symbol>::new(),
             errors: vec![],
             recursive: HashSet::default(),
-            interner
+            ctx
         }
     }
 
     fn try_insert_unique(&mut self, name: &Symbol, def: Spanned<Definition<'a>>) {
         /* Check for name collision */
         if let Some(previous) = self.def_table.get(name) {
-            self.errors.push(SemanticError::NameCollision { 
-                symbol: self.interner.resolve(name).to_string(), 
-                first_use: Some(previous.span), 
-                second_use: Some(def.span) }
-            );
+            self.errors.push(SemanticError::name_collision(
+                self.ctx,
+                name,
+                Some(previous.span),
+                Some(def.span)
+            ));
         }
         else {
             self.def_table.insert(*name, def);
@@ -382,8 +383,8 @@ impl<'a, 'b> SymbolTableCtx<'a, 'b> {
 impl<'a, 'b> SymbolTable<'a> {   
     // Creates a symbol table. Does not check for advanced semantic errors.
     // Only checks for name collisions and undefined names.
-    pub fn from_program(p: &'a RawAst, interner: &'b mut Interner) -> Result<Self, LofyError> {
-        let mut ctx = SymbolTableCtx::new(interner);
+    pub fn from_program(p: &'a RawAst, ctx: &'b mut Ctx) -> Result<Self, LofyError> {
+        let mut ctx = SymbolTableCtx::new(ctx);
         let mut order = Vec::<Symbol>::new();
         let mut expressions = Vec::<Spanned<&RawExpr>>::new();
 
@@ -408,12 +409,7 @@ impl<'a, 'b> SymbolTable<'a> {
                     .map(|sym| ctx.def_table[sym].span)
                     .collect::<Vec<_>>();
 
-                ctx.errors.push(SemanticError::CyclicDependency { 
-                    symbols: cycle.iter().map(|sym| -> String { 
-                        ctx.interner.resolve(sym).to_string() 
-                    }).collect(), 
-                    spans 
-                });
+                ctx.errors.push(SemanticError::cyclic_dependency(ctx.ctx, &cycle, spans));
             },
         }
 
@@ -477,13 +473,13 @@ mod test_symbol_table {
         ";
         let mut ctx = Ctx::default();
         let ast = RawAst::from_source(input, &mut ctx).expect("Expected Ok");
-        let Ok(table) = SymbolTable::from_program(&ast, &mut ctx.interner) else {
+        let Ok(table) = SymbolTable::from_program(&ast, &mut ctx) else {
             panic!();
         };
 
         let ordered_syms = table.order
             .into_iter()
-            .map(|s| ctx.interner.resolve(&s).to_string())
+            .map(|s| ctx.resolve(&s))
             .collect::<Vec<_>>();
 
         let syms = ["Bool", "Nat", "ZERO", "zero", "one", "add", "List", "test_list", "llen", "main"];

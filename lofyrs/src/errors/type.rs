@@ -1,26 +1,31 @@
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
-use crate::{elaborator::{checker::Type, context::CtxNames, core_ast::{Expr, ExprToString}, data_types::GlobalId}, errors::reporter::ErrorMessage};
+use crate::{
+    common::interner::Symbol,
+    elaborator::{
+        checker::Type,
+        context::Ctx,
+        core_ast::{Expr, ExprToString},
+        data_types::GlobalId
+    },
+};
 
 #[derive(Error, Debug)]
 pub enum TypeError {
-    #[error("Expression has type 'got', when 'expected' was expected")]
+    #[error("Expected type '{expected}', found '{got}' instead")]
     ExpectedExpr {
-        names: CtxNames,
         span: SimpleSpan,
-        expected: Type<Expr>,
-        got: Type<Expr>
+        expected: String,
+        got: String
     },
     #[error("Data contructor missing return type")]
     DataConstructorReturnTypeMissing {
-        span: SimpleSpan,
-        names: CtxNames
+        span: SimpleSpan
     },
     #[error("Expected a type here")]
     ExpectedType {
-        span: SimpleSpan,
-        names: CtxNames
+        span: SimpleSpan
     },
     #[error("Too many arguments supplied at once, expected up to {expected} arguments")]
     TooManyArguments {
@@ -31,16 +36,21 @@ pub enum TypeError {
     MissingTypeHint {
         span: SimpleSpan
     },
-    #[error("Match target must be a variable or constructor application")]
+    #[error("Match target must be a variable")]
     InvalidMatchTarget {
-        span: SimpleSpan,
-        names: CtxNames
+        span: SimpleSpan
     },
-    #[error("Constructor in match branch is not of target family")]
+    #[error("Constructor {ctr} does not belong to the family {fam}")]
     ConstructorNotInFamily {
         span: SimpleSpan,
-        names: CtxNames,
-        target_family: GlobalId
+        ctr: String,
+        fam: String
+    },
+    #[error("Constructor {ctr} of family {fam} is missing")]
+    MissingFamilyConstructor {
+        span: SimpleSpan,
+        ctr: String,
+        fam: String
     },
     #[error("Two branches with the same contructor")]
     DuplicateBranch {
@@ -52,20 +62,81 @@ pub enum TypeError {
         span: SimpleSpan,
         expected: usize,
         got: usize
-    }
+    },
 }
 
-impl ErrorMessage for TypeError {
-    fn msg(&self) -> String {
-        match self {
-            TypeError::ExpectedExpr { span: _, expected, got, names } => {
-                format!("Expected {}, got {}", expected.to_string(names), got.to_string(names))
-            },
-            TypeError::ConstructorNotInFamily { span: _, names, target_family } => {
-                format!("Branch contructor does not belong to target type family; type family: {}", 
-                    names.global(*target_family))
-            },
-            _ => self.to_string()
+impl TypeError {
+    pub fn expected_expr(
+        ctx: &mut Ctx,
+        span: SimpleSpan,
+        expected: &Type<Expr>,
+        got: &Type<Expr>
+    ) -> Self {
+        Self::ExpectedExpr {
+            span,
+            expected: expected.to_string(ctx),
+            got: got.to_string(ctx)
+        }
+    }
+
+    pub fn data_constructor_return_type_missing(span: SimpleSpan) -> Self {
+        Self::DataConstructorReturnTypeMissing { span }
+    }
+
+    pub fn expected_type(span: SimpleSpan) -> Self {
+        Self::ExpectedType { span }
+    }
+
+    pub fn too_many_arguments(span: SimpleSpan, expected: usize) -> Self {
+        Self::TooManyArguments { span, expected }
+    }
+
+    pub fn missing_type_hint(span: SimpleSpan) -> Self {
+        Self::MissingTypeHint { span }
+    }
+
+    pub fn invalid_match_target(span: SimpleSpan) -> Self {
+        Self::InvalidMatchTarget { span }
+    }
+
+    pub fn constructor_not_in_family(
+        ctx: &mut Ctx,
+        span: SimpleSpan,
+        ctr: &Symbol,
+        fam: GlobalId
+    ) -> Self {
+        Self::ConstructorNotInFamily {
+            span,
+            ctr: ctx.resolve(ctr),
+            fam: ctx.resolve_global(fam)
+        }
+    }
+
+    pub fn missing_family_constructor(
+        ctx: &mut Ctx,
+        span: SimpleSpan,
+        ctr: GlobalId,
+        fam: GlobalId
+    ) -> Self {
+        Self::MissingFamilyConstructor {
+            span,
+            ctr: ctx.resolve_global(ctr),
+            fam: ctx.resolve_global(fam)
+        }
+    }
+
+    pub fn duplicate_branch(span_first: SimpleSpan, span_duplicate: SimpleSpan) -> Self {
+        Self::DuplicateBranch {
+            span_first,
+            span_duplicate
+        }
+    }
+
+    pub fn invalid_args_num_4_constructor(span: SimpleSpan, expected: usize, got: usize) -> Self {
+        Self::InvalidArgsNum4Constructor {
+            span,
+            expected,
+            got
         }
     }
 }

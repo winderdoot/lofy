@@ -1,35 +1,44 @@
 use chumsky::span::SimpleSpan;
 use thiserror::Error;
 
-use crate::{elaborator::{context::CtxNames, core_ast::{Expr, ExprToString}}, errors::reporter::ErrorMessage};
+use crate::elaborator::{
+    context::Ctx,
+    core_ast::{Expr, ExprToString}
+};
 
 #[derive(Error, Debug)]
 pub enum ValueError {
-    #[error("Expression has value 'got', when 'expected' was expected")]
+    #[error("Expected value '{expected}', found '{got}' instead")]
     ExpectedStr {
         span: SimpleSpan,
         expected: String,
-        got: Expr,
-        names: CtxNames
+        got: String
     },
-    #[error("Expected a function (value of type Fun), but found 'found'")]
+    #[error("Expected a function, but found '{found_typ}' instead")]
     ExpectedFun {
         span: SimpleSpan,
-        found_typ: Expr,
-        names: CtxNames
-    }
+        found_typ: String
+    },
 }
 
-impl ErrorMessage for ValueError {
-    fn msg(&self) -> String {
-        match self {
-            ValueError::ExpectedStr { span: _, expected, got, names } => {
-                format!("Expected {} but got '{}'", expected, got.to_string(names))
-            },
-            ValueError::ExpectedFun { span: _, found_typ: found, names } => {
-                let found_out = found.to_string(names);
-                format!("Expected a function (value of type Fun), but found '{}' instead", found_out)
-            }
+impl ValueError {
+    pub fn expected_str(
+        ctx: &mut Ctx,
+        span: SimpleSpan,
+        expected: impl ToString,
+        got: &Expr
+    ) -> Self {
+        Self::ExpectedStr {
+            span,
+            expected: expected.to_string(),
+            got: got.to_string(ctx)
+        }
+    }
+
+    pub fn expected_fun(ctx: &mut Ctx, span: SimpleSpan, found_typ: &Expr) -> Self {
+        Self::ExpectedFun {
+            span,
+            found_typ: found_typ.to_string(ctx)
         }
     }
 }
