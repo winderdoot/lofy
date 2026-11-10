@@ -1,4 +1,4 @@
-use lofyrs::elaborator::recursion::call_matrix::{ArgRel::{self, Le, Lt}, CallMtrx};
+use lofyrs::elaborator::recursion::{arg_rel::ArgRel::{self, Le, Lt}, call_matrix::CallMtrx};
 use ArgRel::None as rNone;
 use test_case::test_case;
 

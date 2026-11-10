@@ -7,7 +7,8 @@ use crate::errors::{
     parsing::ParsingError,
     semantic::SemanticError,
     r#type::TypeError,
-    value::ValueError
+    value::ValueError,
+    recursion::RecursionError
 };
 
 #[derive(Error, Debug)]
@@ -24,6 +25,7 @@ pub enum LofyError {
     Type(#[from] TypeError),
     #[error("Value error: {0}")]
     Value(#[from] ValueError),
+<<<<<<< HEAD
     #[error("Found multiple errors: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))]
     Many(Vec<LofyError>),
     #[error("{path}: {err}")]
@@ -43,4 +45,11 @@ impl LofyError {
             },
         }
     }
+=======
+    #[error("Recursion error: {0}")]
+    Recursion(#[from] RecursionError),
+    //#[error("Found multiple errors: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))]
+    #[error("Found multiple errors")]
+    Many(Vec<LofyError>)
+>>>>>>> d3e4074 (src/elaborator/recursion: moved ArgRel to own file, created end_check.rs with functions needed to recursion termination check)
 }

@@ -5,3 +5,4 @@ pub mod module;
 pub mod r#type;
 pub mod semantic;
 pub mod value;
+pub mod recursion;
