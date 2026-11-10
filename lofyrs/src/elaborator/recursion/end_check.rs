@@ -6,8 +6,8 @@ use crate::{elaborator::recursion::call_matrix::CallMtrx};
 
 const MAX_COMPOSITIONS: usize = 100;
 
-pub fn gen_possible_compositions(mtrxs: Vec<CallMtrx>) -> Result<HashSet<CallMtrx>, ()> {
-    let mut unique = mtrxs.iter().unique().map(|x| { x.clone() }).collect::<HashSet<CallMtrx>>();
+pub fn gen_possible_compositions(mtrxs: Vec<CallMtrx>) -> Option<HashSet<CallMtrx>> {
+    let mut unique = mtrxs.iter().unique().cloned().collect::<HashSet<CallMtrx>>();
     let mut to_check = mtrxs.clone();
     
     let counter = 0;
@@ -27,11 +27,10 @@ pub fn gen_possible_compositions(mtrxs: Vec<CallMtrx>) -> Result<HashSet<CallMtr
         to_check = new;
     }
 
-    if counter >= MAX_COMPOSITIONS {
-        return Err(())
+    match counter >= MAX_COMPOSITIONS {
+        true => None,
+        false => Some(unique),
     }
-
-    Ok(unique)
 }
 
 pub fn check_termination(mtrxs: HashSet<CallMtrx>) -> bool {
