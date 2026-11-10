@@ -1,4 +1,3 @@
-use std::rc::Rc;
 use std::slice;
 
 use chumsky::span::{SimpleSpan, Spanned};
@@ -13,7 +12,7 @@ use crate::errors::semantic::SemanticError;
 use crate::errors::r#type::TypeError;
 use crate::errors::value::ValueError;
 use crate::parsing::ast::{AnonArg, RawExpr, FullArg, LetDecl};
-use crate::elaborator::evaluation::{neut::{Neut, NeutMaker}, eval::Eval, value::{Val, ValMaker}, closure::Closure};
+use crate::elaborator::evaluation::{eval::Eval, value::{Val, ValMaker}, closure::Closure};
 use crate::elaborator::{context::Ctx, core_ast::Expr, read_back::{ReadBackVal}};
 
 /// Used to hold an object that is a type. Holds the level of the universe that the type occupies.
@@ -253,55 +252,55 @@ impl TypeChecker for Ctx {
 }
 
 impl Ctx {
-    /// Synthesize a non dependent pair type out of a (x: X, y: Y)
+    /// Synthesize a "non dependent" pair type out of a (x: X, y: Y) (result is still a dependant pair)
     fn synth_pair_constr(&mut self, fst: &Spanned<RawExpr>, snd: &Spanned<RawExpr>) -> Result<Typed<Expr>, LofyError> {
-        let Typed { typ: fst_typ, inner: fst_out } = self.synth(fst)?;
-        let Typed { typ: snd_typ, inner: snd_out } = self.synth(snd)?;
-
-        let fst_typ_val = fst_typ.eval(self.as_env());
-        let fst_val = fst_out.eval(self.as_env());
-        let snd_typ_val = snd_typ.eval(self.as_env());
-        let snd_val = snd_out.eval(self.as_env());
-
-        let dctr_sym = self.builtin_to_sym(&LofyBuiltin::PairConstructor);
-        let dcts_glob = self.globals.sym_to_global[&dctr_sym];
-
-        let tctr_sym = self.builtin_to_sym(&LofyBuiltin::PairFamily);
-        let tctr_glob = self.globals.sym_to_global[&tctr_sym];
-
-        /* Construct the non dependent pair type */
-
-        /* Fun(X, Type(snd_typ.uni)) as a val. */
-        let f_typ = self.calc_fun_type( 
-            &[Type::new(fst_typ_val.clone(), fst_typ.uni)], 
-            &Type::new(Expr::Universe(snd_typ.uni), snd_typ.uni + 1)
+        let Typed { inner: fst_out, typ: fst_typ } = self.synth(fst)?;
+        let fst_type_val = fst_typ.eval(self.as_env());
+        let Typed { inner: snd_out, typ: snd_typ } = self.synth(snd)?;
+        let snd_uni = snd_typ.uni;
+        let lam_type_val = self.calc_fun_type(
+            &[Type::new(fst_type_val.clone(), fst_typ.uni)], 
+            &Type::new(Expr::Universe(snd_uni), snd_uni + 1)
         );
-        /* f as |x: X| -> Type(...) { Y } */
-        let f_val = Val::lambda(Closure::wrap_type_expr(&self.rc_env(), 1, snd_typ_val.read_back_type(self).inner, snd_typ.uni));
-        /* X : Type(i) */
-        let i = fst_typ.uni;
-        let fst_typ = Typed::with_type(fst_typ_val.clone(), Type::new(Val::universe(i), i + 1));
-        let args = [
-            fst_typ.clone(),
-            Typed::with_type(f_val, Type::new(f_typ.clone(), self.expect_uni(&f_typ)))
-        ];
-        /* Pair(X, f) : Type(0) */
-        let typ_val = Val::neut(Neut::app(Neut::global(tctr_glob), Rc::new(args.clone())), Val::universe(UniId::ZERO));
 
-        /* Construct the value of the pair */
-        /* pair(X, f, x, y) */
-        let args = [
-            args[0].clone(),
-            args[1].clone(),
-            Typed::with_type(fst_val, Type::new(fst_typ_val, i)),
-            Typed::with_type(snd_val, Type::new(snd_typ_val, snd_typ.uni))
-        ];
-        let val = Val::neut(Neut::app(Neut::global(dcts_glob), Rc::new(args)), typ_val.clone());
-        
-        let typ = typ_val.read_back_type(self);
-        let pair = val.read_back(self, &typ_val);
+        let snd_type_in_lam = self.with_scope(|ctx| -> Result<_, LofyError> {
+            ctx.define_neut_fresh(fst_type_val);
+            let Typed { inner: _, typ: snd_typ } = ctx.synth(snd)?;
+            Ok(snd_typ.inner)
+        })?;
+        let lam = Val::lambda(Closure::wrap_type_expr(
+            self.as_env(),
+            1,
+            snd_type_in_lam,
+            snd_uni
+        ));
+        let lam_expr = lam.read_back(self, &lam_type_val);
 
-        Ok(Typed::with_type(pair, typ))
+        let fam_sym = self.builtin_to_sym(&LofyBuiltin::PairFamily);
+        let fam_ind = self.sym_to_ind(fam_sym).unwrap();
+        let pair_type_app = Expr::App { 
+            exp: Box::new(Expr::Ind(fam_ind)), 
+            args: vec![
+                fst_typ.inner.clone(),
+                lam_expr.clone()    
+            ] 
+        };
+        let pair_type = pair_type_app.eval(self.as_env()).read_back_type(self);
+        let ctr_sym = self.builtin_to_sym(&LofyBuiltin::PairConstructor);
+        let ctr_ind = self.sym_to_ind(ctr_sym).unwrap();
+
+        Ok(Typed::with_type(
+            Expr::App { 
+                exp: Box::new(Expr::Ind(ctr_ind)), 
+                args: vec![
+                    fst_typ.inner,
+                    lam_expr,
+                    fst_out,
+                    snd_out
+                ] 
+            }, 
+            pair_type
+        ))
     }
 
     fn synth_pi_type(
@@ -340,7 +339,6 @@ impl Ctx {
                 range: Box::new(range)
             };
 
-            // TODO: maybe we should "undefine" args here
             let pi_type = arg_types
                 .into_iter()
                 .rev()
