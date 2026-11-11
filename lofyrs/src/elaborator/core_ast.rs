@@ -27,6 +27,8 @@ pub enum Expr {
     /// Number of arguments represents only the base arguments of the lambda.
     RecLambda {
         num_args: usize,
+        def_level: usize,
+        typ: Box<Expr>,
         body: Box<Expr>
     },
     Universe(UniId),
@@ -207,7 +209,7 @@ impl ExprToString for Expr {
                     }
                     format!("|{args}| {{ {string_body} }}")
                 },
-                Expr::RecLambda { num_args, body } => {
+                Expr::RecLambda { num_args, body, .. } => {
                     let base_level = next_var(locals);
                     let self_num = next_self(locals);
                     /* self reference is introduced before user arguments */
@@ -334,6 +336,8 @@ mod tests {
         // Inside Let: stack is [self (2), @0 (1), @1 (0)]
         let expr = Expr::RecLambda {
             num_args: 1,
+            def_level: 0,
+            typ: Box::new(Expr::Universe(UniId::ZERO)),
             body: Box::new(Expr::Let {
                 bind: Box::new(Expr::Ind(0)),
                 body: Box::new(Expr::App {
@@ -353,8 +357,12 @@ mod tests {
         // Body: self(self1(@1), @0) -> App(Ind(3), [App(Ind(1), [Ind(0)]), Ind(2)])
         let expr = Expr::RecLambda {
             num_args: 1,
+            def_level: 0,
+            typ: Box::new(Expr::Universe(UniId::ZERO)),
             body: Box::new(Expr::RecLambda {
                 num_args: 1,
+                def_level: 0,
+                typ: Box::new(Expr::Universe(UniId::ZERO)),
                 body: Box::new(Expr::App {
                     exp: Box::new(Expr::Ind(3)),
                     args: vec![

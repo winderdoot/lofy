@@ -5,7 +5,7 @@ use crate::{
         checker::{Type, Typed},
         core_ast::Branch,
         data_types::GlobalId,
-        evaluation::{value::{Val}, eval::Eval}
+        evaluation::{eval::{Eval, StuckFlag}, value::Val}
     },
 };
 
@@ -62,12 +62,17 @@ impl BranchClosure {
     /// that come after the family parameters. Evaluate body of the branch in the
     /// environment `[self.env.., fields..]`.
     pub fn apply_body(&self, fields: &[Val]) -> Option<Val> {
+        self.apply_body_tracked(fields, &StuckFlag::new(false))
+    }
+
+    /// Same as [`Self::apply_body`], but sets `stuck` when evaluating the branch body hits a stuck `match`.
+    pub fn apply_body_tracked(&self, fields: &[Val], stuck: &StuckFlag) -> Option<Val> {
         debug_assert_eq!(fields.len(), self.branch.field_types.len());
         let typed_body = self.branch.body.as_ref()?;
         let mut env: Vec<Val> = Vec::with_capacity(self.env.len() + fields.len());
         env.extend_from_slice(&self.env);
         env.extend_from_slice(fields);
-        Some(typed_body.inner.eval(&env))
+        Some(typed_body.inner.eval_tracked(&env, stuck))
     }
 
     /// Evaluate the refined result type of the branch body, if it's reachable.

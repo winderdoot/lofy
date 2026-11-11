@@ -14,8 +14,8 @@ fun vcat(
         // Optionally: 
         // vcons(e: E, k: Nat, vk: Vec(E, k))
         vcons(e, k, vk) => {
-            let ind = vcat(E, k, m, vk, vm);
-            vcons(E, e, k, ind)
+            let vk_add_m = vcat(E, k, m, vk, vm);
+            vcons(E, e, k + m, vk_add_m)
         }
     }
 }

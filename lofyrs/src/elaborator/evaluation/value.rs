@@ -5,6 +5,26 @@ use std::{rc::Rc};
 
 use crate::{common::universe_id::UniId, elaborator::{checker::ExtractUni, evaluation::{closure::Closure, neut::Neut}}};
 
+#[derive(Clone, Debug)]
+/// Recursive function definition used by both [`ValKind::RecLambda`]
+/// and stuck recursive application [`NeutKind::RecFun`].
+/// Top-level functions are identified by their `def_level`.
+pub struct RecFun {
+    pub def_level: usize,
+    pub closure: Closure,
+    /// Used for readback of [`NeutKind::RecFun`]
+    pub typ: Val
+}
+
+/// TODO: If levels different we could compare definitions
+impl PartialEq for RecFun {
+    fn eq(&self, other: &Self) -> bool {
+        self.def_level == other.def_level
+    }
+}
+
+impl Eq for RecFun {}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Represents all forms of values present in the runtime.
 pub enum ValKind {
@@ -20,12 +40,15 @@ pub enum ValKind {
     },
     /// The value introduced by a lambda expression data constructor
     Lambda(Closure),
-    /// Represents recursive lambdas. 
-    /// The first bound level variable (before all arguments) refers to the lambda itself..
-    /// To apply this lambda, you have to bind a copy of itself to the back of the closure's captured environment.
-    /// This is done with [`Closure::bind_front`]
-    /// It ensures that the self reference appears before regular arguments and are looked up properly during application.
-    RecLambda(Closure),
+    /// Represents recursive lambdas, possibly partially applied.
+    /// The first bound level variable (before all arguments) refers to the unapplied lambda itself.
+    /// To apply this lambda, bind `Val::rec_lambda(rec)` to the front of `rec.closure`'s environment
+    /// and pass all accumulated + newly provided arguments once `rec.closure.arg_num` is reached.
+    RecLambda {
+        rec: RecFun,
+        /// Already applied args
+        args: Rc<[Val]>,
+    },
     /// Neutral value is something that can't be computed yet.
     /// Used to represent the value of introduced local binders such as function/lambda/PiType arguments
     Neut {
@@ -46,7 +69,8 @@ pub type Val = Rc<ValKind>;
 pub trait ValMaker {
     fn pi_type(domain: Val, domain_uni: UniId, range: Closure) -> Val;
     fn lambda(closure: Closure) -> Val;
-    fn rec_lambda(closure: Closure) -> Val;
+    fn rec_lambda(rec: RecFun) -> Val;
+    fn rec_lambda_partial(rec: RecFun, args: Rc<[Val]>) -> Val;
     fn neut(neut: Neut, typ: Val) -> Val;
     fn universe(id: UniId) -> Val;
     fn kind(kind: ValKind) -> Val;
@@ -62,8 +86,12 @@ impl ValMaker for Val {
         Rc::new(ValKind::Lambda(closure))
     }
 
-    fn rec_lambda(closure: Closure) -> Val {
-        Rc::new(ValKind::RecLambda(closure))
+    fn rec_lambda(rec: RecFun) -> Val {
+        Rc::new(ValKind::RecLambda { rec, args: Rc::from([]) })
+    }
+
+    fn rec_lambda_partial(rec: RecFun, args: Rc<[Val]>) -> Val {
+        Rc::new(ValKind::RecLambda { rec, args })
     }
 
     fn neut(neut: Neut, typ: Val) -> Val {

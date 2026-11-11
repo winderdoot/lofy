@@ -67,10 +67,12 @@ impl ReadBackNeut for Neut {
                 };
                 Expr::Ind(ind) 
             },
-            /* Translate the neutral value back into it's de brujin index.
+            /* Translate the neutral value back into its de brujin index.
              * Since the binder was introduced at depth i, it's current index should be:
              * context_depth - i - 1*/
             NeutKind::Level(i) => Expr::Ind(ctx.current_level() - i - 1),
+            /* Translate stuck recursive function back into its defining de bruijn index. */
+            NeutKind::RecFun(rec) => Expr::Ind(ctx.current_level() - rec.def_level - 1),
             NeutKind::App { fun, args } => {
                 let func = Box::new(fun.read_back(ctx));
                 let mut params = Vec::new();
@@ -105,28 +107,39 @@ impl ReadBackVal for Val {
                 let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
                 Expr::Lambda { num_args: closure.arg_num, body }
             },
-            (ValKind::RecLambda(closure), ValKind::PiType { domain, domain_uni: _, range }) => {
+            (ValKind::RecLambda { rec, args }, ValKind::PiType { domain, domain_uni: _, range }) => {
+                if !args.is_empty() {
+                    let rem_args = rec.closure.arg_num - args.len();
+                    let body = lambda_val_readback(self, ctx, domain, range, rem_args);
+                    return Expr::Lambda { num_args: rem_args, body };
+                }
                 /* - Introduce a fresh neutral variable representing self
                  * - Introduce fresh neutral variables for all args
                  * - Evaluate closure body in the environment [captured..., self, args...]
                  * - Read back the resulting value in that scope.
                  * `self` is neutral, so recursive calls never unfold and this terminates. */
+                let typ_expr = Box::new(t.read_back_type(ctx).inner);
                 let body = ctx.with_scope(|ctx| {
                     let self_neut = ctx.define_neut_fresh(t.clone());
-                    let mut args = vec![ctx.define_neut_fresh(domain.clone())];
-                    let mut range_val = range.apply(&[args[0].clone()]);
-                    for _ in 1..closure.arg_num {
+                    let mut arg_vals = vec![ctx.define_neut_fresh(domain.clone())];
+                    let mut range_val = range.apply(&[arg_vals[0].clone()]);
+                    for _ in 1..rec.closure.arg_num {
                         let ValKind::PiType { domain, domain_uni: _, range } = &*range_val else {
                             panic!("Value is not callable. Type checker failed.");
                         };
                         let arg_neut = ctx.define_neut_fresh(domain.clone());
-                        args.push(arg_neut.clone());
+                        arg_vals.push(arg_neut.clone());
                         range_val = range.apply(&[arg_neut]);
                     }
-                    let body_val = closure.bind_front(self_neut).apply(&args);
+                    let body_val = rec.closure.bind_front(self_neut).apply(&arg_vals);
                     Box::new(body_val.read_back(ctx, &range_val))
                 });
-                Expr::RecLambda { num_args: closure.arg_num, body }
+                Expr::RecLambda {
+                    num_args: rec.closure.arg_num,
+                    def_level: rec.def_level,
+                    typ: typ_expr,
+                    body,
+                }
             },
             (ValKind::Neut { typ: _, neut }, _) => neut.read_back(ctx),
             _ => panic!("Value '{:#?}' can't be of type '{:#?}'", self, t)

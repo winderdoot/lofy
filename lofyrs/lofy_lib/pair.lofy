@@ -8,7 +8,7 @@ fun fst(X: Type, f: Fun(X, Type), p: Pair(X, f)) -> X {
     }
 }
 
-fun snd(X: Type, f: Fun(X, Type), p: Pair(X, f)) -> f(fst(p)) {
+fun snd(X: Type, f: Fun(X, Type), p: Pair(X, f)) -> f(fst(X, f, p)) {
     match p {
         pair(x, y) => y
     }

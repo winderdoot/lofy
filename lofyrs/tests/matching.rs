@@ -333,3 +333,32 @@ fn test_match_eq_nat_is_impossible() {
     ";
     assert!(ctx.load_str(program).is_ok());
 }
+
+#[test]
+fn test_match_stuck_rec_fun_cannot_unify() {
+    let mut ctx = Ctx::default();
+    ctx.load_file("lofy_lib/peano.lofy").unwrap();
+    let program = "
+    data EqNat[Nat, Nat] {
+        eq_nat(n: Nat) -> EqNat(n, n)
+    }
+    fun bad(x: Nat, y: Nat, p: EqNat(Z, add(x, y))) -> Nat {
+        match p {
+            eq_nat(k) => never!
+        }
+    }
+    ";
+    assert!(ctx.load_str(program).is_err());
+}
+
+#[test]
+fn test_rec_fun_too_many_args_error() {
+    let mut ctx = setup_ctx();
+    let program = "
+    fun f(n: Nat) -> Fun(Nat, Nat) {
+        |m: Nat| { n }
+    }
+    f(Z, Z)
+    ";
+    assert!(ctx.eval_str(program).is_err());
+}

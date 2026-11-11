@@ -622,6 +622,7 @@ impl Ctx {
         range: &Spanned<RawExpr>,
         body: &Spanned<RawExpr>
     ) -> Result<Typed<Expr>, LofyError> {
+        let def_level = self.current_level();
 
         /* First gather all arguments and check range so we can calculate function type */
         let (arg_types, out_range) = self.with_scope(|ctx| -> Result<_, LofyError> {
@@ -669,7 +670,12 @@ impl Ctx {
         })?;
 
         let fun_type = fun_type.read_back_type(self);
-        let lambda = Expr::RecLambda { num_args: arg_types.len(), body: Box::new(out_body) };
+        let lambda = Expr::RecLambda {
+            num_args: arg_types.len(),
+            def_level,
+            typ: Box::new(fun_type.inner.clone()),
+            body: Box::new(out_body)
+        };
 
         Ok(Typed::with_type(lambda, fun_type))
     }
@@ -689,11 +695,17 @@ impl Ctx {
          * f(x1)(y1)(z1)
          * // Incorrect usage
          * f(x1, y1, z1)
+         * 
+         * When it comes to globals such as
+         * data Vec(E: Type)[Nat] { ... }
+         * The user can use both
+         * `Vec(a)(b)` and `Vec(a, b)`
+         * There is no restriction
          */
 
         let args_num = match rator.inner {
             Expr::Lambda { num_args, body: _ } => num_args,
-            Expr::RecLambda { num_args, body: _ } => num_args,
+            Expr::RecLambda { num_args, .. } => num_args,
             _ => return Ok(())
         };
 

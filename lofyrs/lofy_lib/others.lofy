@@ -34,7 +34,7 @@ data Empty {}
 
 fun ind_empty(T: Type, e: Empty) -> T {
     match e {
-        /* This type checks to T */  
+        /* This type checks to T */
     }
 }
 
