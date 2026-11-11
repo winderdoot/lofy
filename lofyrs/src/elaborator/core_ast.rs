@@ -1,7 +1,7 @@
 //! The core expression tree that is produced by elaboration.
 //! It is type checked and all parser symbols are replaced by De Brujin indices
 
-use crate::elaborator::context::{Ctx};
+use crate::elaborator::context::{Ctx, LofyBuiltin};
 use crate::elaborator::data_types::GlobalId;
 use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type}}};
 
@@ -122,6 +122,9 @@ impl ExprToString for Expr {
         }
 
         fn to_string_inner(locals: &mut Vec<String>, e: &Expr, ctx: &mut Ctx) -> String {
+            if let Some(num) = exp_to_num(ctx, e, locals.len()) {
+                return num;
+            }
             match e {
                 Expr::Ind(i) => {
                     // Symbol was introduced by PiType/Lambda/RecLambda in an enclosing call
@@ -249,5 +252,42 @@ impl ExprToString for Expr {
 
         let mut locals = Vec::new();
         to_string_inner(&mut locals, self, ctx)
+    }
+}
+
+fn exp_to_num(ctx: &Ctx, e: &Expr, locals_len: usize) -> Option<String> {
+    match e {
+        Expr::Ind(i) => {
+            let z_sym = ctx.builtin_to_sym(&LofyBuiltin::Zero);
+            let z_ind_opt = ctx.sym_to_ind(z_sym);
+            if let Some(z_ind) = z_ind_opt && z_ind + locals_len == *i {
+                Some("0".to_string())
+            } else {
+                None
+            }
+        },
+        Expr::App { exp, args } => {
+            let s_sym = ctx.builtin_to_sym(&LofyBuiltin::Succ);
+            let s_ind = ctx.sym_to_ind(s_sym)? + locals_len;
+
+            if let Expr::Ind(rator_ind) = exp.as_ref() && s_ind == *rator_ind {
+                let mut num = 1;
+                let mut inner_num = &args[0];
+                let mut i = s_ind;
+                while let Expr::App { exp, args } = inner_num && i == s_ind {
+                    let Expr::Ind(rator_ind) = exp.as_ref() else {
+                        panic!("NATs are broken")
+                    };
+                    i = *rator_ind;
+                    inner_num = &args[0];
+                    num += 1;
+                }
+
+                Some(num.to_string())
+            } else {
+                None
+            }
+        },
+        _ => None
     }
 }

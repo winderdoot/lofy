@@ -11,7 +11,7 @@ use crate::errors::lofy::LofyError;
 use crate::errors::semantic::SemanticError;
 use crate::errors::r#type::TypeError;
 use crate::errors::value::ValueError;
-use crate::parsing::ast::{AnonArg, FullArg, LetDecl, RawExpr, SUCC, ZERO};
+use crate::parsing::ast::{AnonArg, FullArg, LetDecl, RawExpr};
 use crate::elaborator::evaluation::{eval::Eval, value::{Val, ValMaker}, closure::Closure};
 use crate::elaborator::{context::Ctx, core_ast::Expr, read_back::{ReadBackVal}};
 
