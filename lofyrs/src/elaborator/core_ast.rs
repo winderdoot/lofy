@@ -3,7 +3,7 @@
 
 use crate::elaborator::context::{Ctx, LofyBuiltin};
 use crate::elaborator::data_types::GlobalId;
-use crate::{common::universe_id::UniId, elaborator::{checker::{ExtractUni, Type, Typed}}};
+use crate::{common::universe_id::UniId, elaborator::{checker::{Type, Typed}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Expr {
@@ -76,24 +76,6 @@ impl Branch {
     }
 }
 
-// impl ExtractUni for Expr {
-//     fn uni_id(&self) -> UniId {
-//         let Expr::Universe(i) = self else {
-//             panic!("Should never fail");
-//         };
-//         *i
-//     }
-// }
-
-impl ExtractUni for Type<Expr> {
-    fn extract_id(&self) -> UniId {
-        let Expr::Universe(i) = self.inner else {
-            panic!("Should never fail");
-        };
-        i
-    }
-}
-
 pub trait ExprToString {
     fn to_string(&self, ctx: &mut Ctx) -> String;
 }
@@ -116,12 +98,34 @@ impl ExprToString for Expr {
             }
         }
 
-        fn to_string_inner_pitype(locals: &mut Vec<String>, e: &Expr, ctx: &mut Ctx) -> ToStringRes {
+        enum Local {
+            SelfRef(usize),
+            Var(usize)
+        }
+
+        impl Local {
+            fn name(&self) -> String {
+                match self {
+                    Local::SelfRef(0) => "self".to_string(),
+                    Local::SelfRef(n) => format!("self{n}"),
+                    Local::Var(n) => format!("@{n}")
+                }
+            }
+        }
+
+        fn next_var(locals: &[Local]) -> usize {
+            locals.iter().filter(|l| matches!(l, Local::Var(_))).count()
+        }
+
+        fn next_self(locals: &[Local]) -> usize {
+            locals.iter().filter(|l| matches!(l, Local::SelfRef(_))).count()
+        }
+
+        fn to_string_inner_pitype(locals: &mut Vec<Local>, e: &Expr, ctx: &mut Ctx) -> ToStringRes {
             match e {
                 Expr::PiType { domain, range } => {
                     let domain = to_string_inner(locals, &domain.inner, ctx);
-                    let param_name = format!("@{}", locals.len());
-                    locals.push(param_name);
+                    locals.push(Local::Var(next_var(locals)));
                     let range = to_string_inner_pitype(locals, &range.inner, ctx);
                     locals.pop();
                     match range {
@@ -140,7 +144,7 @@ impl ExprToString for Expr {
             }
         }
 
-        fn to_string_inner(locals: &mut Vec<String>, e: &Expr, ctx: &mut Ctx) -> String {
+        fn to_string_inner(locals: &mut Vec<Local>, e: &Expr, ctx: &mut Ctx) -> String {
             if let Some(num) = exp_to_num(ctx, e, locals.len()) {
                 return num;
             }
@@ -149,7 +153,7 @@ impl ExprToString for Expr {
                     // Symbol was introduced by PiType/Lambda/RecLambda in an enclosing call
                     // Retrieve it from the locals stack
                     if *i < locals.len() {
-                        locals[locals.len() - i - 1].clone()
+                        locals[locals.len() - i - 1].name()
                     }
                     // It refers to something defined previously,
                     // at the scope from calling `to_string`
@@ -158,9 +162,9 @@ impl ExprToString for Expr {
                     }
                 },
                 Expr::PiType { domain, range } => {
-                    let level = locals.len();
+                    let level = next_var(locals);
                     let domain = to_string_inner(locals, &domain.inner, ctx);
-                    locals.push(format!("@{}", level));
+                    locals.push(Local::Var(level));
                     let range = to_string_inner_pitype(locals, &range.inner, ctx);
                     locals.pop();
 
@@ -189,12 +193,12 @@ impl ExprToString for Expr {
                     format!("{exp}({args})")
                 },
                 Expr::Lambda { num_args, body } => {
-                    let base_level = locals.len();
+                    let base_level = next_var(locals);
                     let mut arg_names = Vec::with_capacity(*num_args);
                     for i in 0..*num_args {
-                        let name = format!("@{}", base_level + i);
-                        locals.push(name.clone());
-                        arg_names.push(name);
+                        let local = Local::Var(base_level + i);
+                        arg_names.push(local.name());
+                        locals.push(local);
                     }
                     let args = arg_names.join(", ");
                     let string_body = to_string_inner(locals, body, ctx);
@@ -204,14 +208,15 @@ impl ExprToString for Expr {
                     format!("|{args}| {{ {string_body} }}")
                 },
                 Expr::RecLambda { num_args, body } => {
-                    let base_level = locals.len();
+                    let base_level = next_var(locals);
+                    let self_num = next_self(locals);
                     /* self reference is introduced before user arguments */
-                    locals.push("self".to_string());
+                    locals.push(Local::SelfRef(self_num));
                     let mut arg_names = Vec::with_capacity(*num_args);
                     for i in 0..*num_args {
-                        let name = format!("@{}", base_level + i);
-                        locals.push(name.clone());
-                        arg_names.push(name);
+                        let local = Local::Var(base_level + i);
+                        arg_names.push(local.name());
+                        locals.push(local);
                     }
                     let args = arg_names.join(", ");
                     let string_body = to_string_inner(locals, body, ctx);
@@ -229,14 +234,15 @@ impl ExprToString for Expr {
                         let num_fields = branch.field_types.len();
                         let dt_name = ctx.resolve_global(branch.constructor);
                         let base = locals.len();
+                        let label_base = next_var(locals);
                         let dt_str = if num_fields == 0 {
                             dt_name
                         } else {
                             let mut field_names = Vec::with_capacity(num_fields);
                             for i in 0..num_fields {
-                                let name = format!("@{}", base + i);
-                                locals.push(name.clone());
-                                field_names.push(name);
+                                let local = Local::Var(label_base + i);
+                                field_names.push(local.name());
+                                locals.push(local);
                             }
                             let fields_str = field_names.join(", ");
                             format!("{dt_name}({fields_str})")
@@ -262,9 +268,9 @@ impl ExprToString for Expr {
                     }
                 },
                 Expr::Let { bind, body } => {
-                    let level = locals.len();
+                    let level = next_var(locals);
                     let string_bind = to_string_inner(locals, bind, ctx);
-                    locals.push("@{level}".to_string());
+                    locals.push(Local::Var(level));
                     let string_body = to_string_inner(locals, body, ctx);
                     locals.pop();
                     format!("@{level} = {string_bind}; {string_body}")
@@ -272,7 +278,7 @@ impl ExprToString for Expr {
             }
         } 
 
-        let mut locals = Vec::new();
+        let mut locals: Vec<Local> = Vec::new();
         to_string_inner(&mut locals, self, ctx)
     }
 }
@@ -314,5 +320,53 @@ fn exp_to_num(ctx: &Ctx, e: &Expr, locals_len: usize) -> Option<String> {
             }
         },
         _ => None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn to_string_let_inside_rec_lambda_offsets_label() {
+        let mut ctx = Ctx::default();
+        // Inside RecLambda(1): stack is [self (1), @0 (0)]
+        // Inside Let: stack is [self (2), @0 (1), @1 (0)]
+        let expr = Expr::RecLambda {
+            num_args: 1,
+            body: Box::new(Expr::Let {
+                bind: Box::new(Expr::Ind(0)),
+                body: Box::new(Expr::App {
+                    exp: Box::new(Expr::Ind(2)),
+                    args: vec![Expr::Ind(0)],
+                }),
+            }),
+        };
+        assert_eq!(expr.to_string(&mut ctx), "|@0| { @1 = @0; self(@1) }");
+    }
+
+    #[test]
+    fn to_string_nested_rec_lambda_names_self_and_self1() {
+        let mut ctx = Ctx::default();
+        // Outer RecLambda(1) pushes self (3), @0 (2)
+        // Inner RecLambda(1) pushes self1 (1), @1 (0)
+        // Body: self(self1(@1), @0) -> App(Ind(3), [App(Ind(1), [Ind(0)]), Ind(2)])
+        let expr = Expr::RecLambda {
+            num_args: 1,
+            body: Box::new(Expr::RecLambda {
+                num_args: 1,
+                body: Box::new(Expr::App {
+                    exp: Box::new(Expr::Ind(3)),
+                    args: vec![
+                        Expr::App {
+                            exp: Box::new(Expr::Ind(1)),
+                            args: vec![Expr::Ind(0)],
+                        },
+                        Expr::Ind(2),
+                    ],
+                }),
+            }),
+        };
+        assert_eq!(expr.to_string(&mut ctx), "|@0| { |@1| { self(self1(@1), @0) } }");
     }
 }
