@@ -1,0 +1,4 @@
+data List(E: Type) {
+    nil,
+    cons(e: E, es: List(E))
+}

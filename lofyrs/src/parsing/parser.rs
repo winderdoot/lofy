@@ -8,11 +8,14 @@ nat_lit       = num_lit
 // various keywords are disallowed as an ident
 ident         = \[a-zA-Z_][a-zA-Z_0-9]*\  .
 
-factor        = item , { "(" , arg_list , ")" } | pi_type | universe .
+vec_lit       = "vec!" , "[" , expr_list , "]" .
+list_lit      = "list!" , "[" , expr_list , "]" .
+pair_lit      = "(" , expr , "," , expr , ")" .
+
+factor        = item , { "(" , arg_list , ")" } | pi_type | universe | vec_list | list_lit | pair_lit .
 term          = factor { , "*" , factor } .
 expr          = term { , "+" , term } .
-item          = ident | "(" , expr , ")" | pair | match_expr | lambda_expr | nat_lit.
-pair          = "(" , expr , "," , expr , ")"
+item          = ident | "(" , expr , ")" | match_expr | lambda_expr | nat_lit.
 expr_list     = expr , { "," , expr } .
 
 universe      = "Type" [ , "(" , num_lit , ")" ]
@@ -99,6 +102,7 @@ fn ident<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'
         .then(letter.or(digit).repeated())
         .to_slice()
         .and_is(universe().not())
+        .then_ignore(just('!').not())
         .try_map(|s: &str, span| {
             if KEYWORDS.contains(&s) {
                 Err(Rich::custom(span, format!("'{}' is reserved and can't be used as an identifier", s)))
@@ -204,6 +208,34 @@ fn num_lit<'src, 'b>() -> impl Parser<'src, &'src str, usize, MyExtra<'src, 'b>>
     })
 }
 
+fn vec_lit<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> 
+where
+    P: Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + Clone
+{
+    just("vec!")
+        .ignore_then(
+            expr_list(exp, 1)
+                .padded_by(filler())
+                .delimited_by(just("["), just("]"))
+        )
+        .map(|items| RawExpr::Vec { items })
+        .map_with(spanned)
+}
+
+fn list_lit<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> 
+where
+    P: Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + Clone
+{
+    just("list!")
+        .ignore_then(
+            expr_list(exp, 1)
+                .padded_by(filler())
+                .delimited_by(just("["), just("]"))
+        )
+        .map(|items| RawExpr::List { items })
+        .map_with(spanned)
+}
+
 fn universe<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> {
     just("Type")
         .ignore_then(
@@ -219,7 +251,7 @@ fn universe<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
 }
 
 fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + 'b + Clone {
-    recursive(|exp: RecursiveExpr<'src, 'b>| {
+    recursive(|exp| {
 
         /* Application */
         let appl_args = expr_list(exp.clone(), 1)
@@ -232,7 +264,6 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
                 .clone()
                 .padded_by(filler())
                 .delimited_by(just('('), just(')')),
-            pair_expr(exp.clone()),
             match_expr(exp.clone()),
             lambda_expr(exp.clone()),
             nat_lit()
@@ -271,7 +302,15 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
                 .map_with(spanned)
             );
 
-        let factor: BoxedExpr<'src, 'b> = choice((appl, pi, universe())).boxed();
+        let factor = choice((
+            appl,
+            pi,
+            universe(),
+            pair_expr(exp.clone()),
+            vec_lit(exp.clone()),
+            list_lit(exp.clone())
+        ))
+        .boxed();
 
         /* Multiplication */
 

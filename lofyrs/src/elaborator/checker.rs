@@ -163,6 +163,7 @@ impl TypeChecker for Ctx {
                 Err(TypeError::missing_type_hint(e.span).into())
             }
             RawExpr::Vec { items } => self.synth_vec(items),
+            RawExpr::List { items } => self.synth_list(items),
         }
     }
 
@@ -260,7 +261,7 @@ impl Ctx {
         
         let Typed { inner: fst_inner, typ: fst_typ } = self.synth(&items[0])?;
         let fst_typ_val = fst_typ.eval(self.as_env());
-        let mut checked_items = vec![];
+        let mut checked_items = Vec::with_capacity(items.len());
         for item in items.iter().skip(1).rev() {
             checked_items.push(self.check(item, &fst_typ_val)?);
         }
@@ -302,6 +303,51 @@ impl Ctx {
         
         Ok(Typed { 
             inner: res_vec, 
+            typ: res_type
+        })
+    }
+
+     fn synth_list(&mut self, items: &Vec<Spanned<RawExpr>>) -> Result<Typed<Expr>, LofyError> {
+        if items.is_empty() {
+            panic!("Parser should not accept empty list")
+        };
+        
+        let Typed { inner: fst_inner, typ: fst_typ } = self.synth(&items[0])?;
+        let fst_typ_val = fst_typ.eval(self.as_env());
+        let mut checked_items = Vec::with_capacity(items.len());
+        for item in items.iter().skip(1).rev() {
+            checked_items.push(self.check(item, &fst_typ_val)?);
+        }
+        checked_items.push(fst_inner);
+
+        let nil_sym = self.builtin_to_sym(&LofyBuiltin::Nil);
+        let nil_ind = self.sym_to_ind(nil_sym).unwrap();
+        let mut res_list = Expr::App { exp: Box::new(Expr::Ind(nil_ind)), args: vec![fst_typ.inner.clone()] };
+        
+        let cons_sym = self.builtin_to_sym(&LofyBuiltin::Cons);
+        let cons_ind = self.sym_to_ind(cons_sym).unwrap();
+
+        for item in checked_items {
+            res_list = Expr::App { 
+                exp: Box::new(Expr::Ind(cons_ind)), 
+                args: vec![
+                    fst_typ.inner.clone(),
+                    item,
+                    res_list
+                ]
+            };
+        }
+
+        let fam_sym = self.builtin_to_sym(&LofyBuiltin::ListFamily);
+        let fam_ind = self.sym_to_ind(fam_sym).unwrap();  
+        let list_type = Expr::App { 
+            exp: Box::new(Expr::Ind(fam_ind)), 
+            args: vec![fst_typ.inner] 
+        };
+        let res_type = list_type.eval(self.as_env()).read_back_type(self);
+        
+        Ok(Typed { 
+            inner: res_list, 
             typ: res_type
         })
     }

@@ -123,6 +123,11 @@ impl<'a> SymbolCollector<'a> {
                     self.stack.push(Action::ProcessExpr(item));
                 }
             },
+            RawExpr::List { items } =>  {
+                for item in items {
+                    self.stack.push(Action::ProcessExpr(item));
+                }
+            }
         }
     }
 }

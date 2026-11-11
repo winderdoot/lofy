@@ -190,28 +190,15 @@ mod test {
     }
 
     #[test]
-    fn parse_pair_with_application_v3() {
+    fn parse_pair_with_application_v3_should_fail() {
+        /* This is illegal now and should fail */
         let e = "(a, b  )(  c, d)";
 
         prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
 
-        assert!(!result.has_errors());
-        assert!(result.has_output());
-
-        let RawExpr::Application { exp, args } = result.unwrap().inner else {
-            panic!();
-        };
-        {
-            let RawExpr::Pair { fst, snd } = exp.inner else {
-                panic!();
-            };
-            assert_ident(&fst.inner, "a", &mut state);
-            assert_ident(&snd.inner, "b", &mut state);
-        }
-        assert_eq!(args.len(), 2);
-        assert_ident(&args[0].inner, "c", &mut state);
-        assert_ident(&args[1].inner, "d", &mut state);
+        assert!(result.has_errors());
+        assert!(!result.has_output());
     }
 
     #[test]
@@ -227,7 +214,7 @@ mod test {
 
     #[test]
     fn parse_pair_with_application_v5() {
-        let e = "(a, b)(c, d)(e, f, g)";
+        let e = "((a, b))(c, d)(e, f, g)";
 
         prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
@@ -260,7 +247,7 @@ mod test {
 
     #[test]
     fn parse_pair_with_application_v6() {
-        let e = "( a, b)(  (c, d)( e, f))";
+        let e = "(( a, b))(  ((c, d))( e, f))";
 
         prepare_state!(interner, state);
         let result = expr().parse_with_state(e, &mut state);
@@ -1229,5 +1216,110 @@ mod test {
 
         let RawAst { items: declarations } = output.inner;
         assert_eq!(declarations.len(), 3);
+    }
+
+    #[test_case("vec![1]" ; "single_item")]
+    #[test_case("vec![1, 2, 3]" ; "multiple_items")]
+    #[test_case("vec![  1 ,  2 , 3  ]" ; "whitespace")]
+    fn parse_expr_vec_numbers(input: &str) {
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let RawExpr::Vec { items } = result.unwrap().inner else {
+            panic!("Expected RawExpr::Vec");
+        };
+
+        let expected: &[u64] = if input.contains('2') { &[1, 2, 3] } else { &[1] };
+        assert_eq!(items.len(), expected.len());
+        for (item, &num) in items.iter().zip(expected) {
+            assert_num(&item.inner, num, &mut state);
+        }
+    }
+
+    #[test_case("list![1]" ; "single_item")]
+    #[test_case("list![1, 2, 3]" ; "multiple_items")]
+    #[test_case("list![  1 ,  2 , 3  ]" ; "whitespace")]
+    fn parse_expr_list_numbers(input: &str) {
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let RawExpr::List { items } = result.unwrap().inner else {
+            panic!("Expected RawExpr::List");
+        };
+
+        let expected: &[u64] = if input.contains('2') { &[1, 2, 3] } else { &[1] };
+        assert_eq!(items.len(), expected.len());
+        for (item, &num) in items.iter().zip(expected) {
+            assert_num(&item.inner, num, &mut state);
+        }
+    }
+
+    #[test]
+    fn parse_expr_vec_and_list_nested() {
+        let input = "vec![list![a, b], list![1 + 2]]";
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let RawExpr::Vec { items } = result.unwrap().inner else {
+            panic!("Expected RawExpr::Vec");
+        };
+        assert_eq!(items.len(), 2);
+
+        let RawExpr::List { items: first } = &items[0].inner else {
+            panic!("Expected RawExpr::List");
+        };
+        assert_eq!(first.len(), 2);
+        assert_ident(&first[0].inner, "a", &mut state);
+        assert_ident(&first[1].inner, "b", &mut state);
+
+        let RawExpr::List { items: second } = &items[1].inner else {
+            panic!("Expected RawExpr::List");
+        };
+        assert_eq!(second.len(), 1);
+        let RawExpr::Application { exp, args } = &second[0].inner else {
+            panic!("Expected addition application");
+        };
+        assert_ident(exp.as_ref(), "add", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_num(&args[0].inner, 1, &mut state);
+        assert_num(&args[1].inner, 2, &mut state);
+    }
+
+    #[test]
+    fn parse_expr_vec_and_list_in_application() {
+        let input = "foo(vec![a, b], list![c])";
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        assert!(result.has_output());
+
+        let RawExpr::Application { exp, args } = result.unwrap().inner else {
+            panic!("Expected RawExpr::Application");
+        };
+        assert_ident(&exp.inner, "foo", &mut state);
+        assert_eq!(args.len(), 2);
+
+        let RawExpr::Vec { items: vec_items } = &args[0].inner else {
+            panic!("Expected RawExpr::Vec");
+        };
+        assert_eq!(vec_items.len(), 2);
+        assert_ident(&vec_items[0].inner, "a", &mut state);
+        assert_ident(&vec_items[1].inner, "b", &mut state);
+
+        let RawExpr::List { items: list_items } = &args[1].inner else {
+            panic!("Expected RawExpr::List");
+        };
+        assert_eq!(list_items.len(), 1);
+        assert_ident(&list_items[0].inner, "c", &mut state);
     }
 }
