@@ -38,7 +38,7 @@ use lofyrs::elaborator::context::Ctx;
     ; "lambda_with_nat_arg")]
 #[test_case(
     "|x: Nat, y: Nat| -> Nat { 0 }", 
-    "|@0, @1| { Z }: Fun(@0: Nat, @1: Nat, Nat)"
+    "|@0, @1| { 0 }: Fun(@0: Nat, @1: Nat, Nat)"
     ; "nat_lambda")]
 #[test_case(
     "Fun(Fun(Nat, Nat, Nat), Nat, Nat)",
@@ -46,7 +46,7 @@ use lofyrs::elaborator::context::Ctx;
     ; "fun_with_fun_argument")]
 #[test_case(
     "|a: Nat, b: Nat, c: Nat, d: Nat, e: Nat, f: Nat, g: Nat| -> Nat { 0 }",
-    "|@0, @1, @2, @3, @4, @5, @6| { Z }: Fun(@0: Nat, @1: Nat, @2: Nat, @3: Nat, @4: Nat, @5: Nat, @6: Nat, Nat)"
+    "|@0, @1, @2, @3, @4, @5, @6| { 0 }: Fun(@0: Nat, @1: Nat, @2: Nat, @3: Nat, @4: Nat, @5: Nat, @6: Nat, Nat)"
     ; "multiple_nat_args_lambda"
 )]    
 pub fn program_output_matches(prog: &str, expected: &str) {
@@ -88,4 +88,14 @@ fn rec_fun_display() {
     let outputs = ctx.eval_str("f").unwrap();
     assert_eq!(outputs.len(), 1);
     assert_eq!(outputs[0], "|@0, @1| { self(@0, @1) }: Fun(@0: Nat, @1: Nat, Nat)");
+}
+
+#[test]
+fn fun_with_succ() {
+    let mut ctx = Ctx::default();
+    ctx.load_str("data Nat { Z, S(n : Nat) }").unwrap();
+    ctx.load_str("fun f(x: Nat) -> Nat { S(x) }").unwrap();
+    let outputs = ctx.eval_str("f").unwrap();
+    assert_eq!(outputs.len(), 1);
+    assert_eq!(outputs[0], "|@0| { S(@0) }: Fun(@0: Nat, Nat)");
 }

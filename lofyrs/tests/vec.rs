@@ -8,22 +8,22 @@ use lofyrs::elaborator::context::Ctx;
 )]
 #[test_case(
     "vnil",
-    "vnil: Fun(@0: Type, Vec(@0, Z))"
-    ; "vnil is fun"
+    "vnil: Fun(@0: Type, Vec(@0, 0))"
+    ; "vnil_is_fun"
 )]
 #[test_case(
     "vcons",
     "vcons: Fun(@0: Type, @1: @0, @2: Nat, @3: Vec(@0, @2), Vec(@0, S(@2)))"
-    ; "vcons is fun"
+    ; "vcons_is_fun"
 )]
 #[test_case(
     "vnil(Nat)",
-    "vnil(Nat): Vec(Nat, Z)"
+    "vnil(Nat): Vec(Nat, 0)"
     ; "empty_nat_vec"
 )]
 #[test_case(
     "vcons(Nat, 4, 2, vcons(Nat, 2, 1, vcons(Nat, 3, 0, (vnil(Nat)))))",
-    "vcons(Nat, S(S(S(S(Z)))), S(S(Z)), vcons(Nat, S(S(Z)), S(Z), vcons(Nat, S(S(S(Z))), Z, vnil(Nat)))): Vec(Nat, S(S(S(Z))))"
+    "vcons(Nat, 4, 2, vcons(Nat, 2, 1, vcons(Nat, 3, 0, vnil(Nat)))): Vec(Nat, 3)"
     ; "vec_len_3"
 )]
 pub fn program_output_matches(prog: &str, expected: &str) {

@@ -270,13 +270,13 @@ fn exp_to_num(ctx: &Ctx, e: &Expr, locals_len: usize) -> Option<String> {
             let s_sym = ctx.builtin_to_sym(&LofyBuiltin::Succ);
             let s_ind = ctx.sym_to_ind(s_sym)? + locals_len;
 
-            if let Expr::Ind(rator_ind) = exp.as_ref() && s_ind == *rator_ind {
+            if let Expr::Ind(rator_ind) = exp.as_ref() && *rator_ind == s_ind  {
                 let mut num = 1;
                 let mut inner_num = &args[0];
                 let mut i = s_ind;
                 while let Expr::App { exp, args } = inner_num && i == s_ind {
                     let Expr::Ind(rator_ind) = exp.as_ref() else {
-                        panic!("NATs are broken")
+                        panic!("Nats are broken")
                     };
                     i = *rator_ind;
                     inner_num = &args[0];
@@ -287,7 +287,6 @@ fn exp_to_num(ctx: &Ctx, e: &Expr, locals_len: usize) -> Option<String> {
                 } else {
                     None
                 }
-
             } else {
                 None
             }
