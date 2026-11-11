@@ -18,7 +18,7 @@ let x : Nat = 2;
 )]
 #[test_case(
     "Z",
-    "Z: Nat"
+    "0: Nat"
     ; "z_is_nat"
 )]
 #[test_case(
@@ -28,22 +28,22 @@ let x : Nat = 2;
 )]
 #[test_case(
     "0",
-    "Z: Nat"
+    "0: Nat"
     ; "0_is_nat"
 )]
 #[test_case(
     "1",
-    "S(Z): Nat"
+    "1: Nat"
     ; "1_is_nat"
 )]
 #[test_case(
     "10",
-    "S(S(S(S(S(S(S(S(S(S(Z)))))))))): Nat"
+    "10: Nat"
     ; "10_is_nat"
 )]
 #[test_case(
     "let x : Nat = 2; x",
-    "S(S(Z)): Nat"
+    "2: Nat"
     ; "let_nat_typechecks"
 )]
 pub fn program_output_matches(prog: &str, expected: &str) {
