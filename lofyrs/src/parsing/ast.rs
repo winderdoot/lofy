@@ -114,6 +114,9 @@ pub enum RawExpr {
     },
     Vec {
         items: Vec<Spanned<RawExpr>>
+    },
+    List {
+        items: Vec<Spanned<RawExpr>>
     }
 }
 

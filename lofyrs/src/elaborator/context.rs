@@ -21,6 +21,9 @@ pub enum LofyBuiltin {
     VecFamily,
     Vnil,
     Vcons,
+    ListFamily,
+    Nil,
+    Cons,
     Succ,
     Zero,
     NatFamily
@@ -83,6 +86,9 @@ impl Ctx {
         let vec_fam = self.interner.get_or_intern("Vec");
         let vnil = self.interner.get_or_intern("vnil");
         let vcons = self.interner.get_or_intern("vcons");
+        let list_fam = self.interner.get_or_intern("List");
+        let nil = self.interner.get_or_intern("nil");
+        let cons = self.interner.get_or_intern("cons");
         let nat_fam = self.interner.get_or_intern("Nat");
         let zero = self.interner.get_or_intern(ZERO);
         let succ = self.interner.get_or_intern(SUCC);
@@ -92,6 +98,9 @@ impl Ctx {
         self.builtin_to_sym.insert(LofyBuiltin::VecFamily, vec_fam);
         self.builtin_to_sym.insert(LofyBuiltin::Vnil, vnil);
         self.builtin_to_sym.insert(LofyBuiltin::Vcons, vcons);
+        self.builtin_to_sym.insert(LofyBuiltin::ListFamily, list_fam);
+        self.builtin_to_sym.insert(LofyBuiltin::Nil, nil);
+        self.builtin_to_sym.insert(LofyBuiltin::Cons, cons);
         self.builtin_to_sym.insert(LofyBuiltin::NatFamily, nat_fam);
         self.builtin_to_sym.insert(LofyBuiltin::Zero, zero);
         self.builtin_to_sym.insert(LofyBuiltin::Succ, succ);
