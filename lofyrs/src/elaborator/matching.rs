@@ -174,22 +174,81 @@ enum UnifyResult {
     Impossible
 }
 
-pub fn occurs_in(ctx: &mut Ctx, level: usize, val: &Val) -> bool {
-    let mut visited = HashSet::new();
-    occurs_in_val(ctx, level, val, &mut visited)
+/// Describes how a neutral binder (level) can occur inside
+/// another value
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Occurrence {
+    /// The binder never occurs
+    None,
+    /// The binder occurs in at least one place where it is a field
+    /// of a data constructor. This yields an equation `x = constr(..., x, ...)` that is  impossible.
+    Constructor,
+    /// The binder occurs in some path under a stuck neutral application,
+    /// match, pitype, lambda or recursive lambda.
+    /// It's possible a reduction could eliminate the occurrence.
+    /// We can't decide if the equation `level = val` is solvable
+    Stuck
 }
 
-fn occurs_in_val(ctx: &mut Ctx, level: usize, val: &Val, visited: &mut HashSet<usize>) -> bool {
+impl Occurrence {
+    pub fn is_some(self) -> bool {
+        self != Self::None
+    }
+
+    /// [`Self::Constructor`] has higher priority because it causes the equation to be unsolvable.
+    fn combine(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Constructor, _) | (_, Self::Constructor) => Self::Constructor,
+            (Self::Stuck, _) | (_, Self::Stuck) => Self::Stuck,
+            (Self::None, Self::None) => Self::None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Path {
+    Root,
+    Constr,
+    Stuck
+}
+
+impl Path {
+    fn step_inside_constr(self) -> Self {
+        match self {
+            Self::Root | Self::Constr => Self::Constr,
+            Self::Stuck => Self::Stuck,
+        }
+    }
+}
+
+fn fold_occurs<T>(items: impl IntoIterator<Item = T>, mut f: impl FnMut(T) -> Occurrence) -> Occurrence {
+    let mut acc = Occurrence::None;
+    for item in items {
+        acc = acc.combine(f(item));
+        if acc == Occurrence::Constructor {
+            break;
+        }
+    }
+    acc
+}
+
+pub fn occurs_in(ctx: &mut Ctx, level: usize, val: &Val) -> Occurrence {
+    let mut visited = HashSet::new();
+    occurs_in_val(ctx, level, val, Path::Root, &mut visited)
+}
+
+fn occurs_in_val(ctx: &mut Ctx, level: usize, val: &Val, path: Path, visited: &mut HashSet<(usize, Path)>) -> Occurrence {
     match val.as_ref() {
-        ValKind::Neut { neut, .. } => occurs_in_neut(ctx, level, neut, visited),
+        ValKind::Neut { neut, .. } => occurs_in_neut(ctx, level, neut, path, visited),
         ValKind::PiType { domain, range, .. } => {
-            if occurs_in_val(ctx, level, domain, visited) {
-                return true;
+            let in_dom = occurs_in_val(ctx, level, domain, Path::Stuck, visited);
+            if in_dom.is_some() {
+                return in_dom;
             }
             ctx.with_scope(|ctx| {
                 let fresh = ctx.define_neut_fresh(domain.clone());
                 let applied_range = range.apply(&[fresh]);
-                occurs_in_val(ctx, level, &applied_range, visited)
+                occurs_in_val(ctx, level, &applied_range, Path::Stuck, visited)
             })
         }
         ValKind::Lambda(closure) => {
@@ -199,7 +258,7 @@ fn occurs_in_val(ctx: &mut Ctx, level: usize, val: &Val, visited: &mut HashSet<u
                     .map(|_| ctx.define_neut_fresh(dummy_type.clone()))
                     .collect::<Vec<_>>();
                 let body_val = closure.apply(&fresh_args);
-                occurs_in_val(ctx, level, &body_val, visited)
+                occurs_in_val(ctx, level, &body_val, Path::Stuck, visited)
             })
         }
         ValKind::RecLambda(closure) => {
@@ -218,59 +277,71 @@ fn occurs_in_val(ctx: &mut Ctx, level: usize, val: &Val, visited: &mut HashSet<u
                     .collect::<Vec<_>>();
                 let bound = closure.bind_front(self_neut);
                 let body_val = bound.apply(&fresh_args);
-                occurs_in_val(ctx, level, &body_val, visited)
+                occurs_in_val(ctx, level, &body_val, Path::Stuck, visited)
             })
         }
-        ValKind::Universe(_) => false,
+        ValKind::Universe(_) => Occurrence::None,
     }
 }
 
-fn occurs_in_neut(ctx: &mut Ctx, level: usize, neut: &Neut, visited: &mut HashSet<usize>) -> bool {
+fn occurs_in_neut(ctx: &mut Ctx, level: usize, neut: &Neut, path: Path, visited: &mut HashSet<(usize, Path)>) -> Occurrence {
     match neut.as_ref() {
-        NeutKind::Global(_) => false,
+        NeutKind::Global(_) => Occurrence::None,
         NeutKind::Level(l) => {
             if *l == level {
-                true
-            } else if visited.insert(*l) {
-                if *l < ctx.current_level() && ctx.is_solved(*l) {
-                    let solved_val = ctx.as_env()[*l].clone();
-                    occurs_in_val(ctx, level, &solved_val, visited)
-                } else {
-                    false
+                match path {
+                    Path::Constr => Occurrence::Constructor,
+                    Path::Root | Path::Stuck => Occurrence::Stuck,
                 }
+            } else if visited.insert((*l, path))
+                && *l < ctx.current_level()
+                && ctx.is_solved(*l)
+            {
+                let solved_val = ctx.as_env()[*l].clone();
+                occurs_in_val(ctx, level, &solved_val, path, visited)
             } else {
-                false
+                Occurrence::None
             }
         },
         NeutKind::App { fun, args } => {
-            let in_fun = occurs_in_neut(ctx, level, fun, visited);
-            let in_args = args.iter().any(|arg| occurs_in_val(ctx, level, &arg.inner, visited));
-
-            in_fun || in_args
+            if let NeutKind::Global(g) = fun.as_ref() && let Some(ctr) = ctx.globals.constructors.get(g) {
+                let num_params = ctx.globals.families[&ctr.family].params.len();
+                let field_path = path.step_inside_constr();
+                return fold_occurs(args.iter().enumerate(), |(i, arg)| {
+                    let p = if i < num_params {
+                        /* If level occurs in one of the parameters, then
+                         * it occurs in the application of the type 'Family(...)'.
+                         * This means it's stuck */
+                        Path::Stuck
+                    } else { 
+                        field_path
+                    };
+                    occurs_in_val(ctx, level, &arg.inner, p, visited)
+                });
+            }
+            let in_fun = occurs_in_neut(ctx, level, fun, Path::Stuck, visited);
+            let in_args = fold_occurs(args.iter(), |arg| {
+                occurs_in_val(ctx, level, &arg.inner, Path::Stuck, visited)
+            });
+            in_fun.combine(in_args)
         },
         NeutKind::Match { target, expected_type, branches, .. } => {
-            let in_target = occurs_in_neut(ctx, level, target, visited);
-            let in_expected = occurs_in_val(ctx, level, &expected_type.inner, visited);
-            if in_target || in_expected {
-                return true;
-            }
-            for branch in branches.iter() {
-                let found = ctx.with_scope(|ctx| {
+            let in_target = occurs_in_neut(ctx, level, target, Path::Stuck, visited);
+            let in_expected = occurs_in_val(ctx, level, &expected_type.inner, Path::Stuck, visited);
+            let in_branches = fold_occurs(branches.iter(), |branch| {
+                ctx.with_scope(|ctx| {
                     let dummy_type = Val::universe(UniId::ZERO);
                     let fields = (0..branch.num_fields())
                         .map(|_| ctx.define_neut_fresh(dummy_type.clone()))
                         .collect::<Vec<_>>();
-                    if let Some(body_val) = branch.apply_body(&fields) {
-                        occurs_in_val(ctx, level, &body_val, visited)
-                    } else {
-                        false
-                    }
-                });
-                if found {
-                    return true;
-                }
-            }
-            false
+                    branch.apply_body(&fields)
+                        .map(|body_val| occurs_in_val(ctx, level, &body_val, Path::Stuck, visited))
+                        .unwrap_or(Occurrence::None)
+                })
+            });
+            in_target
+                .combine(in_expected)
+                .combine(in_branches)
         }
     }
 }
@@ -342,18 +413,20 @@ fn unify(ctx: &mut Ctx, mut queue: VecDeque<UnificationEq>, span: SimpleSpan) ->
                             NeutKind::App { fun, .. } => match fun.as_ref() {
                                 NeutKind::Global(_) => {
                                     /* Constructor application. e.g: x = S(y)
-                                     * If lhs occurs in rhs then we have a contradiction. */
-                                    let neut_val = Val::neut(Neut::kind(neut.clone()), t);
-                                    if occurs_in(ctx, *i, &neut_val) {
-                                        return Ok(UnifyResult::Impossible);
+                                     * If lhs occurs rigidly under constructors, we have a contradiction.
+                                     * If it occurs inside a stuck subterm, we cannot unify. */
+                                    let neut_val = Val::neut(Neut::kind(neut.clone()), t.clone());
+                                    match occurs_in(ctx, *i, &neut_val) {
+                                        Occurrence::None => ctx.solve(*i, neut_val),
+                                        Occurrence::Constructor => return Ok(UnifyResult::Impossible),
+                                        Occurrence::Stuck => return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into()),
                                     }
-                                    ctx.solve(*i, neut_val);
                                 },
                                 NeutKind::Level(_) | NeutKind::Match { .. } => {
                                     /* Neutral app. e.g: x = f(y)
                                      * If x occurs on the rhs then we do not know how to proceed. */
                                     let neut_val = Val::neut(Neut::kind(neut.clone()), t.clone());
-                                    if occurs_in(ctx, *i, &neut_val) {
+                                    if occurs_in(ctx, *i, &neut_val).is_some() {
                                         return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into())
                                     }
                                     ctx.solve(*i, neut_val);
@@ -364,7 +437,7 @@ fn unify(ctx: &mut Ctx, mut queue: VecDeque<UnificationEq>, span: SimpleSpan) ->
                                 /* A neutral match. e.g: x = match y { ... }
                                  * If x occurs on the rhs then we do not know how to proceed. */
                                 let neut_val = Val::neut(Neut::kind(neut.clone()), t.clone());
-                                if occurs_in(ctx, *i, &neut_val) {
+                                if occurs_in(ctx, *i, &neut_val).is_some() {
                                     return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into())
                                 }
                                 ctx.solve(*i, neut_val);
@@ -442,7 +515,7 @@ fn unify(ctx: &mut Ctx, mut queue: VecDeque<UnificationEq>, span: SimpleSpan) ->
                 match neut.as_ref() {
                     NeutKind::Level(i) => {
                         let other_val = Val::kind(other.clone());
-                        if occurs_in(ctx, *i, &other_val) {
+                        if occurs_in(ctx, *i, &other_val).is_some() {
                             /* We are not smart enough to solve it in this case.
                              * Theoretically, the occurence of *i in the lambda/pitype/match could disappear when evaluated. */
                             return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into());
@@ -487,7 +560,6 @@ fn refine_constructors(
     ctr_to_branch: &Vec<usize>,
     family_info: &FamilyInfo
 ) -> Result<Vec<Branch>, LofyError> {
-    let _ = (&target, expected_typ);
     let family = &ctx.globals.families[&family_info.global];
     let num_params = family.params.len();
     let num_ctrs = family.constructors.len();
@@ -516,8 +588,7 @@ fn refine_constructors(
             /* Save constructor arguments to create a neutral application later */
             let mut ctr_args = family_info.params.clone();
 
-            let MatchBranch { name, args, body } = &*branches[ctr_to_branch[ctr_i]];
-            println!("Branch {}", ctx.resolve(name));
+            let MatchBranch { name: _, args, body } = &*branches[ctr_to_branch[ctr_i]];
 
             /* Introduce each field */
             for i in 0..num_fields {
@@ -531,8 +602,9 @@ fn refine_constructors(
                 if let Some(annot) = typ {
                     let annot_expr = ctx.check_type(annot)?;
                     let annot_val = annot_expr.eval(ctx.as_env());
-                    /* Here we do not check for subtyping but for definitional equality */
-                    if *domain != annot_val {
+                    /* PartialEq check is not enough because of PiTypes */
+                    let domain_matches = ctx.is_subtype(domain, &annot_val) && ctx.is_subtype(&annot_val, domain);
+                    if !domain_matches {
                         let expected = domain.read_back_type(ctx);
                         return Err(TypeError::wrong_annotation(ctx, args[i].span, &expected).into())
                     }

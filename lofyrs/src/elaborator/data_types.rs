@@ -242,15 +242,11 @@ impl Constructor {
     }
 
     fn bare_constructor(ctx: &mut Ctx, family: &Family, data_decl: &Spanned<DataMaker>) -> Result<Constructor, LofyError> {
-        let DataMaker { name, args: _, range } = &**data_decl;
+        let DataMaker { name, args: _, range: _ } = &**data_decl;
 
-        if let None = range.as_ref() && !family.indices.is_empty() {
-            return Err(TypeError::data_constructor_return_type_missing(data_decl.span).into())
-        }
-
+        let range = Self::constructor_range(ctx, family, data_decl)?;
+        let constr_typ = range.eval(ctx.as_env());
         let constr_glob = ctx.globals.define(**name);
-        // TODO: Universe of family can be nonzero
-        let constr_typ = Val::neut(Neut::global(family.base.global), Val::universe(UniId::ZERO));
         let constr_val = Val::neut(Neut::global(constr_glob), constr_typ.clone());
 
         Ok(
