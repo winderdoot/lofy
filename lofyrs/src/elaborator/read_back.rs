@@ -105,14 +105,28 @@ impl ReadBackVal for Val {
                 let body = lambda_val_readback(&lam, ctx, domain, range, closure.arg_num);
                 Expr::Lambda { num_args: closure.arg_num, body }
             },
-            (ValKind::RecLambda(closure), ValKind::PiType { .. }) => {
-                /* TODO: Once recursion is bounded and guaranteed to terminate change to this algorithm:
-                 * - Introduce a fresh neutral variable representing self
+            (ValKind::RecLambda(closure), ValKind::PiType { domain, domain_uni: _, range }) => {
+                /* - Introduce a fresh neutral variable representing self
                  * - Introduce fresh neutral variables for all args
                  * - Evaluate closure body in the environment [captured..., self, args...]
-                 * - Read back the resulting value
-                 */
-                Expr::RecLambda { num_args: closure.arg_num, body: closure.body.clone() }
+                 * - Read back the resulting value in that scope.
+                 * `self` is neutral, so recursive calls never unfold and this terminates. */
+                let body = ctx.with_scope(|ctx| {
+                    let self_neut = ctx.define_neut_fresh(t.clone());
+                    let mut args = vec![ctx.define_neut_fresh(domain.clone())];
+                    let mut range_val = range.apply(&[args[0].clone()]);
+                    for _ in 1..closure.arg_num {
+                        let ValKind::PiType { domain, domain_uni: _, range } = &*range_val else {
+                            panic!("Value is not callable. Type checker failed.");
+                        };
+                        let arg_neut = ctx.define_neut_fresh(domain.clone());
+                        args.push(arg_neut.clone());
+                        range_val = range.apply(&[arg_neut]);
+                    }
+                    let body_val = closure.bind_front(self_neut).apply(&args);
+                    Box::new(body_val.read_back(ctx, &range_val))
+                });
+                Expr::RecLambda { num_args: closure.arg_num, body }
             },
             (ValKind::Neut { typ: _, neut }, _) => neut.read_back(ctx),
             _ => panic!("Value '{:#?}' can't be of type '{:#?}'", self, t)
