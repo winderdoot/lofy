@@ -17,7 +17,13 @@ use crate::elaborator::evaluation::{value::*};
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub enum LofyBuiltin {
     PairFamily,
-    PairConstructor
+    PairConstructor,
+    VecFamily,
+    Vnil,
+    Vcons,
+    Succ,
+    Zero,
+    NatFamily
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -72,11 +78,23 @@ impl Default for Ctx {
 /// Basic context operations and translating De Brujin indices
 impl Ctx {
     fn insert_builtins(&mut self) {
-        let fst = self.interner.get_or_intern("Pair");
-        let snd = self.interner.get_or_intern("pair");
+        let pair_fam = self.interner.get_or_intern("Pair");
+        let pair_ctr = self.interner.get_or_intern("pair");
+        let vec_fam = self.interner.get_or_intern("Vec");
+        let vnil = self.interner.get_or_intern("vnil");
+        let vcons = self.interner.get_or_intern("vcons");
+        let nat_fam = self.interner.get_or_intern("Nat");
+        let zero = self.interner.get_or_intern(ZERO);
+        let succ = self.interner.get_or_intern(SUCC);
 
-        self.builtin_to_sym.insert(LofyBuiltin::PairFamily, fst);
-        self.builtin_to_sym.insert(LofyBuiltin::PairConstructor, snd);
+        self.builtin_to_sym.insert(LofyBuiltin::PairFamily, pair_fam);
+        self.builtin_to_sym.insert(LofyBuiltin::PairConstructor, pair_ctr);
+        self.builtin_to_sym.insert(LofyBuiltin::VecFamily, vec_fam);
+        self.builtin_to_sym.insert(LofyBuiltin::Vnil, vnil);
+        self.builtin_to_sym.insert(LofyBuiltin::Vcons, vcons);
+        self.builtin_to_sym.insert(LofyBuiltin::NatFamily, nat_fam);
+        self.builtin_to_sym.insert(LofyBuiltin::Zero, zero);
+        self.builtin_to_sym.insert(LofyBuiltin::Succ, succ);
     }
 
     pub fn builtin_to_sym(&self, builtin: &LofyBuiltin) -> Symbol {
