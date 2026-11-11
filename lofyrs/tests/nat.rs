@@ -1,16 +1,6 @@
 use test_case::test_case;
 use lofyrs::elaborator::context::Ctx;
 
-/*
-Nat
-Z
-S
-0
-1
-10
-let x : Nat = 2;
-*/
-
 #[test_case(
     "Nat",
     "Nat: Type"

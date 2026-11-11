@@ -40,7 +40,7 @@ impl Closure {
             env: Rc::from(env),
             arg_num: self.arg_num,
             body: self.body.clone(),
-            body_uni: self.body_uni,
+            body_uni: self.body_uni
         }
     }
 
