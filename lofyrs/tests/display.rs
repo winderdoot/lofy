@@ -27,7 +27,7 @@ fn test_rec_lambda_display_hides_self_ind() {
         .unwrap();
     assert_eq!(
         out,
-        vec!["|@0| { match @0 { Z => Z, S(@1) => self(@1)} }: Fun(@0: Nat, Nat)"]
+        vec!["|@0| { match @0 { Z => 0, S(@1) => self(@1)} }: Fun(@0: Nat, Nat)"]
     );
 }
 
@@ -74,7 +74,7 @@ fn test_rec_lambda_nested_match_display() {
         .unwrap();
     assert_eq!(
         out,
-        vec!["|@0| { match @0 { Z => Z, S(@1) => match @1 { Z => Z, S(@2) => S(self(@2))}} }: Fun(@0: Nat, Nat)"]
+        vec!["|@0| { match @0 { Z => 0, S(@1) => match @1 { Z => 0, S(@2) => S(self(@2))}} }: Fun(@0: Nat, Nat)"]
     );
 }
 
@@ -95,13 +95,13 @@ fn test_stuck_add_lambda_display_and_reduction() {
     ctx.load_file("lofy_lib/peano.lofy").unwrap();
 
     let out = ctx.eval_str("let f = |x: Nat| -> Nat { x + 1 }; f").unwrap();
-    assert_eq!(out, vec!["|@0| { add(@0, S(Z)) }: Fun(@0: Nat, Nat)"]);
+    assert_eq!(out, vec!["|@0| { add(@0, 1) }: Fun(@0: Nat, Nat)"]);
 
     let out = ctx.eval_str("|x: Nat| -> Nat { 1 + x }").unwrap();
     assert_eq!(out, vec!["|@0| { S(@0) }: Fun(@0: Nat, Nat)"]);
 
     let out = ctx.eval_str("|x: Nat| -> Nat { S(x) + 1 }").unwrap();
-    assert_eq!(out, vec!["|@0| { S(add(@0, S(Z))) }: Fun(@0: Nat, Nat)"]);
+    assert_eq!(out, vec!["|@0| { S(add(@0, 1)) }: Fun(@0: Nat, Nat)"]);
 }
 
 #[test]
@@ -119,10 +119,10 @@ fn test_rec_lambda_partial_application_guarded() {
     assert_eq!(out, vec!["|@0| { S(@0) }: Fun(@0: Nat, Nat)"]);
 
     let out = ctx.eval_str("let g = add(1); g(2)").unwrap();
-    assert_eq!(out, vec!["S(S(S(Z))): Nat"]);
+    assert_eq!(out, vec!["3: Nat"]);
 
     let out = ctx.eval_str("|x: Nat| -> Nat { let g = add(x); g(1) }").unwrap();
-    assert_eq!(out, vec!["|@0| { add(@0, S(Z)) }: Fun(@0: Nat, Nat)"]);
+    assert_eq!(out, vec!["|@0| { add(@0, 1) }: Fun(@0: Nat, Nat)"]);
 }
 
 #[test]
@@ -133,11 +133,11 @@ fn test_peano_mul_display_and_eval() {
     let out = ctx.eval_str("mul").unwrap();
     assert_eq!(
         out,
-        vec!["|@0, @1| { match @0 { Z => Z, S(@2) => add(@1, self(@2, @1))} }: Fun(@0: Nat, @1: Nat, Nat)"]
+        vec!["|@0, @1| { match @0 { Z => 0, S(@2) => add(@1, self(@2, @1))} }: Fun(@0: Nat, @1: Nat, Nat)"]
     );
 
     let out = ctx.eval_str("3 * 2").unwrap();
-    assert_eq!(out, vec!["S(S(S(S(S(S(Z)))))): Nat"]);
+    assert_eq!(out, vec!["6: Nat"]);
 }
 
 #[test]
@@ -186,5 +186,5 @@ fn test_rec_fun_shadowed_param_display() {
     let out = ctx
         .eval_str("let add_one = |x: Nat| -> Nat { x + 1 }; |add: Nat| -> Nat { add_one(add) }")
         .unwrap();
-    assert_eq!(out, vec!["|@0| { add(@0, S(Z)) }: Fun(@0: Nat, Nat)"]);
+    assert_eq!(out, vec!["|@0| { add(@0, 1) }: Fun(@0: Nat, Nat)"]);
 }

@@ -276,7 +276,7 @@ fn test_match_branch_pitype_annotation() {
     apply_zero(wrap(|n: Nat| { S(n) }))
     ";
     let out = ctx.eval_str(program).unwrap();
-    assert_eq!(out, vec!["S(Z): Nat"]);
+    assert_eq!(out, vec!["1: Nat"]);
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn test_match_bare_constructor_with_indices() {
     extract(Z, is_zero)
     ";
     let out = ctx.eval_str(program).unwrap();
-    assert_eq!(out, vec!["Z: Nat"]);
+    assert_eq!(out, vec!["0: Nat"]);
 }
 
 #[test]
