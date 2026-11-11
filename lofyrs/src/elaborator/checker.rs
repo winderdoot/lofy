@@ -5,6 +5,9 @@ use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::interner::Symbol;
 use crate::common::universe_id::UniId;
 use crate::elaborator::context::LofyBuiltin;
+use crate::elaborator::core_ast::ExprToString;
+use crate::elaborator::evaluation::eval::Elim;
+use crate::elaborator::evaluation::neut::NeutKind;
 use crate::elaborator::evaluation::value::ValKind;
 use crate::elaborator::read_back::ReadBackType;
 use crate::errors::lofy::LofyError;
@@ -190,9 +193,11 @@ impl TypeChecker for Ctx {
     }
 
     fn check(&mut self, e: &Spanned<RawExpr>, t: &Val) -> Result<Expr, LofyError> {
-        /* Only RawExpr::Match is checked. Everything else is synthesized. */
-        if let RawExpr::Match { .. } = &**e {
-            return self.check_match(e, t);
+        /* Only RawExpr::Match and RawExpr::Pair are checked. Everything else is synthesized. */
+        match &**e {
+            RawExpr::Match { .. } => return self.check_match(e, t),
+            RawExpr::Pair { .. } => return self.check_pair(e, t),
+            _ => {}
         }
 
         let synthed = self.synth(e)?;
@@ -349,6 +354,62 @@ impl Ctx {
         Ok(Typed { 
             inner: res_list, 
             typ: res_type
+        })
+    }
+
+    /// Check if an expression matches the type of a dependent pair.
+    /// This is done by converting the syntax sugar `(a, b)` into the library `pair(X, f, a, b)` syntax.
+    fn check_pair(&mut self, e: &Spanned<RawExpr>, t: &Val) -> Result<Expr, LofyError> {
+        let RawExpr::Pair { fst, snd } = &**e else {
+            unreachable!();
+        };
+
+        let fam_sym = self.builtin_to_sym(&LofyBuiltin::PairFamily);
+        let fam_glob = self.globals.sym_to_global.get(&fam_sym).copied();
+
+        /* Match on the type and verify that it is an application of 'Pair'.
+         * Extract X and f out of Pair(X, f). */
+        let pair_args = match &**t {
+            ValKind::Neut { neut, .. } => match neut.as_ref() {
+                NeutKind::App { fun, args }
+                    if matches!(
+                        fun.as_ref(), 
+                        NeutKind::Global(g) if Some(*g) == fam_glob
+                    ) && args.len() == 2 => {
+                    Some((&args[0], &args[1]))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+
+        let Some((x_typed, f_typed)) = pair_args else {
+            let expected = t.read_back_type(self);
+            return Err(TypeError::ExpectedExpr {
+                span: e.span,
+                expected: expected.to_string(self),
+                got: "Pair".to_string(),
+            }
+            .into());
+        };
+
+        let x_val = &x_typed.inner;
+        let f_val = &f_typed.inner;
+
+        let fst_out = self.check(fst, x_val)?;
+        let fst_val = fst_out.eval(self.as_env());
+        let snd_typ_val = f_val.elim_app(vec![fst_val]);
+        let snd_out = self.check(snd, &snd_typ_val)?;
+
+        let x_expr = x_val.read_back_type(self).inner;
+        let f_expr = f_val.read_back(self, &f_typed.typ.inner);
+
+        let ctr_sym = self.builtin_to_sym(&LofyBuiltin::PairConstructor);
+        let ctr_ind = self.sym_to_ind(ctr_sym).unwrap();
+
+        Ok(Expr::App {
+            exp: Box::new(Expr::Ind(ctr_ind)),
+            args: vec![x_expr, f_expr, fst_out, snd_out],
         })
     }
 
