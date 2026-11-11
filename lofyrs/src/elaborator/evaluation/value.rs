@@ -21,7 +21,10 @@ pub enum ValKind {
     /// The value introduced by a lambda expression data constructor
     Lambda(Closure),
     /// Represents recursive lambdas. 
-    /// The last bound Ind (after all arguments) refers to the lambda itself.
+    /// The first bound level variable (before all arguments) refers to the lambda itself..
+    /// To apply this lambda, you have to bind a copy of itself to the back of the closure's captured environment.
+    /// This is done with [`Closure::bind_front`]
+    /// It ensures that the self reference appears before regular arguments and are looked up properly during application.
     RecLambda(Closure),
     /// Neutral value is something that can't be computed yet.
     /// Used to represent the value of introduced local binders such as function/lambda/PiType arguments

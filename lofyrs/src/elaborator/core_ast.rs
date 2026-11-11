@@ -22,8 +22,9 @@ pub enum Expr {
         num_args: usize,
         body: Box<Expr>
     },
-    /* Number of arguments includes the
-     * recursive reference to itself */
+    /// Represents a recursive function. The body of this lambda can be read back
+    /// in the context `[captured.., self, args..]`, where `self` is refers to a copy of itself.
+    /// Number of arguments represents only the base arguments of the lambda.
     RecLambda {
         num_args: usize,
         body: Box<Expr>
