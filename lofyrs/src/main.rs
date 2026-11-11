@@ -6,10 +6,8 @@ use anyhow::{Context, Result};
 use ariadne::Source;
 use clap::Parser;
 
-
 use lofyrs::{
-    elaborator::context::Ctx, 
-    errors::reporter::ErrorReporter,
+    elaborator::context::Ctx, errors::reporter::ErrorReporter
 };
 use rustyline::{
     Cmd, Completer, Editor, EventHandler, Helper, Hinter, KeyCode, KeyEvent, Modifiers, Validator,
@@ -88,7 +86,8 @@ fn interactive_mode() -> Result<()> {
             Ok(line) => {
                 if line == "exit" {
                     return Ok(());
-                }     
+                }
+
                 eval_prog(&line, &mut ctx, file_name);
                 if let Err(err) = rl.add_history_entry(line) {
                     println!("{}", err);

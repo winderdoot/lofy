@@ -11,7 +11,7 @@ use crate::errors::lofy::LofyError;
 use crate::errors::semantic::SemanticError;
 use crate::errors::r#type::TypeError;
 use crate::errors::value::ValueError;
-use crate::parsing::ast::{AnonArg, RawExpr, FullArg, LetDecl};
+use crate::parsing::ast::{AnonArg, FullArg, LetDecl, RawExpr, SUCC, ZERO};
 use crate::elaborator::evaluation::{eval::Eval, value::{Val, ValMaker}, closure::Closure};
 use crate::elaborator::{context::Ctx, core_ast::Expr, read_back::{ReadBackVal}};
 
@@ -162,6 +162,7 @@ impl TypeChecker for Ctx {
                  * an explicit motive - a way to construct the type in each branch. */
                 Err(TypeError::missing_type_hint(e.span).into())
             }
+            RawExpr::Vec { items } => self.synth_vec(items),
         }
     }
 
@@ -252,6 +253,59 @@ impl TypeChecker for Ctx {
 }
 
 impl Ctx {
+    fn synth_vec(&mut self, items: &Vec<Spanned<RawExpr>>) -> Result<Typed<Expr>, LofyError> {
+        if items.is_empty() {
+            panic!("Parser should not accept empty vector")
+        };
+        
+        let Typed { inner: fst_inner, typ: fst_typ } = self.synth(&items[0])?;
+        let fst_typ_val = fst_typ.eval(self.as_env());
+        let mut checked_items = vec![];
+        for item in items.iter().skip(1).rev() {
+            checked_items.push(self.check(item, &fst_typ_val)?);
+        }
+        checked_items.push(fst_inner);
+
+        let vnil_sym = self.builtin_to_sym(&LofyBuiltin::Vnil);
+        let vnil_ind = self.sym_to_ind(vnil_sym).unwrap();
+        let mut res_vec = Expr::App { exp: Box::new(Expr::Ind(vnil_ind)), args: vec![fst_typ.inner.clone()] };
+        
+        let succ_sym = self.builtin_to_sym(&LofyBuiltin::Succ);
+        let succ_ind = self.sym_to_ind(succ_sym).unwrap();
+        let z_sym = self.builtin_to_sym(&LofyBuiltin::Zero);
+        let z_ind = self.sym_to_ind(z_sym).unwrap();
+        let mut len_expr = Expr::Ind(z_ind);
+
+        let vcons_sym = self.builtin_to_sym(&LofyBuiltin::Vcons);
+        let vcons_ind = self.sym_to_ind(vcons_sym).unwrap();
+
+        for item in checked_items {
+            res_vec = Expr::App { 
+                exp: Box::new(Expr::Ind(vcons_ind)), 
+                args: vec![
+                    fst_typ.inner.clone(),
+                    item,
+                    len_expr.clone(),
+                    res_vec
+                ] 
+            };
+            len_expr = Expr::App { exp: Box::new(Expr::Ind(succ_ind)), args: vec![len_expr] }
+        }
+
+        let fam_sym = self.builtin_to_sym(&LofyBuiltin::VecFamily);
+        let fam_ind = self.sym_to_ind(fam_sym).unwrap();  
+        let vec_type = Expr::App { 
+            exp: Box::new(Expr::Ind(fam_ind)), 
+            args: vec![fst_typ.inner, len_expr] 
+        };
+        let res_type = vec_type.eval(self.as_env()).read_back_type(self);
+        
+        Ok(Typed { 
+            inner: res_vec, 
+            typ: res_type
+        })
+    }
+
     /// Synthesize a "non dependent" pair type out of a (x: X, y: Y) (result is still a dependant pair)
     fn synth_pair_constr(&mut self, fst: &Spanned<RawExpr>, snd: &Spanned<RawExpr>) -> Result<Typed<Expr>, LofyError> {
         let Typed { inner: fst_out, typ: fst_typ } = self.synth(fst)?;

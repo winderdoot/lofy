@@ -111,6 +111,9 @@ pub enum RawExpr {
     Pair {
         fst: Box<Spanned<RawExpr>>,
         snd: Box<Spanned<RawExpr>>
+    },
+    Vec {
+        items: Vec<Spanned<RawExpr>>
     }
 }
 

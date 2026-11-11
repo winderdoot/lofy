@@ -118,6 +118,11 @@ impl<'a> SymbolCollector<'a> {
                 self.stack.push(Action::ProcessExpr(snd));
                 self.stack.push(Action::ProcessExpr(fst));
             }
+            RawExpr::Vec { items } => {
+                for item in items {
+                    self.stack.push(Action::ProcessExpr(item));
+                }
+            },
         }
     }
 }
