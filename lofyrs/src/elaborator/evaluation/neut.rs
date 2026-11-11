@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use crate::elaborator::{checker::{Type, Typed}, data_types::GlobalId, evaluation::{branch_closure::BranchClosure, value::Val}};
+use crate::elaborator::{checker::{Type, Typed}, data_types::GlobalId, evaluation::{branch_closure::BranchClosure, value::{RecFun, Val}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Represents all forms of neutrals.
@@ -14,6 +14,9 @@ pub enum NeutKind {
     /// symbol as the stack grows. We store it as the depth of the stack at the
     /// time of introducing this value
     Level(usize),
+    /// Stuck neutral application of a neutral function. Used to make sure recursive calls in 
+    /// stuck matches aren't infinitely evaluated .
+    RecFun(RecFun),
     /// Used to implement beta-reduction of a function that happens to be a neutral.
     /// With a A->B function this lets us construct a value of type B 
     App {
@@ -39,6 +42,7 @@ pub type Neut = Rc<NeutKind>;
 pub trait NeutMaker {
     fn global(id: GlobalId) -> Neut;
     fn level(id: usize) -> Neut;
+    fn rec_fun(rec: RecFun) -> Neut;
     fn app(fun: Neut, args: Rc<[Typed<Val>]>) -> Neut;
     fn match_neut(target: Neut, num_params: usize, ty: Type<Val>, branches: Rc<[BranchClosure]>) -> Neut;
     fn kind(kind: NeutKind) -> Neut;
@@ -51,6 +55,10 @@ impl NeutMaker for Neut {
 
     fn level(id: usize) -> Neut {
         Rc::new(NeutKind::Level(id))
+    }
+
+    fn rec_fun(rec: RecFun) -> Neut {
+        Rc::new(NeutKind::RecFun(rec))
     }
 
     fn app(fun: Neut, args: Rc<[Typed<Val>]>) -> Neut {

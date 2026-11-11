@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::{common::universe_id::UniId, elaborator::{core_ast::Expr, evaluation::{eval::Eval, value::{Val, ValKind}}}};
+use crate::{common::universe_id::UniId, elaborator::{core_ast::Expr, evaluation::{eval::StuckFlag, value::{Val, ValKind}}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Used to implement lambda expressions, functions and pi types
@@ -58,6 +58,11 @@ impl Closure {
     /// Transform a closure value into a new value using a valid argument list.
     /// This function assumes that the callability has already been type checked.
     pub fn apply(&self, args: &[Val]) -> Val {
+        self.apply_tracked(args, &StuckFlag::new(false))
+    }
+
+    /// Same as [`Self::apply`], but sets `stuck` when full application hits a stuck `match`.
+    pub fn apply_tracked(&self, args: &[Val], stuck: &StuckFlag) -> Val {
         if args.is_empty() {
             panic!("Missing call argument. Type checker should prevent this");
         }
@@ -66,7 +71,7 @@ impl Closure {
         if args.len() == self.arg_num {
             let mut env = self.env.to_vec();
             env.extend_from_slice(args);
-            self.body.eval(env.as_slice())
+            self.body.eval_tracked(env.as_slice(), stuck)
         }
         /* Partial application - return Val::Lambda */
         else if args.len() < self.arg_num {

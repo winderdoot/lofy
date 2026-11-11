@@ -52,6 +52,17 @@ fn print_prompt() {
     io::stdout().flush().unwrap();
 }
 
+fn load_lofy_lib(ctx: &mut Ctx) {
+    let peano = include_str!("../lofy_lib/peano.lofy");
+    eval_prog(peano, ctx, "lofy_lib/peano.lofy");
+
+    let vec = include_str!("../lofy_lib/vec.lofy");
+    eval_prog(vec, ctx, "lofy_lib/vec.lofy");
+
+    let pair = include_str!("../lofy_lib/pair.lofy");
+    eval_prog(pair, ctx, "lofy_lib/pair.lofy");
+}
+
 fn interactive_mode() -> Result<()> {
     let lofy = "\x1b[1;36m
 —————————————————————————
@@ -69,8 +80,7 @@ fn interactive_mode() -> Result<()> {
     print_prompt();
     
     let mut ctx = Ctx::default();
-    let nat_prog = include_str!("../lofy_lib/only_data.lofy");
-    eval_prog(nat_prog, &mut ctx, "lofy_lib/only_data.lofy");
+    load_lofy_lib(&mut ctx);
     
     let mut rl = Editor::<PromptHelper, DefaultHistory>::new()?;
     rl.set_helper(Some(PromptHelper));
