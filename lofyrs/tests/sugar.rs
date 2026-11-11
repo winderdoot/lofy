@@ -1,10 +1,14 @@
 use test_case::test_case;
-use lofyrs::elaborator::context::Ctx;
+use lofyrs::{
+    elaborator::context::Ctx,
+    errors::{lofy::LofyError, r#type::TypeError},
+};
 
 const PRELUDE: &str = "data Nat { Z, S(n : Nat) }
                        data Vec(E: Type)[Nat] { vnil -> Vec(E, Z), vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n)) }
                        data List(E: Type) { nil, cons(e: E, es: List(E)) -> List(E) }
-                       data Bool { true, false }";
+                       data Bool { true, false }
+                       data Pair(X: Type, f: Fun(X, Type)) { pair(x: X, f(x)) }";
 
 #[test_case(
     "vec![0]",
@@ -102,6 +106,84 @@ pub fn program_output_matches(prog: &str, expected: &str) {
     ; "list_of_vecs_length_mismatch"
 )]
 pub fn program_fails(prog: &str) {
+    let mut ctx = Ctx::default();
+    ctx.load_str(PRELUDE).unwrap();
+    if let Ok(_) = ctx.eval_str(prog) {
+        panic!()
+    }
+}
+
+#[test_case(
+    "let p : Pair(Nat, |x: Nat| { Bool }) = (1, true); p",
+    "pair(Nat, |@0| { Bool }, 1, true): Pair(Nat, |@0| { Bool })"
+    ; "checked_non_dependent_pair"
+)]
+#[test_case(
+    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (2, vec![1, 2]); p",
+    "pair(Nat, |@0| { Vec(Nat, @0) }, 2, vcons(Nat, 1, 1, vcons(Nat, 2, 0, vnil(Nat)))): Pair(Nat, |@0| { Vec(Nat, @0) })"
+    ; "checked_dependent_pair_vec"
+)]
+#[test_case(
+    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (0, vnil(Nat)); p",
+    "pair(Nat, |@0| { Vec(Nat, @0) }, 0, vnil(Nat)): Pair(Nat, |@0| { Vec(Nat, @0) })"
+    ; "checked_dependent_pair_empty_vec"
+)]
+#[test_case(
+    "let p : Pair(Nat, |n: Nat| { Pair(Vec(Nat, n), |v: Vec(Nat, n)| { Bool }) }) = (1, (vec![5], true)); p",
+    "pair(Nat, |@0| { Pair(Vec(Nat, @0), |@1| { Bool }) }, 1, pair(Vec(Nat, 1), |@0| { Bool }, vcons(Nat, 5, 0, vnil(Nat)), true)): Pair(Nat, |@0| { Pair(Vec(Nat, @0), |@1| { Bool }) })"
+    ; "checked_nested_dependent_pair"
+)]
+#[test_case(
+    "fun mk(X: Type, f: Fun(X, Type), x: X, y: f(x)) -> Pair(X, f) { (x, y) } mk",
+    "|@0, @1, @2, @3| { pair(@0, @1, @2, @3) }: Fun(@0: Type, @1: Fun(@1: @0, Type), @2: @0, @3: @1(@2), Pair(@0, @1))"
+    ; "checked_pair_with_neutral_family_args"
+)]
+#[test_case(
+    "fun mk_vec_pair(n: Nat, v: Vec(Nat, n)) -> Pair(Nat, |k: Nat| { Vec(Nat, k) }) { (n, v) } mk_vec_pair(2, vec![1, 2])",
+    "pair(Nat, |@0| { Vec(Nat, @0) }, 2, vcons(Nat, 1, 1, vcons(Nat, 2, 0, vnil(Nat)))): Pair(Nat, |@0| { Vec(Nat, @0) })"
+    ; "checked_pair_returned_from_fun"
+)]
+pub fn pair_program_output_matches(prog: &str, expected: &str) {
+    let mut ctx = Ctx::default();
+    ctx.load_str(PRELUDE).unwrap();
+    let outputs = ctx.eval_str(prog).unwrap();
+    assert_eq!(outputs.len(), 1);
+    assert_eq!(outputs[0], expected);
+}
+
+#[test_case(
+    "let p : Nat = (1, 2); p"
+    ; "pair_expected_nat"
+)]
+#[test_case(
+    "let p : List(Nat) = (1, 2); p"
+    ; "pair_expected_list"
+)]
+#[test_case(
+    "let p : Fun(Nat, Nat) = (1, 2); p"
+    ; "pair_expected_fun_type"
+)]
+#[test_case(
+    "let p : Type = (1, 2); p"
+    ; "pair_expected_universe"
+)]
+#[test_case(
+    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (true, vnil(Nat)); p"
+    ; "pair_fst_type_mismatch"
+)]
+#[test_case(
+    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (2, vec![1]); p"
+    ; "pair_snd_dependent_length_mismatch"
+)]
+#[test_case(
+    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (2, list![1, 2]); p"
+    ; "pair_snd_type_mismatch"
+)]
+#[test_case(
+    "let p : Pair(Nat, |n: Nat| { Pair(Vec(Nat, n), |v: Vec(Nat, n)| { Bool }) }) = (2, (vec![1], true)); p"
+    ; "nested_pair_dependent_length_mismatch"
+)]
+pub fn pair_program_fails(prog: &str) {
     let mut ctx = Ctx::default();
     ctx.load_str(PRELUDE).unwrap();
     if let Ok(_) = ctx.eval_str(prog) {
