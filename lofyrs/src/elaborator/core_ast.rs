@@ -256,11 +256,11 @@ impl ExprToString for Expr {
 }
 
 fn exp_to_num(ctx: &Ctx, e: &Expr, locals_len: usize) -> Option<String> {
+    let z_sym = ctx.builtin_to_sym(&LofyBuiltin::Zero);
+    let z_ind = ctx.sym_to_ind(z_sym)? + locals_len;
     match e {
         Expr::Ind(i) => {
-            let z_sym = ctx.builtin_to_sym(&LofyBuiltin::Zero);
-            let z_ind_opt = ctx.sym_to_ind(z_sym);
-            if let Some(z_ind) = z_ind_opt && z_ind + locals_len == *i {
+            if z_ind == *i {
                 Some("0".to_string())
             } else {
                 None
@@ -282,8 +282,12 @@ fn exp_to_num(ctx: &Ctx, e: &Expr, locals_len: usize) -> Option<String> {
                     inner_num = &args[0];
                     num += 1;
                 }
+                if let Expr::Ind(i) = inner_num && *i == z_ind {
+                    Some(num.to_string())
+                } else {
+                    None
+                }
 
-                Some(num.to_string())
             } else {
                 None
             }
