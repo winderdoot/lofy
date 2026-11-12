@@ -99,3 +99,19 @@ fn fun_with_succ() {
     assert_eq!(outputs.len(), 1);
     assert_eq!(outputs[0], "|@0| { S(@0) }: Fun(@0: Nat, Nat)");
 }
+
+#[test]
+fn eta_equivalence_neutral_and_lambda() {
+    let mut ctx = Ctx::default();
+    ctx.load_str("data Nat { Z, S(n : Nat) }
+                  data Eq(T: Type)[T, T] { same(a: T) -> Eq(T, a, a) }").unwrap();
+
+    // Neutral global `S` is eta-equivalent to `|x: Nat| -> Nat { S(x) }`
+    ctx.load_str("let eta_s: Eq(Fun(Nat, Nat), S, |x: Nat| -> Nat { S(x) }) = same(Fun(Nat, Nat), S);").unwrap();
+
+    // Neutral parameter `f` is eta-equivalent to `|x: Nat| -> Nat { f(x) }`
+    ctx.load_str("fun eta_param(f: Fun(Nat, Nat)) -> Eq(Fun(Nat, Nat), f, |x: Nat| -> Nat { f(x) }) { same(Fun(Nat, Nat), f) }").unwrap();
+
+    // Multi-arg lambda is eta-equivalent to nested single-arg lambdas
+    ctx.load_str("fun eta_curry(f: Fun(Nat, Nat, Nat)) -> Eq(Fun(Nat, Nat, Nat), |x: Nat, y: Nat| -> Nat { f(x, y) }, |x: Nat| -> Fun(Nat, Nat) { |y: Nat| -> Nat { f(x, y) } }) { same(Fun(Nat, Nat, Nat), f) }").unwrap();
+}

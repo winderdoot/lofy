@@ -180,8 +180,8 @@ impl TypeChecker for Ctx {
             (ValKind::Universe(i), ValKind::Universe(j)) => *i <= *j,
             (ValKind::PiType { domain: d1, domain_uni: _, range: r1 }, ValKind::PiType { domain: d2, domain_uni: _, range: r2 }) => {
                 /* Check that domains are the same */
-                let d1_expr = d1.read_back_type(self);
-                let d2_expr = d2.read_back_type(self);
+                let d1_expr = d1.read_back_type_eta(self);
+                let d2_expr = d2.read_back_type_eta(self);
                 if d1_expr != d2_expr {
                     return false;
                 }
@@ -195,8 +195,8 @@ impl TypeChecker for Ctx {
             },
             /* In all other cases, normal forms of the expressions need to be the same */
             (_, _) => {
-                let t1_expr = t1.read_back_type(self);
-                let t2_expr = t2.read_back_type(self);
+                let t1_expr = t1.read_back_type_eta(self);
+                let t2_expr = t2.read_back_type_eta(self);
                 t1_expr == t2_expr
             }
         }

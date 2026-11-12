@@ -5,7 +5,7 @@ use crate::elaborator::context::{Ctx, LofyBuiltin};
 use crate::elaborator::data_types::GlobalId;
 use crate::{common::universe_id::UniId, elaborator::{checker::{Type, Typed}}};
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Eq, Debug)]
 pub enum Expr {
     /// De Brujin Index that is backed up by a value in the environment.
     /// Represents both global and local bindings.
@@ -45,6 +45,42 @@ pub enum Expr {
         typ: Box<Type<Expr>>,
         /// All reachable constructors, in declaration order.
         branches: Vec<Branch>,
+    }
+}
+
+impl PartialEq for Expr {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Expr::Ind(a), Expr::Ind(b)) => a == b,
+            (Expr::PiType { domain: d1, range: r1 },
+             Expr::PiType { domain: d2, range: r2 }) => {
+                d1 == d2 && r1 == r2
+            },
+            (Expr::App { exp: e1, args: a1 },
+             Expr::App { exp: e2, args: a2 }, ) => {
+                e1 == e2 && a1 == a2
+            },
+            (Expr::Lambda { num_args: n1, body: b1 },
+             Expr::Lambda { num_args: n2, body: b2 }, ) => {
+                n1 == n2 && b1 == b2
+            },
+            (Expr::RecLambda { num_args: n1, def_level: l1, typ: t1, body: b1 },
+             Expr::RecLambda { num_args: n2, def_level: l2, typ: t2, body: b2 }) => {
+                /* The only special case: first compare the level (name)
+                 * of the rec function. If different compare structure */
+                l1 == l2 || (n1 == n2 && t1 == t2 && b1 == b2)
+            },
+            (Expr::Universe(a), Expr::Universe(b)) => a == b,
+            (Expr::Let { bind: b1, body: e1 },
+             Expr::Let { bind: b2, body: e2 }) => {
+                b1 == b2 && e1 == e2
+            },
+            (Expr::Match { target: t1, num_params: p1, typ: ty1, branches: br1 },
+             Expr::Match { target: t2, num_params: p2, typ: ty2, branches: br2 }) => {
+                t1 == t2 && p1 == p2 && ty1 == ty2 && br1 == br2
+            },
+            _ => false,
+        }
     }
 }
 
@@ -376,5 +412,46 @@ mod tests {
             }),
         };
         assert_eq!(expr.to_string(&mut ctx), "|@0| { |@1| { self(self1(@1), @0) } }");
+    }
+
+    #[test]
+    fn rec_lambda_eq_matches_same_def_level_first() {
+        let a = Expr::RecLambda {
+            num_args: 1,
+            def_level: 3,
+            typ: Box::new(Expr::Universe(UniId::ZERO)),
+            body: Box::new(Expr::Ind(0)),
+        };
+        let b = Expr::RecLambda {
+            num_args: 2,
+            def_level: 3,
+            typ: Box::new(Expr::Universe(UniId::ONE)),
+            body: Box::new(Expr::Ind(1)),
+        };
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn rec_lambda_eq_compares_fields_when_def_level_differs() {
+        let a = Expr::RecLambda {
+            num_args: 1,
+            def_level: 2,
+            typ: Box::new(Expr::Universe(UniId::ZERO)),
+            body: Box::new(Expr::Ind(0)),
+        };
+        let same_fields_diff_level = Expr::RecLambda {
+            num_args: 1,
+            def_level: 5,
+            typ: Box::new(Expr::Universe(UniId::ZERO)),
+            body: Box::new(Expr::Ind(0)),
+        };
+        let diff_body_diff_level = Expr::RecLambda {
+            num_args: 1,
+            def_level: 5,
+            typ: Box::new(Expr::Universe(UniId::ZERO)),
+            body: Box::new(Expr::Ind(1)),
+        };
+        assert_eq!(a, same_fields_diff_level);
+        assert_ne!(a, diff_body_diff_level);
     }
 }
