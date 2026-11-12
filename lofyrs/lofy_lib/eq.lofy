@@ -2,10 +2,20 @@ data Eq(T: Type)[T, T] {
     same(a: T) -> Eq(T, a, a)
 }
 
+fun symm(
+    T: Type,
+    x: T, y: T,
+    e: Eq(T, x, y)
+) -> Eq(T, y, x) {
+    match e {
+        same(a) => same(T, a)
+    }
+}
+
 fun cong(
     T: Type, U: Type, 
-    f: Fun(T, U), 
     x: T, y: T,
+    f: Fun(T, U),
     e: Eq(T, x, y)
 ) -> Eq(U, f(x), f(y)) {
     match e {
@@ -26,5 +36,16 @@ fun replace(
         same(a) => {
             base
         }
+    }
+}
+
+fun trans(
+    T: Type,
+    x: T, y: T, z: T,
+    e1: Eq(T, x, y),
+    e2: Eq(T, y, z)
+) -> Eq(T, x, z) {
+    match e1 {
+        same(a) => e2
     }
 }

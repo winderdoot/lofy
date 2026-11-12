@@ -1,0 +1,116 @@
+fun nadd1_eq_sn(n: Nat) -> Eq(Nat, n + 1, S(n)) {
+    match n {
+        Z => same(Nat, 1),
+        S(k) => {
+            let ind: Eq(Nat, k+1, S(k)) = nadd1_eq_sn(k);
+            cong(
+                Nat, Nat,
+                k+1, S(k),
+                S,
+                ind
+            )   
+        }
+    }
+}
+
+fun n_add_sm(n: Nat, m: Nat) -> Eq(Nat, n + S(m), S(n + m)) {
+    match n {
+        // add(0, ..) reduces
+        Z => same(Nat, S(m)),
+        S(k) => {
+            let ind: Eq(Nat, k + S(m), S(k + m)) = n_add_sm(k, m);
+            cong(Nat, Nat, k + S(m), S(k + m), S, ind)
+        }
+    }
+}
+
+// "S(n) is never equal to Z"
+fun s_not_eq_z(n: Nat, e: Eq(Nat, S(n), Z)) -> Never {
+    match e { 
+        same(a) => never!
+    }
+}
+
+fun zero_add_n_eq_zero(n: Nat) -> Eq(Nat, 0 + n, n) {
+    // This is easy because add(0, n) branches on 0 and returns n
+    same(Nat, n)
+}
+
+// Proof by induction
+fun n_add_zero_eq_zero(n: Nat) -> Eq(Nat, n + 0, n) {
+    match n {
+        // Base case is trivial
+        Z => same(Nat, 0),
+        // Inductive case
+        S(k) => {
+            let ind = n_add_zero_eq_zero(k);
+            // Transform 'k+0 = k' into 'S(k)+0 = S(k)'
+            // which is the same as 'S(k+0) = S(k)'
+            cong(
+                Nat, Nat,
+                k+0, k,
+                S,
+                ind
+            )
+        }
+    }
+}
+
+fun n_add_zero_comm(n: Nat) -> Eq(Nat, 0 + n, n + 0) {
+    let e = n_add_zero_eq_zero(n);
+    symm(Nat, n + 0, n, e)
+}
+
+fun add_comm(n: Nat, m: Nat) -> Eq(Nat, n + m, m + n) {
+    // Induction over n
+    match n {
+        Z => n_add_zero_comm(m),
+        S(k) => {
+            let xy: Eq(Nat, m + S(k), S(m + k)) = n_add_sm(m, k);
+            
+            let ind: Eq(Nat, k + m, m + k) = add_comm(k, m);
+
+            let zy: Eq(Nat, S(k + m), S(m + k)) = cong(
+                Nat, Nat, k + m, m + k, S, ind
+            );
+            let yz = symm(Nat, S(k + m), S(m + k), zy);
+
+            // x=y: m + S(k) = S(m + k)
+            // y=z: S(m + k) = S(k + m)
+            // => x=z: m + S(k) = S(k + m)
+            let xz: Eq(Nat, m + S(k), S(k + m)) = trans(
+                Nat, m + S(k), S(m + k), S(k + m), xy, yz
+            );
+
+            // Reflect x=z to z=x
+            symm(Nat, m + S(k), S(k + m), xz)
+        }
+    }
+}
+
+fun add_comm_1(n: Nat, m: Nat) -> Eq(Nat, n + m, m + n) {
+    match n {
+        Z => n_add_zero_comm(m),
+        S(k) => {
+            let x = m + S(k);
+            let y = S(m + k);
+            let z = S(k + m);
+
+            let xy: Eq(Nat, x, y) = n_add_sm(m, k);
+            
+            let ind: Eq(Nat, k + m, m + k) = add_comm(k, m);
+            let zy: Eq(Nat, z, y) = cong(
+                Nat, Nat, k + m, m + k, S, ind
+            );
+            let yz = symm(Nat, z, y, zy);
+
+            // x=y, y=z => x=z
+            let xz: Eq(Nat, x, z) = trans(
+                Nat, x, y, z, xy, yz
+            );
+
+            // Reflect x=z to z=x
+            symm(Nat, x, z, xz)
+        }
+    }
+}

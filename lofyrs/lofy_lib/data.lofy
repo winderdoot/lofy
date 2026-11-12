@@ -1,0 +1,22 @@
+// All basic data types to be defined before any of their functions
+
+data List(E: Type) {
+    nil,
+    cons(e: E, es: List(E))
+}
+
+data Nat { Z, S(n : Nat) }
+
+data Vec(E: Type)[Nat] { 
+    vnil -> Vec(E, Z),
+    vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n)) 
+}
+
+data Bool { true, false }
+
+data Pair(X: Type, f: Fun(X, Type)) { 
+    pair(x: X, f(x)) 
+}
+
+// Non dependent pair type
+let NPair = |A: Type, B: Type| { Pair(A, |a: A| {B}) };

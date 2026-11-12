@@ -1,0 +1,20 @@
+fun not(b: Bool) -> Bool {
+    match b {
+        true => false,
+        false => true
+    }
+}
+
+fun and(b1: Bool, b2: Bool) -> Bool {
+    match b1 {
+        true => b2,
+        false => false
+    }
+}
+
+fun or(b1: Bool, b2: Bool) -> Bool {
+    match b1 {
+        true => true,
+        false => b2
+    }
+}
