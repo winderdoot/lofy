@@ -56,8 +56,8 @@ pub fn program_output_matches(prog: &str, expected: &str) {
 pub fn program_fails(prog: &str) {
     let mut ctx = Ctx::default();
     ctx.load_str("data Nat { Z, S(n : Nat) }
-                data Vec(E: Type)[Nat] { vnil -> Vec(E, Z), vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n)) }
-                    data Bool { true, false }").unwrap();
+                  data Vec(E: Type)[Nat] { vnil -> Vec(E, Z), vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n)) }
+                  data Bool { true, false }").unwrap();
     if let Ok(_) = ctx.eval_str(prog) {
         panic!()
     }

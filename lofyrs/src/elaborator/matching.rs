@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::Deref;
 use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
@@ -74,15 +75,9 @@ fn extract_family(ctx: &mut Ctx, t: &Val, span: SimpleSpan) -> Result<FamilyInfo
                 unreachable!()
             }
 
-            let params = args[..num_params]
-                .iter()
-                .map(|a| a.clone())
-                .collect();
+            let params = args[..num_params].to_vec();
 
-            let indices = args[num_params..]
-                .iter()
-                .map(|a| a.clone())
-                .collect();
+            let indices = args[num_params..].to_vec();
 
             FamilyInfo {
                 global: *g,
@@ -102,7 +97,7 @@ fn extract_family(ctx: &mut Ctx, t: &Val, span: SimpleSpan) -> Result<FamilyInfo
 fn validate_branches(
     ctx: &mut Ctx,
     match_span: SimpleSpan,
-    written: &Vec<Spanned<MatchBranch>>, 
+    written: &[Spanned<MatchBranch>], 
     family_id: GlobalId
 ) -> Result<Vec<usize>, LofyError> {
     let family = ctx.globals.families.get(&family_id).unwrap();
@@ -573,8 +568,8 @@ fn refine_constructors(
     ctx: &mut Ctx,
     target: TargetInfo,
     expected_typ: &Val,
-    branches: &Vec<Spanned<MatchBranch>>,
-    ctr_to_branch: &Vec<usize>,
+    branches: &[Spanned<MatchBranch>],
+    ctr_to_branch: &[usize],
     family_info: &FamilyInfo
 ) -> Result<Vec<Branch>, LofyError> {
     let family = &ctx.globals.families[&family_info.global];
@@ -608,13 +603,13 @@ fn refine_constructors(
             let MatchBranch { name: _, args, body } = &*branches[ctr_to_branch[ctr_i]];
 
             /* Introduce each field */
-            for i in 0..num_fields {
+            for arg in args.iter().take(num_fields) {
                 let ValKind::PiType { domain, domain_uni, range } = &*ctr_typ else {
                     unreachable!();
                 };
                 field_types.push(domain.read_back_type(ctx));
                 
-                let UntypedArg { name, typ } = &*args[i];
+                let UntypedArg { name, typ } = arg.deref();
                 /* Check annotation if provided */
                 if let Some(annot) = typ {
                     let annot_expr = ctx.check_type(annot)?;
@@ -623,7 +618,7 @@ fn refine_constructors(
                     let domain_matches = ctx.is_subtype(domain, &annot_val) && ctx.is_subtype(&annot_val, domain);
                     if !domain_matches {
                         let expected = domain.read_back_type(ctx);
-                        return Err(TypeError::wrong_annotation(ctx, args[i].span, &expected).into())
+                        return Err(TypeError::wrong_annotation(ctx, arg.span, &expected).into())
                     }
                 }
 

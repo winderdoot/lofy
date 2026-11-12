@@ -79,16 +79,13 @@ fn get_spans_from_parsing(err: &ParsingError) -> Vec<SimpleSpan> {
 fn get_spans_from_semantic(err: &SemanticError) -> Option<Vec<SimpleSpan>> {
     match err {
         SemanticError::NameCollision { symbol: _, first_use, second_use } => {
-            let vec = vec![first_use, second_use].iter().filter_map(|x| **x).collect::<Vec<SimpleSpan>>();
+            let vec = [first_use, second_use].iter().filter_map(|x| **x).collect::<Vec<SimpleSpan>>();
             match vec.is_empty() {
                 true => None,
                 false => Some(vec),
             }
         },
-        SemanticError::UndefinedSymbol { symbol: _, use_at } => match use_at {
-            Some(span) => Some(vec![*span]),
-            None => None,
-        },
+        SemanticError::UndefinedSymbol { symbol: _, use_at } => use_at.as_ref().map(|span| vec![*span]),
         SemanticError::CyclicDependency { cycle: _, spans } => Some(spans.clone())
     }
 }

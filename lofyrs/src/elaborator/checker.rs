@@ -1,3 +1,4 @@
+use std::ops::Deref;
 use std::slice;
 
 use chumsky::span::{SimpleSpan, Spanned};
@@ -109,7 +110,7 @@ impl TypeChecker for Ctx {
                 Ok(Typed::with_type(expr_out, typ_out))
             },
             RawExpr::Let { bind, exp } => {
-                let Typed { typ: def_typ, inner: def_out  } = self.synth_let(&bind.inner, e.span)?;
+                let Typed { typ: def_typ, inner: def_out  } = self.synth_let_decl(&bind.inner, e.span)?;
                 let bind_val = def_out.eval(self.as_env());
                 let bind_typ = def_typ.eval(self.as_env());
 
@@ -130,7 +131,7 @@ impl TypeChecker for Ctx {
                 self.synth_pi_type(args, range)
             },
             RawExpr::Lambda { args, range, body  } => {
-                Ok(self.synth_lam(args, range.as_deref(), body)?)
+                self.synth_lam(args, range.as_deref(), body)
             },
             RawExpr::Application { exp, args } => {
                 let rator: Typed<Expr> = self.synth(exp)?;
@@ -193,10 +194,11 @@ impl TypeChecker for Ctx {
     }
 
     fn check(&mut self, e: &Spanned<RawExpr>, t: &Val) -> Result<Expr, LofyError> {
-        /* Only RawExpr::Match and RawExpr::Pair are checked. Everything else is synthesized. */
         match &**e {
             RawExpr::Match { .. } => return self.check_match(e, t),
             RawExpr::Pair { .. } => return self.check_pair(e, t),
+            /* This branch ensures that the body of the let expression is also checked */
+            RawExpr::Let { .. } => return self.check_let_expr(e, t),
             _ => {}
         }
 
@@ -259,7 +261,7 @@ impl TypeChecker for Ctx {
 }
 
 impl Ctx {
-    fn synth_vec(&mut self, items: &Vec<Spanned<RawExpr>>) -> Result<Typed<Expr>, LofyError> {
+    fn synth_vec(&mut self, items: &[Spanned<RawExpr>]) -> Result<Typed<Expr>, LofyError> {
         if items.is_empty() {
             panic!("Parser should not accept empty vector")
         };
@@ -312,7 +314,7 @@ impl Ctx {
         })
     }
 
-     fn synth_list(&mut self, items: &Vec<Spanned<RawExpr>>) -> Result<Typed<Expr>, LofyError> {
+     fn synth_list(&mut self, items: &[Spanned<RawExpr>]) -> Result<Typed<Expr>, LofyError> {
         if items.is_empty() {
             panic!("Parser should not accept empty list")
         };
@@ -464,6 +466,25 @@ impl Ctx {
         ))
     }
 
+    /// Elaborates the local let declaration. Then elaborates the body of the let expression,
+    /// by checking it against `t`.
+    fn check_let_expr(&mut self, e: &Spanned<RawExpr>, t: &Val) -> Result<Expr, LofyError> {
+        let RawExpr::Let { bind, exp } = e.deref() else {
+            unreachable!();
+        };
+        let Typed { typ: def_typ, inner: def_out  } = self.synth_let_decl(&bind.inner, e.span)?;
+        let bind_val = def_out.eval(self.as_env());
+        let bind_typ = def_typ.eval(self.as_env());
+
+        let body_out = self.with_scope(|ctx| -> Result<_, LofyError> {
+            ctx.define(&bind.name, bind_val.clone(), bind_typ.clone())?;
+            ctx.check(exp, t)
+        })?;
+
+        let let_expr = Expr::Let { bind: Box::new(def_out), body: Box::new(body_out) };
+        Ok(let_expr)
+    }
+
     fn synth_pi_type(
             &mut self,
             args: &Vec<Spanned<AnonArg>>,
@@ -522,7 +543,9 @@ impl Ctx {
     }
 
     /// Helper function to implement let expressions and let declarations
-    pub fn synth_let(&mut self, decl: &LetDecl, _span: SimpleSpan) -> Result<Typed<Expr>, LofyError> {
+    /// Elaborates the definition (rhs) of a let declaration.
+    /// Prioritizes checking if annotation available.
+    pub fn synth_let_decl(&mut self, decl: &LetDecl, _span: SimpleSpan) -> Result<Typed<Expr>, LofyError> {
         let LetDecl { name: _, typ, def } = decl;
         
         if let Some(typ_hint) = typ {

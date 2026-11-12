@@ -30,3 +30,14 @@ fun vrepeat(E: Type, e: E, n: Nat) -> Vec(E, n) {
         }
     }
 }
+
+// Left-fold the vector using f
+fun vfold(E: Type, n: Nat, vn: Vec(E, n), f: Fun(E, E, E), base: E) -> E {
+    match vn {
+        vnil => base,
+        vcons(e: E, k: Nat, vk: Vec(E, k)) => {
+            let kfold = vfold(E, k, vk, f, base);
+            f(e, kfold)
+        }
+    }
+}

@@ -1,0 +1,30 @@
+data Eq(T: Type)[T, T] {
+    same(a: T) -> Eq(T, a, a)
+}
+
+fun cong(
+    T: Type, U: Type, 
+    f: Fun(T, U), 
+    x: T, y: T,
+    e: Eq(T, x, y)
+) -> Eq(U, f(x), f(y)) {
+    match e {
+        same(a) => {
+            same(U, f(a))
+        }
+    }
+}
+
+fun replace(
+    E: Type,
+    x: E, y: E,
+    eq: Eq(E, x, y),
+    mot: Fun(E, Type),
+    base: mot(x)
+) -> mot(y) {
+    match eq {
+        same(a) => {
+            base
+        }
+    }
+}
