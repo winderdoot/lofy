@@ -46,6 +46,18 @@ fn main() -> Result<()> {
 }
 
 fn load_lofy_lib(ctx: &mut Ctx) {
+    let data = include_str!("../lofy_lib/data.lofy");
+    eval_prog(data, ctx, "lofy_lib/data.lofy");
+
+    let bool = include_str!("../lofy_lib/bool.lofy");
+    eval_prog(bool, ctx, "lofy_lib/bool.lofy");
+
+    let never = include_str!("../lofy_lib/never.lofy");
+    eval_prog(never, ctx, "lofy_lib/never.lofy");
+
+    let eq = include_str!("../lofy_lib/eq.lofy");
+    eval_prog(eq, ctx, "lofy_lib/eq.lofy");
+
     let list = include_str!("../lofy_lib/list.lofy");
     eval_prog(list, ctx, "lofy_lib/list.lofy");
 
@@ -58,8 +70,8 @@ fn load_lofy_lib(ctx: &mut Ctx) {
     let pair = include_str!("../lofy_lib/pair.lofy");
     eval_prog(pair, ctx, "lofy_lib/pair.lofy");
 
-    let eq = include_str!("../lofy_lib/eq.lofy");
-    eval_prog(eq, ctx, "lofy_lib/eq.lofy");
+    let nat_proofs = include_str!("../lofy_lib/nat_proofs.lofy");
+    eval_prog(nat_proofs, ctx, "lofy_lib/nat_proofs.lofy");
 }
 
 fn interactive_mode() -> Result<()> {

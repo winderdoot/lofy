@@ -1,7 +1,3 @@
-data Pair(X: Type, f: Fun(X, Type)) {
-    pair(x: X, f(x))
-}
-
 fun fst(X: Type, f: Fun(X, Type), p: Pair(X, f)) -> X {
     match p {
         pair(x, y) => x

@@ -1,6 +1,44 @@
-data Vec(E: Type)[Nat] {
-    vnil -> Vec(E, Z),
-    vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n))
+fun vhead(E: Type, n: Nat, v: Vec(E, S(n))) -> E {
+    match v {
+        vnil => never!,
+        vcons(e, k, vk) => e
+    }
+}
+
+fun vtail(E: Type, n: Nat, v: Vec(E, S(n))) -> Vec(E, n) {
+    match v {
+        vnil => never!,
+        vcons(e, k, vk) => vk
+    }
+}
+
+fun vmap(A: Type, B: Type, f: Fun(A, B), n: Nat, v: Vec(A, n)) -> Vec(B, n) {
+    match v {
+        vnil => vnil(B),
+        vcons(a, k, vk: Vec(A, k)) => {
+            let b = f(a);
+            let vbk: Vec(B, k) = vmap(A, B, f, k, vk);
+            vcons(B, b, k, vbk)
+        }
+    }
+}
+
+fun vzip(
+    A: Type, B: Type,
+    n: Nat, va: Vec(A, n), vb: Vec(B, n)
+) -> Vec(NPair(A, B), n) {
+    match va {
+        vnil => vnil(NPair(A, B)),
+        vcons(a, ka, vka) => {
+            match vb {
+                vnil => never!,
+                vcons(b, kb, vkb) => {
+                    let rest: Vec(NPair(A, B), ka) = vzip(A, B, ka, vka, vkb);
+                    vcons(NPair(A, B), (a, b), ka, rest)
+                }
+            }
+        }
+    }
 }
 
 // Vector concatenation

@@ -1,5 +1,0 @@
-data List(E: Type) { nil, cons(e: E, es: List(E)) }
-data Nat { Z, S(n : Nat) }
-data Vec(E: Type)[Nat] { vnil -> Vec(E, Z), vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n)) }
-data Bool { true, false }
-data Pair(X: Type, f: Fun(X, Type)) { pair(x: X, f(x)) }

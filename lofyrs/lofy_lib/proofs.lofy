@@ -1,6 +1,0 @@
-// "S(n) is never equal to Z"
-fun s_not_eq_z(n: Nat, e: Eq(Nat, S(n), Z)) -> Never {
-    match e { 
-        same(a) => never!
-    }
-}

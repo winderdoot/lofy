@@ -172,12 +172,17 @@ impl TypeChecker for Ctx {
     }
 
     fn is_subtype(&mut self, t1: &Val, t2: &Val) -> bool {
+        /* IMPORTANT: To compare values we need to read them back, because Valkind
+         * contains implementation details that prevent from properly judging if two expressions
+         * are structurally the same. We need to first eval, then read_back, then compare. */
         match (t1.as_ref(), t2.as_ref()) {
             /* Universe cumulativity */
             (ValKind::Universe(i), ValKind::Universe(j)) => *i <= *j,
             (ValKind::PiType { domain: d1, domain_uni: _, range: r1 }, ValKind::PiType { domain: d2, domain_uni: _, range: r2 }) => {
                 /* Check that domains are the same */
-                if *d1 != *d2 {
+                let d1_expr = d1.read_back_type(self);
+                let d2_expr = d2.read_back_type(self);
+                if d1_expr != d2_expr {
                     return false;
                 }
                 /* 2. Once the argument is introduced, check that r1 is subtype of r2 */
@@ -188,8 +193,12 @@ impl TypeChecker for Ctx {
                     ctx.is_subtype(&r1_val, &r2_val)
                 })
             },
-            /* In all other cases, normal forms need to be the same */
-            (t1, t2) => *t1 == *t2
+            /* In all other cases, normal forms of the expressions need to be the same */
+            (_, _) => {
+                let t1_expr = t1.read_back_type(self);
+                let t2_expr = t2.read_back_type(self);
+                t1_expr == t2_expr
+            }
         }
     }
 
