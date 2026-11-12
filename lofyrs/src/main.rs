@@ -1,6 +1,5 @@
 #![doc = include_str!("../docs/index.md")]
 
-use std::{env};
 use anyhow::{Context, Result};
 use ariadne::Source;
 use clap::Parser;
@@ -97,8 +96,7 @@ fn interactive_mode() -> Result<()> {
                 if line == "exit" {
                     return Ok(());
                 }
-                else if line.starts_with("import ") {
-                    let file_name = &line["import ".len()..];
+                else if let Some(file_name) = line.strip_prefix("import ") {
                     let path = format!("lofy_lib/{file_name}.lofy");
                     let src = match std::fs::read_to_string(&path) {
                         Ok(src) => src,

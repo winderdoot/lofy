@@ -1,7 +1,6 @@
 use test_case::test_case;
 use lofyrs::{
-    elaborator::context::Ctx,
-    errors::{lofy::LofyError, r#type::TypeError},
+    elaborator::context::Ctx
 };
 
 const PRELUDE: &str = "data Nat { Z, S(n : Nat) }
