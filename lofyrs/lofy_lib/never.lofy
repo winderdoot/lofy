@@ -1,0 +1,8 @@
+// Absurd type with no values
+data Never {}
+
+fun ind_never(T: Type, e: Never) -> T {
+    match e {
+        // This type checks to T
+    }
+}

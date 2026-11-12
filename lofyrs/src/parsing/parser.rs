@@ -64,16 +64,20 @@ use ast::*;
 
 type MyExtra<'a, 'b> = extra::Full<Rich<'a, char>, SimpleState<&'b mut Interner>, ()>;
 
+#[allow(dead_code)]
 /// Type alias for `.boxed()` parsers
 pub type MyBoxed<'src, 'b, O> =
     Boxed<'src, 'b, &'src str, O, MyExtra<'src, 'b>>;
 
+#[allow(dead_code)]
 /// Type alias for `recursive(|exp: MyRecursive<...>| ...)`
 pub type MyRecursive<'src, 'b, O> = Recursive<
     dyn Parser<'src, &'src str, O, MyExtra<'src, 'b>> + 'b,
 >;
 
+#[allow(dead_code)]
 pub type BoxedExpr<'src, 'b> = MyBoxed<'src, 'b, Spanned<RawExpr>>;
+#[allow(dead_code)]
 pub type RecursiveExpr<'src, 'b> = MyRecursive<'src, 'b, Spanned<RawExpr>>;
 
 fn filler<'src, 'b>() -> impl Parser<'src, &'src str, (), MyExtra<'src, 'b>> + Clone {

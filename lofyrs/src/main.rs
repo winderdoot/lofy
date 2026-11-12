@@ -1,7 +1,6 @@
 #![doc = include_str!("../docs/index.md")]
 
-use std::io::{self, Write};
-
+use std::{env};
 use anyhow::{Context, Result};
 use ariadne::Source;
 use clap::Parser;
@@ -47,12 +46,10 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn print_prompt() {
-    print!("\x1b[1;36m>> \x1b[0m");
-    io::stdout().flush().unwrap();
-}
-
 fn load_lofy_lib(ctx: &mut Ctx) {
+    let list = include_str!("../lofy_lib/list.lofy");
+    eval_prog(list, ctx, "lofy_lib/list.lofy");
+
     let peano = include_str!("../lofy_lib/peano.lofy");
     eval_prog(peano, ctx, "lofy_lib/peano.lofy");
 
@@ -61,6 +58,9 @@ fn load_lofy_lib(ctx: &mut Ctx) {
 
     let pair = include_str!("../lofy_lib/pair.lofy");
     eval_prog(pair, ctx, "lofy_lib/pair.lofy");
+
+    let eq = include_str!("../lofy_lib/eq.lofy");
+    eval_prog(eq, ctx, "lofy_lib/eq.lofy");
 }
 
 fn interactive_mode() -> Result<()> {
@@ -77,7 +77,7 @@ fn interactive_mode() -> Result<()> {
 —————————————————————————";
 
     println!("{}", lofy);
-    print_prompt();
+    // print_prompt();
     
     let mut ctx = Ctx::default();
     load_lofy_lib(&mut ctx);
@@ -96,6 +96,19 @@ fn interactive_mode() -> Result<()> {
             Ok(line) => {
                 if line == "exit" {
                     return Ok(());
+                }
+                else if line.starts_with("import ") {
+                    let file_name = &line["import ".len()..];
+                    let path = format!("lofy_lib/{file_name}.lofy");
+                    let src = match std::fs::read_to_string(&path) {
+                        Ok(src) => src,
+                        Err(_) => {
+                            println!("Failed to open '{path}'");
+                            continue;
+                        }
+                    };
+                    eval_prog(&src, &mut ctx, &path);
+                    continue;
                 }
 
                 eval_prog(&line, &mut ctx, file_name);

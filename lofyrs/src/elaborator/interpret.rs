@@ -13,7 +13,7 @@ use crate::parsing::{ast::*};
 /// Parsing language elements
 impl Ctx {
     fn interpret_let_decl(&mut self, decl: &LetDecl, span: SimpleSpan) -> Result<(), LofyError> {
-        let Typed { typ: typ_out, inner: def_out  } = self.synth_let(decl, span)?;
+        let Typed { typ: typ_out, inner: def_out  } = self.synth_let_decl(decl, span)?;
         let env = self.as_env();
         let bind_val = def_out.eval(env);
         let bind_typ = typ_out.eval(env);
