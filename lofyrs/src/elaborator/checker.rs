@@ -10,7 +10,6 @@ use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::evaluation::eval::Elim;
 use crate::elaborator::evaluation::neut::{NeutKind};
 use crate::elaborator::evaluation::value::ValKind;
-use crate::elaborator::matching::{Occurrence, occurs_in};
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::recursion::arg_rel::ArgRel;
 use crate::elaborator::recursion::call_matrix::CallMtrx;
@@ -818,16 +817,31 @@ fn app_with_collector(
         for (i, og_arg) in normalized_og_args.iter().enumerate() {
             if arg == *og_arg {
                 mtrx[(i, j)] = ArgRel::Eq;
-            } else if let ValKind::Neut { neut, typ: _ } = arg.as_ref()
-            && let NeutKind::Level(lvl) = neut.as_ref() 
-            && let Occurrence::Constructor = occurs_in(ctx, *lvl, og_arg) {
+            } else if is_subterm(ctx, &arg, og_arg) {
+                /* is_subterm returns true, if arg == og_arg, however as we checked that equality
+                * earlier, the only remaining possibility is arg < og_arg */
                 mtrx[(i, j)] = ArgRel::Lt;
-            }
-            
+            } 
         }
     }
 
     ctx.collector.as_mut().unwrap().add_matrix(mtrx);
 
     Ok(())
+}
+
+fn is_subterm(ctx: &Ctx, v: &Val, of: &Val) -> bool {
+    if v == of {
+        true
+    } else if let ValKind::Neut { neut, typ: _ } = of.as_ref() 
+    && let NeutKind::App { fun, args } = neut.as_ref()
+    && let NeutKind::Global(g) = fun.as_ref() {
+        let Some(ctr) = &ctx.globals.constructors.get(g) else {
+            return false;
+        };
+        args[args.len() - ctr.num_fields..].iter()
+        .any(|arg| { arg.inner == *v || is_subterm(ctx, v, &arg.inner) })
+    } else {
+        false
+    }
 }
