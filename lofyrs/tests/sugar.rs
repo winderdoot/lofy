@@ -3,12 +3,6 @@ use lofyrs::{
     elaborator::context::Ctx
 };
 
-const PRELUDE: &str = "data Nat { Z, S(n : Nat) }
-                       data Vec(E: Type)[Nat] { vnil -> Vec(E, Z), vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n)) }
-                       data List(E: Type) { nil, cons(e: E, es: List(E)) -> List(E) }
-                       data Bool { true, false }
-                       data Pair(X: Type, f: Fun(X, Type)) { pair(x: X, f(x)) }";
-
 #[test_case(
     "vec![0]",
     "vcons(Nat, 0, 0, vnil(Nat)): Vec(Nat, 1)"
@@ -66,7 +60,7 @@ const PRELUDE: &str = "data Nat { Z, S(n : Nat) }
 )]
 pub fn program_output_matches(prog: &str, expected: &str) {
     let mut ctx = Ctx::default();
-    ctx.load_str(PRELUDE).unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     let outputs = ctx.eval_str(prog).unwrap();
     assert_eq!(outputs.len(), 1);
     assert_eq!(outputs[0], expected);
@@ -106,7 +100,7 @@ pub fn program_output_matches(prog: &str, expected: &str) {
 )]
 pub fn program_fails(prog: &str) {
     let mut ctx = Ctx::default();
-    ctx.load_str(PRELUDE).unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     if let Ok(_) = ctx.eval_str(prog) {
         panic!()
     }
@@ -144,7 +138,7 @@ pub fn program_fails(prog: &str) {
 )]
 pub fn pair_program_output_matches(prog: &str, expected: &str) {
     let mut ctx = Ctx::default();
-    ctx.load_str(PRELUDE).unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     let outputs = ctx.eval_str(prog).unwrap();
     assert_eq!(outputs.len(), 1);
     assert_eq!(outputs[0], expected);
@@ -184,7 +178,7 @@ pub fn pair_program_output_matches(prog: &str, expected: &str) {
 )]
 pub fn pair_program_fails(prog: &str) {
     let mut ctx = Ctx::default();
-    ctx.load_str(PRELUDE).unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     if let Ok(_) = ctx.eval_str(prog) {
         panic!()
     }

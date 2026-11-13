@@ -13,6 +13,7 @@ use crate::errors::lofy::LofyError;
 use crate::errors::semantic::SemanticError;
 use crate::parsing::{ast::*};
 use crate::elaborator::evaluation::{value::*};
+use crate::lofy_modules::module_loader::ModuleLoader;
 
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub enum LofyBuiltin {
@@ -56,7 +57,9 @@ pub struct Ctx {
     /// Stored information about global symbols
     pub globals: Globals,
     /// Interner
-    pub interner: Interner
+    pub interner: Interner,
+    /// Tracks loaded modules
+    pub module_loader: ModuleLoader,
 }
 
 impl Default for Ctx {
@@ -70,6 +73,7 @@ impl Default for Ctx {
             builtin_to_sym: Default::default(), 
             interner: Interner::default(),
             used_fresh: 0,
+            module_loader: ModuleLoader::default(),
         };
 
         ctx.insert_builtins();

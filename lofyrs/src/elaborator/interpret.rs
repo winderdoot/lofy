@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::elaborator::context::Ctx;
 use crate::elaborator::core_ast::ExprToString;
@@ -8,6 +10,7 @@ use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{checker::*, read_back::{ReadBackVal}};
 use crate::errors::lofy::LofyError;
 use crate::errors::semantic::SemanticError;
+use crate::lofy_modules::module_loader::ModuleLoader;
 use crate::parsing::{ast::*};
 
 /// Parsing language elements
@@ -125,15 +128,8 @@ impl Ctx {
         }
     }
 
-    /// Interpret a [`crate::parsing::ast::RawAst`] program, add all defenitions inside it
-    /// and return all free expressions evaluated and turned into strings.
-    fn eval_program(&mut self, ast: RawAst) -> Result<Vec<String>, LofyError> {
-        let symbols = SymbolTable::from_program(&ast, self)?;
-        
-        self.load_definitions(&symbols)?;
-
-        let (output, errs): (Vec<_>, Vec<_>) = symbols
-            .expressions
+    fn eval_expressions(&mut self, expressions: Vec<Spanned<&RawExpr>>) -> Result<Vec<String>, LofyError> {
+        let (output, errs): (Vec<_>, Vec<_>) = expressions
             .into_iter()
             .map(|e| {
                 /* This is sad. Fix this? (;_;) */
@@ -163,19 +159,66 @@ impl Ctx {
         }
     }
 
-    /// Loads a program from a file
-    pub fn load_file(&mut self, path: &str) -> Result<(), LofyError> {
-        let prog = std::fs::read_to_string(path)?;
-        let ast = RawAst::from_source(&prog, self)?;
+    /// Interpret a [`crate::parsing::ast::RawAst`] program, add all defenitions inside it
+    /// and return all free expressions evaluated and turned into strings.
+    fn eval_program(&mut self, ast: RawAst) -> Result<Vec<String>, LofyError> {
         let symbols = SymbolTable::from_program(&ast, self)?;
-        self.load_definitions(&symbols)
+        self.load_definitions(&symbols)?;
+        self.eval_expressions(symbols.expressions)
     }
 
-    /// Loads and evaluates a program from a file
-    pub fn eval_file(&mut self, path: &str) -> Result<Vec<String>, LofyError> {
-        let prog = std::fs::read_to_string(path)?;
+    fn load_imports(&mut self, abs_path: &str, imports: &[Spanned<String>]) -> Result<(), LofyError> {
+        let base = Path::new(abs_path);
+        for import in imports {
+            let abs_import = ModuleLoader::resolve_path(Some(base), &import.inner)?;
+            if self.module_loader.is_loaded(&abs_import) {
+                continue;
+            }
+            self.module_loader
+                .add_dependency(abs_path.to_string(), abs_import.clone())?;
+            self.load_file_abs(&abs_import)?;
+        }
+        Ok(())
+    }
+
+    fn load_file_abs(&mut self, abs_path: &str) -> Result<(), LofyError> {
+        if self.module_loader.is_loaded(abs_path) {
+            return Ok(());
+        }
+        self.module_loader.add_vertex(abs_path.to_string());
+
+        let prog = std::fs::read_to_string(abs_path)?;
         let ast = RawAst::from_source(&prog, self)?;
-        self.eval_program(ast)
+        let symbols = SymbolTable::from_program(&ast, self)?;
+
+        self.load_imports(abs_path, &symbols.imports)?;
+        self.load_definitions(&symbols)?;
+        self.module_loader.mark_loaded(abs_path.to_string());
+        Ok(())
+    }
+
+    /// Loads a program from a file, recursively resolving its `import` statements.
+    pub fn load_file(&mut self, path: &str) -> Result<(), LofyError> {
+        let abs_path = ModuleLoader::resolve_path(None, path)?;
+        self.load_file_abs(&abs_path)
+    }
+
+    /// Loads and evaluates a program from a file, recursively resolving its `import` statements.
+    pub fn eval_file(&mut self, path: &str) -> Result<Vec<String>, LofyError> {
+        let canonical = ModuleLoader::resolve_path(None, path)?;
+        if self.module_loader.is_loaded(&canonical) {
+            return Ok(vec![]);
+        }
+        self.module_loader.add_vertex(canonical.clone());
+
+        let prog = std::fs::read_to_string(&canonical)?;
+        let ast = RawAst::from_source(&prog, self)?;
+        let symbols = SymbolTable::from_program(&ast, self)?;
+
+        self.load_imports(&canonical, &symbols.imports)?;
+        self.load_definitions(&symbols)?;
+        self.module_loader.mark_loaded(canonical);
+        self.eval_expressions(symbols.expressions)
     }
 
     /// Loads a program from a string slice

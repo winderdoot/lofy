@@ -61,7 +61,8 @@ pub enum RawItem {
     Data(DataDecl),
     Fun(FunDecl),
     Let(LetDecl),
-    Expr(RawExpr)
+    Expr(RawExpr),
+    Import(Spanned<String>)
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]

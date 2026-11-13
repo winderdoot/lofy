@@ -3,6 +3,7 @@ use std::io;
 use thiserror::Error;
 
 use crate::errors::{
+    module::ModuleError,
     parsing::ParsingError,
     semantic::SemanticError,
     r#type::TypeError,
@@ -13,6 +14,8 @@ use crate::errors::{
 pub enum LofyError {
     #[error("IO error: {0}")]
     IO(#[from] io::Error),
+    #[error("Module error: {0}")]
+    Module(#[from] ModuleError),
     #[error("Parsing error: {0}")]
     Parsing(#[from] ParsingError),
     #[error("Semantic error: {0}")]

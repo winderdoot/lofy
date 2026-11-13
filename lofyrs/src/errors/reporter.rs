@@ -124,6 +124,7 @@ fn get_spans_from_err(err: &LofyError) -> Option<Vec<SimpleSpan>> {
         LofyError::Semantic(semantic_error) => get_spans_from_semantic(semantic_error),
         LofyError::Type(type_error) => Some(get_span_from_type(type_error)),
         LofyError::Value(value_error) => Some(get_span_from_value(value_error)),
+        LofyError::Module(_) => None,
         _ => unreachable!("This error is not handled in 'get_spans_from_errs'"),
     }
 }

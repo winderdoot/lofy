@@ -1,4 +1,4 @@
-use std::collections::{HashMap};
+use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -78,12 +78,12 @@ where
         b.retain(|e| e != from);
     }
 
-    // pub fn has_edge(&self, from: &T, to: &T) -> bool {
-    //     let Some(neighbors) = self.forward.get(from) else {
-    //         return false;
-    //     };
-    //     neighbors.contains(to)
-    // }
+    pub fn has_edge(&self, from: &T, to: &T) -> bool {
+        let Some(neighbors) = self.forward.get(from) else {
+            return false;
+        };
+        neighbors.contains(to)
+    }
 
     // pub fn out_deg(&self, from: &T) -> usize {
     //     self.forward
@@ -183,6 +183,81 @@ where
         }
 
         self.remove_vertex(deleted);        
+    }
+
+    /// Find a cycle with DFS search.
+    /// Returns `Some(cycle)` if found, `None` otherwise.
+    /// The returned `Vec` of vertices does not repeat the first vertex
+    pub fn find_cycle(&self) -> Option<Vec<T>> {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum VisitState {
+            Visiting,
+            Visited,
+        }
+
+        fn dfs<'a, T: PartialEq + Eq + Hash + Clone>(
+            graph: &'a Graph<T>,
+            start: &'a T,
+            states: &mut HashMap<&'a T, VisitState>,
+        ) -> Option<Vec<T>> {
+            let mut from = HashMap::<&'a T, &'a T>::new();
+            let mut stack = Vec::with_capacity(graph.forward.len());
+            /* (vertex, exiting) */
+            stack.push((start, false));
+
+            while let Some((v, exiting)) = stack.pop() {
+                /* If we are exiting the vertex (it's subtree has been explored)
+                 * mark it as visited so that reaching it again does not count as a cycle */
+                if exiting {
+                    states.insert(v, VisitState::Visited);
+                    continue;
+                }
+                /* A vertex could be pushed onto the stack multiple times
+                 * so we check if we already visited it in this subtree. */
+                if states.contains_key(v) {
+                    continue;
+                }
+
+                states.insert(v, VisitState::Visiting);
+                stack.push((v, true));
+
+                /* Every vertex in the graph has a forward key */
+                for u in &graph.forward[v] {
+                    match states.get(u) {
+                        Some(VisitState::Visiting) => {
+                            let mut cycle = Vec::new();
+                            let mut cur = v;
+                            while cur != u {
+                                cycle.push(cur.clone());
+                                cur = from[cur];
+                            }
+                            cycle.push(u.clone());
+                            cycle.reverse();
+                            return Some(cycle);
+                        }
+                        Some(VisitState::Visited) => {}
+                        None => {
+                            from.insert(u, v);
+                            stack.push((u, false));
+                        }
+                    }
+                }
+            }
+
+            None
+        }
+
+        let mut states = HashMap::new();
+
+        for v in self.forward.keys() {
+            if !states.contains_key(v) {
+                if let Some(cycle) = dfs(self, v, &mut states) {
+                    return Some(cycle);
+                }
+            }
+        }
+
+        None
     }
 }
 
@@ -507,5 +582,44 @@ mod test {
         assert_eq!(g.backward[&6], vec![]);
         assert_eq!(g.backward[&7], vec![]);
         assert_eq!(g.backward[&8], vec![]);
+    }
+
+    #[test]
+    fn find_cycle_empty_and_dag() {
+        let empty = Graph::<u32>::new();
+        assert_eq!(empty.find_cycle(), None);
+
+        let mut dag = Graph::<u32>::new();
+        dag.add_edge(1, 2);
+        dag.add_edge(1, 3);
+        dag.add_edge(2, 4);
+        dag.add_edge(3, 4);
+        assert_eq!(dag.find_cycle(), None);
+        // Non-destructive: graph remains intact
+        assert!(dag.has_edge(&1, &2));
+        assert!(dag.has_edge(&3, &4));
+    }
+
+    #[test]
+    fn find_cycle_self_loop() {
+        let mut g = Graph::<u32>::new();
+        g.add_edge(1, 1);
+        assert_eq!(g.find_cycle(), Some(vec![1]));
+    }
+
+    #[test]
+    fn find_cycle_with_tail() {
+        let mut g = Graph::<u32>::new();
+        g.add_edge(1, 2);
+        g.add_edge(2, 3);
+        g.add_edge(3, 4);
+        g.add_edge(4, 2);
+        let cycle = g.find_cycle().expect("cycle should be detected");
+        assert_eq!(cycle.len(), 3);
+        assert!(!cycle.contains(&1));
+        for i in 0..cycle.len() {
+            let next = &cycle[(i + 1) % cycle.len()];
+            assert!(g.has_edge(&cycle[i], next));
+        }
     }
 }

@@ -38,7 +38,7 @@ use lofyrs::elaborator::context::Ctx;
 )]
 pub fn program_output_matches(prog: &str, expected: &str) {
     let mut ctx = Ctx::default();
-    ctx.load_str("data Nat { Z, S(n : Nat) }").unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     let outputs = ctx.eval_str(prog).unwrap();
     assert_eq!(outputs.len(), 1);
     assert_eq!(outputs[0], expected);
