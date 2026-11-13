@@ -83,28 +83,19 @@ mod test {
     }
 
     #[test]
-    fn tmp1() {
+    fn parse_decl_differentiates_ident_and_import() {
         prepare_state!(interner, state);
-
-        let e = "X";
-        let result = expr().parse_with_state(e, &mut state);
+        let e = "import \"x\";";
+        let result = decl().parse_with_state(e, &mut state);
 
         assert!(!result.has_errors());
-        assert!(result.has_output());
-    }
+        assert!(result.has_output());   
 
-    #[test]
-    fn tmp() {
-        prepare_state!(interner, state);
+        let RawItem::Import(x) = &*result.unwrap() else {
+            panic!();
+        };
 
-        let e = "(  x: X  )";
-        let exp = expr();
-        let result = full_arg_list(exp, 1).padded().delimited_by(just("("), just(")")).parse_with_state(e, &mut state);
-
-        println!("{:#?}", result);
-
-        assert!(result.has_output());
-        assert!(!result.has_errors());
+        assert_eq!(&x.inner, "x");
     }
 
     #[test_case("fun_name()"   ; "v1")]

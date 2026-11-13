@@ -1,3 +1,8 @@
+import "data.lofy";
+import "peano.lofy";
+import "eq.lofy";
+import "never.lofy";
+
 fun nadd1_eq_sn(n: Nat) -> Eq(Nat, n + 1, S(n)) {
     match n {
         Z => same(Nat, 1),

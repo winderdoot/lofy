@@ -50,7 +50,8 @@ never         = "never!"
 
 lambda_expr   = "|" , full_args , "|" , [ "->" , expr , ] , let_expr .
 
-decl          = let_bind | data_decl | fun_decl | expr .
+import_decl   = "import" , "\"" , path , "\"" , ";" .
+decl          = import_decl | let_bind | data_decl | fun_decl | expr .
 program       = { decl } .
 
 TODO:
@@ -93,7 +94,7 @@ fn filler<'src, 'b>() -> impl Parser<'src, &'src str, (), MyExtra<'src, 'b>> + C
     .ignored()
 }
 
-const KEYWORDS: [&str; 5] = ["let", "data", "fun", "Fun", "match"];
+const KEYWORDS: [&str; 6] = ["let", "data", "fun", "Fun", "match", "import"];
 
 /* Regular keywords in place of an identifier cause a parser error.
  * 'Type' does not cause an error but instead rejects the 'indet()' pattern and redirects to 'universe()'.
@@ -655,18 +656,38 @@ where
         .map_with(spanned)
 }
 
-pub fn main_program<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawAst>, MyExtra<'src, 'b>> + 'b {
+fn import_decl<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'src, 'b>> {
+    let path_str = none_of("\"\n\r")
+        .repeated()
+        .at_least(1)
+        .collect::<String>()
+        .delimited_by(just('"'), just('"'))
+        .map_with(spanned);
+
+    just("import")
+        .ignore_then(filler())
+        .ignore_then(path_str)
+        .then_ignore(filler())
+        .then_ignore(just(';'))
+        .map(RawItem::Import)
+        .map_with(spanned)
+}
+
+pub fn decl<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawItem>, MyExtra<'src, 'b>> + 'b {
     let exp = expr().boxed();
 
-    let decl = choice((
+    choice((
+        import_decl(),
         let_bind(exp.clone())
             .map(|bind| Spanned { inner: RawItem::Let(bind.inner), span: bind.span }),
         data_decl(),
         fun_decl(),
         exp.map(|e| Spanned { inner: RawItem::Expr(e.inner), span: e.span })
-    )).boxed();
+    ))
+}
 
-    decl
+pub fn main_program<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawAst>, MyExtra<'src, 'b>> + 'b {
+    decl()
         .padded_by(filler())
         .repeated()
         .collect::<Vec<_>>()

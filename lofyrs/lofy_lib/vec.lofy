@@ -1,3 +1,6 @@
+import "data.lofy";
+import "peano.lofy";
+
 fun vhead(E: Type, n: Nat, v: Vec(E, S(n))) -> E {
     match v {
         vnil => never!,

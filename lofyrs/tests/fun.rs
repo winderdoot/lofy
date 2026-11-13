@@ -51,7 +51,7 @@ use lofyrs::elaborator::context::Ctx;
 )]    
 pub fn program_output_matches(prog: &str, expected: &str) {
     let mut ctx = Ctx::default();
-    ctx.load_str("data Nat { Z, S(n : Nat) }").unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     let outputs = ctx.eval_str(prog).unwrap();
     assert_eq!(outputs.len(), 1);
     assert_eq!(outputs[0], expected);
@@ -60,14 +60,14 @@ pub fn program_output_matches(prog: &str, expected: &str) {
 #[test]
 fn rec_fun_typechecks() {
     let mut ctx = Ctx::default();
-    ctx.load_str("data Nat { Z, S(n : Nat) }").unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     ctx.load_str("fun f(n: Nat) -> Nat { f(n) }").unwrap();
 }
 
 #[test]
 fn rec_fun_partial_application() {
     let mut ctx = Ctx::default();
-    ctx.load_str("data Nat { Z, S(n : Nat) }").unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     ctx.load_str("fun f(x: Nat, y: Nat) -> Nat { f(x, y) }").unwrap();
     ctx.load_str("let g = f(Z);").unwrap();
 }
@@ -75,15 +75,14 @@ fn rec_fun_partial_application() {
 #[test]
 fn rec_fun_dependent_arg_order() {
     let mut ctx = Ctx::default();
-    ctx.load_str("data Nat { Z, S(n : Nat) }").unwrap();
-    ctx.load_str("data Vec(E: Type)[Nat] { vnil -> Vec(E, Z) }").unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     ctx.load_str("fun f(n: Nat, v: Vec(Nat, n)) -> Nat { f(n, v) }").unwrap();
 }
 
 #[test]
 fn rec_fun_display() {
     let mut ctx = Ctx::default();
-    ctx.load_str("data Nat { Z, S(n : Nat) }").unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     ctx.load_str("fun f(x: Nat, y: Nat) -> Nat { f(x, y) }").unwrap();
     let outputs = ctx.eval_str("f").unwrap();
     assert_eq!(outputs.len(), 1);
@@ -93,7 +92,7 @@ fn rec_fun_display() {
 #[test]
 fn fun_with_succ() {
     let mut ctx = Ctx::default();
-    ctx.load_str("data Nat { Z, S(n : Nat) }").unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     ctx.load_str("fun f(x: Nat) -> Nat { S(x) }").unwrap();
     let outputs = ctx.eval_str("f").unwrap();
     assert_eq!(outputs.len(), 1);
@@ -103,8 +102,8 @@ fn fun_with_succ() {
 #[test]
 fn eta_equivalence_neutral_and_lambda() {
     let mut ctx = Ctx::default();
-    ctx.load_str("data Nat { Z, S(n : Nat) }
-                  data Eq(T: Type)[T, T] { same(a: T) -> Eq(T, a, a) }").unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
+    ctx.load_file("lofy_lib/eq.lofy").unwrap();
 
     // Neutral global `S` is eta-equivalent to `|x: Nat| -> Nat { S(x) }`
     ctx.load_str("let eta_s: Eq(Fun(Nat, Nat), S, |x: Nat| -> Nat { S(x) }) = same(Fun(Nat, Nat), S);").unwrap();

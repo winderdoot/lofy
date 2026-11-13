@@ -139,7 +139,12 @@ fn file_mode(file: &str) -> Result<()> {
         .context(format!("Failed to open '{}'", file))?;
 
     let mut ctx = Ctx::default();
-    eval_prog(&src_code, &mut ctx, file);
+    let reporter = ErrorReporter::new(file, Source::from(src_code.as_str()));
+
+    match ctx.eval_file(file) {
+        Ok(lines) => if !lines.is_empty() { println!("{}", lines.join("\n")) },
+        Err(err) => reporter.report_error(err),
+    }
 
     Ok(())
 }

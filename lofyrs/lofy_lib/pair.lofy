@@ -1,3 +1,5 @@
+import "data.lofy";
+
 fun fst(X: Type, f: Fun(X, Type), p: Pair(X, f)) -> X {
     match p {
         pair(x, y) => x

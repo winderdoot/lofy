@@ -8,14 +8,7 @@ use lofyrs::parsing::ast::{with_empty_span, RawAst, RawItem};
 
 fn setup_ctx() -> Ctx {
     let mut ctx = Ctx::default();
-    let program = "
-    data Nat { Z, S(n: Nat) }
-    data Bool { true, false }
-    data Vec(E: Type)[Nat] {
-        vnil -> Vec(E, Z),
-        vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n))
-    }";
-    ctx.load_str(program).unwrap();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
     ctx
 }
 

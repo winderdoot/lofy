@@ -208,7 +208,9 @@ pub struct SymbolTable<'a> {
     /* List of expressions to be evaluated after all definitions are checked */
     pub expressions: Vec<Spanned<&'a RawExpr>>,
     /* Set of recursive functions */
-    pub recursive: HashSet<Symbol>
+    pub recursive: HashSet<Symbol>,
+    /* List of imported file paths */
+    pub imports: Vec<Spanned<String>>
 }
 
 /// Helper struct that holds all context used while building the raw symbol table
@@ -399,6 +401,7 @@ impl<'a, 'b> SymbolTable<'a> {
         let mut ctx = SymbolTableCtx::new(ctx);
         let mut order = Vec::<Symbol>::new();
         let mut expressions = Vec::<Spanned<&RawExpr>>::new();
+        let mut imports = Vec::<Spanned<String>>::new();
 
         p.items
             .iter()
@@ -409,6 +412,7 @@ impl<'a, 'b> SymbolTable<'a> {
                     RawItem::Fun(fun_decl) => ctx.process_fun_decl(fun_decl, span),
                     RawItem::Let(let_decl) => ctx.process_let_decl(let_decl, span),
                     RawItem::Expr(expr) => expressions.push(Spanned { inner: expr, span }),
+                    RawItem::Import(path) => imports.push(path.clone()),
                 }
             });
 
@@ -439,7 +443,8 @@ impl<'a, 'b> SymbolTable<'a> {
                 definitions: ctx.def_table,
                 order,
                 expressions,
-                recursive: ctx.recursive
+                recursive: ctx.recursive,
+                imports
             })
         }
     }
