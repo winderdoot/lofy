@@ -76,12 +76,22 @@ impl Ctx {
             Ok((family, constrs))
         })?;
 
-        /* Redefine family */
-        self.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;
-
+        /* Redefine family and introduce constructors */
+        let mut defs = Vec::with_capacity(1 + constrs.len());
+        defs.push((
+            family.base.name,
+            family.base.def.clone(),
+            family.base.typ.clone(),
+        ));
         for constr in &constrs {
-            self.define(&constr.base.name, constr.base.def.clone(), constr.base.typ.clone())?;
+            defs.push((
+                constr.base.name,
+                constr.base.def.clone(),
+                constr.base.typ.clone(),
+            ));
         }
+
+        self.define_many(defs)?;
 
         /* Register family and constructors in globals for future match elaboration */
         self.globals.register_family(family, constrs);
