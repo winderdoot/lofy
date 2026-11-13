@@ -167,6 +167,44 @@ impl Ctx {
         Ok(())
     }
 
+    /// Atomically defines multiple symbols in the current scope.
+    /// Checks all symbols for collisions against the current scope and against
+    /// each other before mutating the context.
+    pub fn define_many(
+        &mut self,
+        defs: Vec<(Spanned<Symbol>, Val, Val)>,
+    ) -> Result<(), LofyError> {
+        let mut seen: HashMap<Symbol, SimpleSpan> = HashMap::with_capacity(defs.len());
+        let curr_map = self.maps.last().unwrap();
+
+        for (sym, _, _) in &defs {
+            if let Some(first_use) = curr_map.get(sym) {
+                return Err(SemanticError::name_collision(
+                    self,
+                    &sym.inner,
+                    Some(first_use.defined_at),
+                    Some(sym.span),
+                )
+                .into());
+            }
+            if let Some(first_span) = seen.insert(sym.inner, sym.span) {
+                return Err(SemanticError::name_collision(
+                    self,
+                    &sym.inner,
+                    Some(first_span),
+                    Some(sym.span),
+                )
+                .into());
+            }
+        }
+
+        for (sym, val, typ) in defs {
+            self.define(&sym, val, typ)?;
+        }
+
+        Ok(())
+    }
+
     /// Define a new symbol with a neutral value. This is most commonly a function argument.
     /// The neutral value is NeutKind::Level(current_depth)
     /// It's current De Brujin index is 0. 

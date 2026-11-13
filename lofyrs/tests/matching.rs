@@ -1,9 +1,12 @@
+use std::assert_matches;
+
 use chumsky::span::Spanned;
 use lofyrs::elaborator::checker::TypeChecker;
 use lofyrs::elaborator::context::Ctx;
 use lofyrs::elaborator::evaluation::eval::Eval;
 use lofyrs::elaborator::evaluation::value::Val;
 use lofyrs::elaborator::matching::{occurs_in, Occurrence};
+use lofyrs::errors::{lofy::LofyError, r#type::TypeError};
 use lofyrs::parsing::ast::{with_empty_span, RawAst, RawItem};
 
 fn setup_ctx() -> Ctx {
@@ -333,15 +336,20 @@ fn test_match_stuck_rec_fun_cannot_unify() {
     ctx.load_file("lofy_lib/peano.lofy").unwrap();
     let program = "
     data EqNat[Nat, Nat] {
-        eq_nat(n: Nat) -> EqNat(n, n)
+        eq_nat_constr(n: Nat) -> EqNat(n, n)
     }
     fun bad(x: Nat, y: Nat, p: EqNat(Z, add(x, y))) -> Nat {
         match p {
-            eq_nat(k) => never!
+            eq_nat_constr(k) => never!
         }
     }
     ";
-    assert!(ctx.load_str(program).is_err());
+    let res = ctx.load_str(program);
+    let Err(LofyError::Many(errs)) = res else {
+        panic!();
+    };
+    assert_eq!(errs.len(), 1);
+    assert_matches!(&errs[0], LofyError::Type(TypeError::CannotUnify { .. }));
 }
 
 #[test]

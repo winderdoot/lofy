@@ -1,7 +1,7 @@
 use lofyrs::{
     common::universe_id::UniId, elaborator::{
         checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr::{self, Universe}, data_types::{Constructor, Family}, evaluation::value::{Val, ValMaker},
-    }, errors::{lofy::LofyError, r#type::TypeError}, parsing::ast::{DataDecl, DataMaker, RawAst, RawExpr, RawItem, with_empty_span},
+    }, errors::{lofy::LofyError, semantic::SemanticError, r#type::TypeError}, parsing::ast::{DataDecl, DataMaker, RawAst, RawExpr, RawItem, with_empty_span},
 };
 
 #[test]
@@ -148,4 +148,26 @@ fn user_data_type_distinguishes_type_from_constructor() {
         ctx.check_type(&unit_val),
         Err(LofyError::Type(TypeError::ExpectedType { .. }))
     ));
+}
+
+#[test]
+fn data_decl_constructor_collision_is_atomic() {
+    let mut ctx = Ctx::default();
+    ctx.load_str("let S = Type;").unwrap();
+    let level_before = ctx.current_level();
+
+    let err = ctx
+        .load_str("data Nat { Z, S(n: Nat) }")
+        .expect_err("constructor S should collide with existing global S");
+    assert!(matches!(
+        err,
+        LofyError::Many(ref errs)
+            if matches!(errs.as_slice(), [LofyError::Semantic(SemanticError::NameCollision { .. })])
+    ));
+
+    assert_eq!(ctx.current_level(), level_before);
+    let nat_sym = ctx.interner.get_or_intern("Nat");
+    let z_sym = ctx.interner.get_or_intern("Z");
+    assert!(ctx.sym_to_ind(nat_sym).is_none());
+    assert!(ctx.sym_to_ind(z_sym).is_none());
 }
