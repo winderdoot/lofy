@@ -7,10 +7,26 @@ pub enum RecursionError {
     IterationLimit {
         span: SimpleSpan,
     },
+    #[error("Couldn't verify termination of recursive function")]
+    VerificationFail {
+        span: SimpleSpan
+    },
+    #[error("Recursive functions can only be used in full application outside of type hints")]
+    InvalidUse {
+        span: SimpleSpan
+    }
 }
 
 impl RecursionError {
     pub fn iteration_limit(span: SimpleSpan) -> Self {
         RecursionError::IterationLimit { span }
+    }
+
+    pub fn verification_fail(span: SimpleSpan) -> Self {
+        RecursionError::VerificationFail { span }
+    }
+
+    pub fn invalid_use(span: SimpleSpan) -> Self {
+        Self::InvalidUse { span }
     }
 }

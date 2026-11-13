@@ -1,6 +1,6 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArgRel {
-    Le,
+    Eq,
     Lt,
     None
 }
@@ -8,7 +8,7 @@ pub enum ArgRel {
 impl ArgRel {
     pub fn compose(x: &Self, y: &Self) -> ArgRel {
         match (x, y) {
-            (ArgRel::Le, ArgRel::Le) => ArgRel::Le,
+            (ArgRel::Eq, ArgRel::Eq) => ArgRel::Eq,
             (_, ArgRel::None) => ArgRel::None,
             (ArgRel::None, _) => ArgRel::None,
             _ => ArgRel::Lt
@@ -21,7 +21,7 @@ impl ArgRel {
             (_, ArgRel::None) => *x,
             (ArgRel::Lt, _) => ArgRel::Lt,
             (_, ArgRel::Lt) => ArgRel::Lt,
-            (ArgRel::Le, ArgRel::Le) => ArgRel::Le,
+            (ArgRel::Eq, ArgRel::Eq) => ArgRel::Eq,
         }
     }
 }
