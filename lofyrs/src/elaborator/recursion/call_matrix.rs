@@ -67,4 +67,8 @@ impl CallMtrx {
 
         res
     }
+
+    pub fn get_order(&self) -> usize {
+        self.order
+    }
 }

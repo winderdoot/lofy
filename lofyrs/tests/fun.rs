@@ -61,14 +61,14 @@ pub fn program_output_matches(prog: &str, expected: &str) {
 fn rec_fun_typechecks() {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/data.lofy").unwrap();
-    ctx.load_str("fun f(n: Nat) -> Nat { f(n) }").unwrap();
+    ctx.load_str("fun f(n: Nat) -> Nat { match n { Z => Z, S(k) => f(k) } }").unwrap();
 }
 
 #[test]
 fn rec_fun_partial_application() {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/data.lofy").unwrap();
-    ctx.load_str("fun f(x: Nat, y: Nat) -> Nat { f(x, y) }").unwrap();
+    ctx.load_str("fun f(x: Nat, y: Nat) -> Nat { match x { Z => Z, S(k) => f(k, y) }  }").unwrap();
     ctx.load_str("let g = f(Z);").unwrap();
 }
 
@@ -76,17 +76,17 @@ fn rec_fun_partial_application() {
 fn rec_fun_dependent_arg_order() {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/data.lofy").unwrap();
-    ctx.load_str("fun f(n: Nat, v: Vec(Nat, n)) -> Nat { f(n, v) }").unwrap();
+    ctx.load_str("fun f(n: Nat, v: Vec(Nat, n)) -> Nat { match v { vnil => Z, vcons(x, k, vk) => f(k, vk) } }").unwrap();
 }
 
 #[test]
 fn rec_fun_display() {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/data.lofy").unwrap();
-    ctx.load_str("fun f(x: Nat, y: Nat) -> Nat { f(x, y) }").unwrap();
+    ctx.load_str("fun f(n: Nat) -> Nat { match n { Z => Z, S(k) => f(k) } }").unwrap();
     let outputs = ctx.eval_str("f").unwrap();
     assert_eq!(outputs.len(), 1);
-    assert_eq!(outputs[0], "|@0, @1| { self(@0, @1) }: Fun(@0: Nat, @1: Nat, Nat)");
+    assert_eq!(outputs[0], "|@0| { match @0 { Z => 0, S(@1) => self(@1)} }: Fun(@0: Nat, Nat)");
 }
 
 #[test]

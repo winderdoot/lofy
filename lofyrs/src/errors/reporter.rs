@@ -3,7 +3,7 @@ use std::{collections::HashMap, io};
 use ariadne::{ColorGenerator, Label, Report, ReportKind, Source};
 use chumsky::{span::SimpleSpan};
 
-use crate::errors::{lofy::LofyError, parsing::ParsingError, semantic::SemanticError, r#type::TypeError, value::ValueError};
+use crate::errors::{lofy::LofyError, parsing::ParsingError, recursion::RecursionError, semantic::SemanticError, r#type::TypeError, value::ValueError};
 
 pub struct ErrorReporter {
     sources: HashMap<String, Source<String>>,
@@ -132,6 +132,14 @@ fn get_span_from_value(err: &ValueError) -> Vec<SimpleSpan> {
     }
 }
 
+fn get_span_from_rec(err: &RecursionError) -> Vec<SimpleSpan> {
+    match err {
+        RecursionError::IterationLimit { span } 
+        | RecursionError::VerificationFail { span } 
+        | RecursionError::InvalidUse { span } => vec![*span],
+    }
+}
+
 fn get_spans_from_err(err: &LofyError) -> Option<Vec<SimpleSpan>> {
     match err {
         LofyError::Parsing(parsing_error) => Some(get_spans_from_parsing(parsing_error)),
@@ -139,6 +147,7 @@ fn get_spans_from_err(err: &LofyError) -> Option<Vec<SimpleSpan>> {
         LofyError::Type(type_error) => Some(get_span_from_type(type_error)),
         LofyError::Value(value_error) => Some(get_span_from_value(value_error)),
         LofyError::Module(_) => None,
+        LofyError::Recursion(rec_error) => Some(get_span_from_rec(rec_error)),
         _ => unreachable!("This error is not handled in 'get_spans_from_errs'"),
     }
 }

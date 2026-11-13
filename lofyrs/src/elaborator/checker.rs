@@ -8,10 +8,16 @@ use crate::common::universe_id::UniId;
 use crate::elaborator::context::LofyBuiltin;
 use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::evaluation::eval::Elim;
-use crate::elaborator::evaluation::neut::NeutKind;
+use crate::elaborator::evaluation::neut::{NeutKind};
 use crate::elaborator::evaluation::value::ValKind;
+use crate::elaborator::matching::{Occurrence, occurs_in};
 use crate::elaborator::read_back::ReadBackType;
+use crate::elaborator::recursion::arg_rel::ArgRel;
+use crate::elaborator::recursion::call_matrix::CallMtrx;
+use crate::elaborator::recursion::collector::Collector;
+use crate::elaborator::recursion::end_check::{check_termination};
 use crate::errors::lofy::LofyError;
+use crate::errors::recursion::RecursionError;
 use crate::errors::semantic::SemanticError;
 use crate::errors::r#type::TypeError;
 use crate::errors::value::ValueError;
@@ -137,16 +143,20 @@ impl TypeChecker for Ctx {
                 let rator: Typed<Expr> = self.synth(exp)?;
                 let mut rator_type = rator.typ.inner.eval(self.as_env());
                 let mut elab_args = Vec::with_capacity(args.len());
+                let mut evaled_args = Vec::with_capacity(args.len());
+                let mut evaled_args_types = Vec::with_capacity(args.len());
 
                 self.check_lam_app_arg_num(&rator, exp.span, args.len())?;
 
                 for arg in args.iter() {
                     match rator_type.as_ref() {
                         ValKind::PiType { domain, domain_uni: _ , range } => {
+                            evaled_args_types.push(domain.clone());
                             let elab_arg = self.check(arg, domain)?;
                             elab_args.push(elab_arg.clone());
                             let eval_arg = elab_arg.eval(self.as_env());
-                            rator_type = range.apply(&[eval_arg]);
+                            rator_type = range.apply(slice::from_ref(&eval_arg));
+                            evaled_args.push(eval_arg);
                         }
                         _ => {
                             let found_typ = rator_type.read_back_type(self).inner;
@@ -156,6 +166,10 @@ impl TypeChecker for Ctx {
                 }
 
                 let final_type = rator_type.read_back_type(self);
+
+                if self.collector.is_some() {
+                    app_with_collector(self, &evaled_args, &evaled_args_types, &rator.inner, exp.span)?;
+                }
 
                 let inner = Expr::App { exp: Box::new(rator.inner), args: elab_args };
                 Ok(Typed::with_type(inner, final_type))
@@ -654,6 +668,7 @@ impl Ctx {
         range: &Spanned<RawExpr>,
         body: &Spanned<RawExpr>
     ) -> Result<Typed<Expr>, LofyError> {
+        debug_assert!(self.collector.is_none());
         let def_level = self.current_level();
 
         /* First gather all arguments and check range so we can calculate function type */
@@ -679,12 +694,16 @@ impl Ctx {
         // This version of range will not be correct later
         std::mem::drop(out_range);
 
+        self.collector = Some(Collector::new(
+            self.current_level(), 
+            (0..args.len()).map(|x| { x + 1 + self.current_level() }).collect()
+        ));
         /* Now introduce it in a scope, introduce all arguments again.
-         * Note that the function is introduced into scope before each argument.
-         * This reflects the arg order in RecLambda */
-        let out_body = self.with_scope(|ctx| -> Result<_, LofyError> {
+        * Note that the function is introduced into scope before each argument.
+        * This reflects the arg order in RecLambda */
+        let out_body = match self.with_scope(|ctx| -> Result<_, LofyError> {
+            
             ctx.define_neut(name, fun_type.clone())?;
-
             for spanned_arg in args {
                 let Spanned { inner: arg, span: _ } = spanned_arg;
                 let FullArg { name: arg_name, typ: arg_type } = arg;
@@ -692,6 +711,7 @@ impl Ctx {
                 let typ_val = out_type.eval(ctx.as_env());
                 ctx.define_neut(arg_name, typ_val.clone())?;
             };
+
             /* First we have to elaborate range again because now the context is different (has f) */
             let out_range = ctx.check_type(range)?;
             /* Now with both  can check the body against the range */
@@ -699,7 +719,17 @@ impl Ctx {
             let body = ctx.check(body, &range_val)?;
             
             Ok(body)
-        })?;
+        }) {
+            Ok(body) => body,
+            Err(err) => {
+                self.collector = None;
+                return Err(err)
+            },
+        };
+        let colllector = self.collector.as_ref().unwrap();
+        let res = check_termination(colllector, name.span);
+        self.collector = None;
+        res?;
 
         let fun_type = fun_type.read_back_type(self);
         let lambda = Expr::RecLambda {
@@ -747,4 +777,57 @@ impl Ctx {
         
         Ok(())
     }
+}
+
+fn app_with_collector(
+    ctx: &mut Ctx,
+    args: &[Val],
+    args_types: &[Val],
+    rator: &Expr,
+    span: SimpleSpan
+) -> Result<(), LofyError> {
+    
+    let Some(collector) = &ctx.collector else {
+        return Ok(())
+    };
+
+    if let Expr::Ind(i) = rator
+    && let ValKind::Neut { ref neut, typ: _ } = *ctx.def(*i).clone()
+    && let NeutKind::Level(lvl) = neut.as_ref()
+    && *lvl == collector.fun_lvl() {} else {
+        return Ok(())
+    }
+
+    let args_lvls = collector.args_lvls().clone();
+    if args_lvls.len() != args.len() {
+        return Err(RecursionError::invalid_use(span).into());
+    }
+
+    let mut normalized_og_args = Vec::new();
+    for lvl in args_lvls {
+        let ind = ctx.current_level() - lvl - 1;
+        let arg_def = ctx.def(ind);
+        let typ = ctx.typ(ind);
+        normalized_og_args.push(ctx.normalize(&arg_def, &typ));
+    }
+
+    let mut mtrx = CallMtrx::new(args.len());
+
+    for (j, (arg, typ)) in args.iter().zip(args_types).enumerate() {
+        let arg = ctx.normalize(arg, typ);
+        for (i, og_arg) in normalized_og_args.iter().enumerate() {
+            if arg == *og_arg {
+                mtrx[(i, j)] = ArgRel::Eq;
+            } else if let ValKind::Neut { neut, typ: _ } = arg.as_ref()
+            && let NeutKind::Level(lvl) = neut.as_ref() 
+            && let Occurrence::Constructor = occurs_in(ctx, *lvl, og_arg) {
+                mtrx[(i, j)] = ArgRel::Lt;
+            }
+            
+        }
+    }
+
+    ctx.collector.as_mut().unwrap().add_matrix(mtrx);
+
+    Ok(())
 }
