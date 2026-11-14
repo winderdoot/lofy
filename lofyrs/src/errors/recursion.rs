@@ -11,7 +11,7 @@ pub enum RecursionError {
     VerificationFail {
         span: SimpleSpan
     },
-    #[error("Recursive functions can only be used in full application outside of type hints")]
+    #[error("Function self-reference can only be used in full application")]
     InvalidUse {
         span: SimpleSpan
     }

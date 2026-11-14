@@ -3,7 +3,7 @@ use std::collections::{HashSet};
 use chumsky::span::SimpleSpan;
 use itertools::Itertools;
 
-use crate::{elaborator::recursion::{call_matrix::CallMtrx, collector::Collector}, errors::{lofy::LofyError, recursion::RecursionError}};
+use crate::{elaborator::recursion::{call_matrix::CallMtrx, collector::MatrixCollector}, errors::{lofy::LofyError, recursion::RecursionError}};
 
 const MAX_COMPOSITIONS: usize = 100;
 
@@ -35,7 +35,7 @@ fn gen_possible_compositions(mtrxs: &Vec<CallMtrx>) -> Option<HashSet<CallMtrx>>
     }
 }
 
-pub fn check_termination(collector: &Collector, span: SimpleSpan) -> Result<(), LofyError> {
+pub fn check_termination(collector: &MatrixCollector, span: SimpleSpan) -> Result<(), LofyError> {
     let mtrxs = match gen_possible_compositions(collector.matrices()) {
         Some(some) => some,
         None => return Err(RecursionError::iteration_limit(span).into()),

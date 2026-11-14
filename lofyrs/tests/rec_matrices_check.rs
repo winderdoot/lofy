@@ -1,5 +1,5 @@
 use chumsky::span::SimpleSpan;
-use lofyrs::elaborator::recursion::{arg_rel::ArgRel::{self, Eq, Lt}, call_matrix::CallMtrx, collector::Collector, end_check::check_termination};
+use lofyrs::elaborator::recursion::{arg_rel::ArgRel::{self, Eq, Lt}, call_matrix::CallMtrx, collector::MatrixCollector, end_check::check_termination};
 use ArgRel::None as rNone;
 use test_case::test_case;
 
@@ -50,7 +50,7 @@ use test_case::test_case;
     ; "ackermann_but_with_failing_call"
 )]
 pub fn matrices_termination_check(matrices: Vec<CallMtrx>, expected: bool) {
-    let mut col = Collector::new(0, vec![0; matrices[0].get_order()]);
+    let mut col = MatrixCollector::new(0, vec![0; matrices[0].get_order()]);
     for mtrx in matrices {
         col.add_matrix(mtrx);
     }

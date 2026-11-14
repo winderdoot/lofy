@@ -13,7 +13,7 @@ use crate::elaborator::evaluation::value::ValKind;
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::recursion::arg_rel::ArgRel;
 use crate::elaborator::recursion::call_matrix::CallMtrx;
-use crate::elaborator::recursion::collector::Collector;
+use crate::elaborator::recursion::collector::MatrixCollector;
 use crate::elaborator::recursion::end_check::{check_termination};
 use crate::errors::lofy::LofyError;
 use crate::errors::recursion::RecursionError;
@@ -109,6 +109,11 @@ impl TypeChecker for Ctx {
                 let Some(ind) = self.sym_to_ind(*symbol) else {
                     return Err(SemanticError::undefined_symbol(self, symbol, Some(e.span)).into())
                 };
+
+                if self.collector.is_some() {
+                    ident_with_collector(self, &ind, e.span)?;
+                }
+
                 let typ_val = self.typ(ind);
                 let typ_out = typ_val.read_back_type(self);
                 let expr_out = self.def(ind).read_back(self, &typ_val);
@@ -139,7 +144,12 @@ impl TypeChecker for Ctx {
                 self.synth_lam(args, range.as_deref(), body)
             },
             RawExpr::Application { exp, args } => {
-                let rator: Typed<Expr> = self.synth(exp)?;
+                if self.collector.is_some() && let RawExpr::Ident(_) = exp.inner { 
+                    self.collector.as_mut().unwrap().inside_app_start(); 
+                }
+                let tmp = self.synth(exp);
+                if self.collector.is_some() { self.collector.as_mut().unwrap().inside_app_stop(); }
+                let rator: Typed<Expr> = tmp?;
                 let mut rator_type = rator.typ.inner.eval(self.as_env());
                 let mut elab_args = Vec::with_capacity(args.len());
                 let mut evaled_args = Vec::with_capacity(args.len());
@@ -693,7 +703,7 @@ impl Ctx {
         // This version of range will not be correct later
         std::mem::drop(out_range);
 
-        self.collector = Some(Collector::new(
+        self.collector = Some(MatrixCollector::new(
             self.current_level(), 
             (0..args.len()).map(|x| { x + 1 + self.current_level() }).collect()
         ));
@@ -725,8 +735,8 @@ impl Ctx {
                 return Err(err)
             },
         };
-        let colllector = self.collector.as_ref().unwrap();
-        let res = check_termination(colllector, name.span);
+        let collector = self.collector.as_ref().unwrap();
+        let res = check_termination(collector, name.span);
         self.collector = None;
         res?;
 
@@ -774,6 +784,19 @@ impl Ctx {
             return Err(TypeError::too_many_arguments(span, args_num).into());
         } 
         
+        Ok(())
+    }
+}
+
+fn ident_with_collector(ctx: &Ctx, ind: &usize, span: SimpleSpan) -> Result<(), LofyError> {
+    if ctx.collector.as_ref().unwrap().is_inside_app() {
+        return Ok(())
+    }
+    if let ValKind::Neut { ref neut, typ: _ } = *ctx.def(*ind).clone()
+    && let NeutKind::Level(lvl) = neut.as_ref()
+    && *lvl == ctx.collector.as_ref().unwrap().fun_lvl() {
+        Err(RecursionError::invalid_use(span).into())
+    } else {
         Ok(())
     }
 }
