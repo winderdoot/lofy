@@ -25,7 +25,7 @@ pub enum LofyError {
     Type(#[from] TypeError),
     #[error("Value error: {0}")]
     Value(#[from] ValueError),
-    #[error("Found multiple errors: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))]
+    #[error("Found multiple errors")]
     Many(Vec<LofyError>),
     #[error("{path}: {err}")]
     InFile {

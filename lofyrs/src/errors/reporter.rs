@@ -111,7 +111,6 @@ fn get_span_from_type(err: &TypeError) -> Vec<SimpleSpan> {
         | TypeError::ExpectedType { span, .. }
         | TypeError::TooManyArguments { span, .. }
         | TypeError::MissingTypeHint { span }
-        | TypeError::InvalidMatchTarget { span, .. }
         | TypeError::ConstructorNotInFamily { span, .. }
         | TypeError::MissingFamilyConstructor { span, .. }
         | TypeError::ExpectedConstructor { span, .. }

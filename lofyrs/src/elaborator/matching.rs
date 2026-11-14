@@ -663,8 +663,23 @@ fn refine_constructors(
 
                 debug_assert_eq!(target_index.typ, ctr_index.typ);
             }
-            let eq = UnificationEq { lhs: target.val.clone(), rhs: ctr_val.clone(), t: target.typ.clone()};
-            eq_queue.push_back(eq);
+
+            /* Push the target equation when the target is a variable (Level) or a
+             * constructor (bare global or constructor app), so impossible branches are detected
+             * and variables are refined.
+             * Skip stuck neutrals (NeutKind::RecFun and NeutKind::Match). */
+            let can_unify_target = match &*target.val {
+                ValKind::Neut { neut, .. } => match neut.as_ref() {
+                    NeutKind::Level(_) | NeutKind::Global(_) => true,
+                    NeutKind::App { fun, .. } => matches!(fun.as_ref(), NeutKind::Global(_)),
+                    _ => false,
+                },
+                _ => false,
+            };
+            if can_unify_target {
+                let eq = UnificationEq { lhs: target.val.clone(), rhs: ctr_val.clone(), t: target.typ.clone() };
+                eq_queue.push_back(eq);
+            }
 
             let branch_span = &branches[ctr_to_branch[ctr_i]].span;
             let unify_result = unify(ctx, eq_queue, *branch_span)?;
@@ -702,15 +717,6 @@ impl Ctx {
         let target_typ_val = Type::new(target_typ_val.clone(), self.expect_uni(&target_typ_val));
 
         let family_info = extract_family(&mut *self, &target_typ_val.inner, target.span)?;
-
-        let ValKind::Neut { neut, .. } = &*target_val else {
-            return Err(TypeError::invalid_match_target(target.span).into());
-        };
-
-        match neut.as_ref() {
-            NeutKind::Level(_) => {},
-            _ => return Err(TypeError::invalid_match_target(target.span).into()),
-        };
 
         /* Validate written branches and map them to data constructors */
         let ctr_to_branch = validate_branches(self, e.span, branches, family_info.global)?;

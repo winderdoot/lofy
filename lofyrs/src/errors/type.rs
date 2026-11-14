@@ -33,10 +33,6 @@ pub enum TypeError {
     MissingTypeHint {
         span: SimpleSpan
     },
-    #[error("Match target must be a variable")]
-    InvalidMatchTarget {
-        span: SimpleSpan
-    },
     #[error("Constructor {ctr} does not belong to the family {fam}")]
     ConstructorNotInFamily {
         span: SimpleSpan,
@@ -122,10 +118,6 @@ impl TypeError {
 
     pub fn missing_type_hint(span: SimpleSpan) -> Self {
         Self::MissingTypeHint { span }
-    }
-
-    pub fn invalid_match_target(span: SimpleSpan) -> Self {
-        Self::InvalidMatchTarget { span }
     }
 
     pub fn constructor_not_in_family(

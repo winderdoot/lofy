@@ -363,3 +363,56 @@ fn test_rec_fun_too_many_args_error() {
     ";
     assert!(ctx.eval_str(program).is_err());
 }
+
+#[test]
+fn test_match_target_bare_constructor() {
+    let mut ctx = setup_ctx();
+    let outputs = ctx.eval_str("
+        let a: Nat = match Z { Z => 42, S(k) => never! };
+        let b: Nat = match true { true => 1, false => never! };
+        a
+        b
+    ").unwrap();
+    assert_eq!(outputs, vec!["42: Nat", "1: Nat"]);
+}
+
+#[test]
+fn test_match_target_constructor_app() {
+    let mut ctx = setup_ctx();
+    let outputs = ctx.eval_str("
+        let a: Nat = match 1 { Z => never!, S(k) => 10 };
+        let b: Nat = match S(S(Z)) { Z => never!, S(k) => k };
+        a
+        b
+    ").unwrap();
+    assert_eq!(outputs, vec!["10: Nat", "1: Nat"]);
+}
+
+#[test]
+fn test_match_target_neutral_app() {
+    let mut ctx = setup_ctx();
+    ctx.load_file("lofy_lib/peano.lofy").unwrap();
+    ctx.load_str("
+        fun apply_match(f: Fun(Nat, Bool), x: Nat) -> Nat {
+            let res: Nat = match f(x) {
+                true => 1,
+                false => 0
+            };
+            res
+        }
+        fun eq_to_nat(x: Nat, y: Nat) -> Nat {
+            let eq = eq_nat(x, y);
+            let res: Nat = match eq {
+                true => 1,
+                false => 0
+            };
+            res
+        }
+    ").unwrap();
+    let outputs = ctx.eval_str("
+        eq_to_nat(2, 2)
+        eq_to_nat(2, 3)
+        apply_match(|n: Nat| -> Bool { eq_nat(n, 0) }, 0)
+    ").unwrap();
+    assert_eq!(outputs, vec!["1: Nat", "0: Nat", "1: Nat"]);
+}

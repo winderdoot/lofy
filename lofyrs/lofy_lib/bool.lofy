@@ -20,3 +20,21 @@ fun or(b1: Bool, b2: Bool) -> Bool {
         false => b2
     }
 }
+
+fun if_then_range(b: Bool, T: Type, F: Type) -> Type {
+    match b {
+        true => T,
+        false => F
+    }
+}
+
+fun if_then(
+    b: Bool,
+    T: Type, F: True,
+    t: T, f: F
+) -> if_then_range(b, T, F) {
+    match b {
+        true => t,
+        false => f
+    }
+}

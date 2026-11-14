@@ -1,6 +1,26 @@
 import "data.lofy";
 import "peano.lofy";
 
+fun eq_vec_nat(n: Nat, v1: Vec(Nat, n), v2: Vec(Nat, n)) -> Bool {
+    match v1 {
+        vnil => true,
+        vcons(e1, k1, vk1) => {
+            let rec: Bool = match v2 {
+                vnil => never!,
+                vcons(e2, k2, vk2) => {
+                    let head_equal = eq_nat(e1, e2);
+                    let res: Bool = match head_equal {
+                        true => eq_vec_nat(k1, vk1, vk2),
+                        false => false
+                    };
+                    res
+                }
+            };
+            rec
+        }
+    }
+}
+
 fun vhead(E: Type, n: Nat, v: Vec(E, S(n))) -> E {
     match v {
         vnil => never!,
@@ -46,6 +66,27 @@ fun vinit(E: Type, n: Nat, v: Vec(E, S(n))) -> Vec(E, n) {
     }
 }
 
+// Add to the end of the vector. Reverse 'cons'
+fun vsnoc(E: Type, n: Nat, v: Vec(E, n), e: E) -> Vec(E, S(n)) {
+    match v {
+        vnil => vec![e],
+        vcons(x, k, vk) => {
+            let rec = vsnoc(E, k, vk, e);
+            vcons(E, x, n, rec)
+        }
+    }
+}
+
+fun vrev(E: Type, n: Nat, v: Vec(E, n)) -> Vec(E, n) {
+    match v {
+        vnil => vnil(E),
+        vcons(e, k, kv) => {
+            let rec = vrev(E, k, kv);
+            vsnoc(E, k, rec, e)
+        }
+    }
+}
+
 fun vmap(A: Type, B: Type, f: Fun(A, B), n: Nat, v: Vec(A, n)) -> Vec(B, n) {
     match v {
         vnil => vnil(B),
@@ -75,7 +116,7 @@ fun vzip(
     }
 }
 
-// Vector concatenation
+// Concatenate vectors
 fun vcat(
     E: Type,
     n: Nat, m: Nat,
