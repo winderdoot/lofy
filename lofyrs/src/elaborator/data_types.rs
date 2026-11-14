@@ -299,49 +299,51 @@ impl Family {
 fn contains_family(
     expr: &Expr,
     family_index: usize,
-    span: SimpleSpan,
+    _span: SimpleSpan,
 ) -> Result<bool, LofyError> {
     match expr {
         Expr::Ind(index) => Ok(*index == family_index),
         Expr::Universe(_) => Ok(false),
         Expr::App { exp, args } => {
-            let mut found = contains_family(exp, family_index, span)?;
+            let mut found = contains_family(exp, family_index, _span)?;
             for arg in args {
-                found |= contains_family(arg, family_index, span)?;
+                found |= contains_family(arg, family_index, _span)?;
             }
             Ok(found)
         },
         Expr::PiType { domain, range } => {
-            let in_domain = contains_family(&domain.inner, family_index, span)?;
-            let in_range = contains_family(&range.inner, family_index + 1, span)?;
+            let in_domain = contains_family(&domain.inner, family_index, _span)?;
+            let in_range = contains_family(&range.inner, family_index + 1, _span)?;
             Ok(in_domain || in_range)
         },
         Expr::Lambda { num_args, body } => {
-            contains_family(body, family_index + num_args, span)
+            contains_family(body, family_index + num_args, _span)
         },
         Expr::Let { bind, body } => {
-            let in_bind = contains_family(bind, family_index, span)?;
-            let in_body = contains_family(body, family_index + 1, span)?;
+            let in_bind = contains_family(bind, family_index, _span)?;
+            let in_body = contains_family(body, family_index + 1, _span)?;
             Ok(in_bind || in_body)
         },
         Expr::Match { target, typ, branches, .. } => {
-            let mut found = contains_family(target, family_index, span)?;
-            found |= contains_family(&typ.inner, family_index, span)?;
+            let mut found = contains_family(target, family_index, _span)?;
+            found |= contains_family(&typ.inner, family_index, _span)?;
             for branch in branches {
                 let mut branch_family_index = family_index;
                 for field_type in &branch.field_types {
-                    found |= contains_family(&field_type.inner, branch_family_index, span)?;
+                    found |= contains_family(&field_type.inner, branch_family_index, _span)?;
                     branch_family_index += 1;
                 }
                 if let Some(body) = &branch.body {
-                    found |= contains_family(&body.inner, branch_family_index, span)?;
-                    found |= contains_family(&body.typ.inner, branch_family_index, span)?;
+                    found |= contains_family(&body.inner, branch_family_index, _span)?;
+                    found |= contains_family(&body.typ.inner, branch_family_index, _span)?;
                 }
             }
             Ok(found)
         },
-        Expr::RecLambda { .. } => {
-            Err(TypeError::UnsupportedRecursiveOccurrence { span }.into())
+        Expr::RecLambda { num_args, typ, body, .. } => {
+            let in_type = contains_family(typ, family_index, _span)?;
+            let in_body = contains_family(body, family_index + 1 + num_args, _span)?;
+            Ok(in_type || in_body)
         },
     }
 }
@@ -362,11 +364,8 @@ fn is_direct_family_application(
             }
             Ok(direct_head && !recursive_argument)
         },
-        Expr::RecLambda { .. } => {
-            Err(TypeError::UnsupportedRecursiveOccurrence { span }.into())
-        },
         Expr::Universe(_) | Expr::PiType { .. } | Expr::Lambda { .. } | Expr::Let { .. }
-        | Expr::Match { .. } => {
+        | Expr::Match { .. } | Expr::RecLambda { .. } => {
             Ok(false)
         },
     }
