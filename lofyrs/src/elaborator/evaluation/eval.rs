@@ -179,7 +179,17 @@ impl Elim for Val {
 
     fn elim_app_tracked(&self, args: Vec<Val>, stuck: &StuckFlag) -> Val {
         match self.as_ref() {
-            ValKind::Lambda(closure) => closure.apply_tracked(&args, stuck),
+            ValKind::Lambda(closure) => {
+                /* Neutral application read back flattens nested applications,
+                 * so a closure may receive more arguments than its own `arg_num`.
+                 * Apply its own parameters first, then forward the remaining arguments. */
+                if args.len() > closure.arg_num {
+                    let (own_args, rest_args) = args.split_at(closure.arg_num);
+                    let res = closure.apply_tracked(own_args, stuck);
+                    return res.elim_app_tracked(rest_args.to_vec(), stuck);
+                }
+                closure.apply_tracked(&args, stuck)
+            },
             ValKind::RecLambda { rec, args: prev_args } => {
                 let mut all_args = Vec::with_capacity(prev_args.len() + args.len());
                 all_args.extend_from_slice(prev_args);
@@ -188,21 +198,33 @@ impl Elim for Val {
                 if all_args.len() < rec.closure.arg_num {
                     return Val::rec_lambda_partial(rec.clone(), Rc::from(all_args));
                 }
-                assert_eq!(all_args.len(), rec.closure.arg_num, "Tried to apply closure with too many arguments!");
+
+                /* Forward excess arguments from flattened curried applications to the result. */
+                let rest_args = if all_args.len() > rec.closure.arg_num {
+                    all_args.split_off(rec.closure.arg_num)
+                } else {
+                    Vec::new()
+                };
 
                 /* Bind the unapplied recursive function as `self`. 
                  * Then apply try to apply the closure. */
                 let bound = rec.closure.bind_front(Val::rec_lambda(rec.clone()));
                 let inner_stuck = Cell::new(false);
                 let result = bound.apply_tracked(&all_args, &inner_stuck);
-                if !inner_stuck.get() {
-                    return result;
-                }
+                let applied = if !inner_stuck.get() {
+                    result
+                } else {
+                    /* Application got stuck on a neutral match. 
+                     * Discard it and return a neutral application instead. */
+                    let (typed_args, range) = type_app_args(&rec.typ, all_args);
+                    Val::neut(Neut::app(Neut::rec_fun(rec.clone()), Rc::from(typed_args)), range)
+                };
 
-                /* Application got stuck on a neutral match. 
-                 * Discard it and return a neutral application instead. */
-                let (typed_args, range) = type_app_args(&rec.typ, all_args);
-                Val::neut(Neut::app(Neut::rec_fun(rec.clone()), Rc::from(typed_args)), range)
+                if rest_args.is_empty() {
+                    applied
+                } else {
+                    applied.elim_app_tracked(rest_args, stuck)
+                }
             },
             ValKind::Neut { typ, neut: fun } => {
                 let (arg_vals, range_val) = type_app_args(typ, args);

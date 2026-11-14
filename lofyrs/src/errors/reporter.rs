@@ -36,8 +36,6 @@ impl ErrorReporter {
             },
             _ => {
                 let spans = get_spans_from_err(&err);
-                println!("spans: {:#?}", spans);
-
                 let msg = err.to_string();
                 self.show_error(file_name, &msg, spans);
             }
