@@ -324,7 +324,23 @@ fn contains_family(
             let in_body = contains_family(body, family_index + 1, span)?;
             Ok(in_bind || in_body)
         },
-        Expr::RecLambda { .. } | Expr::Match { .. } => {
+        Expr::Match { target, typ, branches, .. } => {
+            let mut found = contains_family(target, family_index, span)?;
+            found |= contains_family(&typ.inner, family_index, span)?;
+            for branch in branches {
+                let mut branch_family_index = family_index;
+                for field_type in &branch.field_types {
+                    found |= contains_family(&field_type.inner, branch_family_index, span)?;
+                    branch_family_index += 1;
+                }
+                if let Some(body) = &branch.body {
+                    found |= contains_family(&body.inner, branch_family_index, span)?;
+                    found |= contains_family(&body.typ.inner, branch_family_index, span)?;
+                }
+            }
+            Ok(found)
+        },
+        Expr::RecLambda { .. } => {
             Err(TypeError::UnsupportedRecursiveOccurrence { span }.into())
         },
     }
@@ -346,10 +362,11 @@ fn is_direct_family_application(
             }
             Ok(direct_head && !recursive_argument)
         },
-        Expr::RecLambda { .. } | Expr::Match { .. } => {
+        Expr::RecLambda { .. } => {
             Err(TypeError::UnsupportedRecursiveOccurrence { span }.into())
         },
-        Expr::Universe(_) | Expr::PiType { .. } | Expr::Lambda { .. } | Expr::Let { .. } => {
+        Expr::Universe(_) | Expr::PiType { .. } | Expr::Lambda { .. } | Expr::Let { .. }
+        | Expr::Match { .. } => {
             Ok(false)
         },
     }
