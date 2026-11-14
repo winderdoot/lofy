@@ -9,7 +9,7 @@ use crate::elaborator::data_types::{GlobalId, Globals};
 use crate::elaborator::evaluation::eval::Eval;
 use crate::elaborator::evaluation::neut::{Neut, NeutKind, NeutMaker};
 use crate::elaborator::read_back::{ReadBackType, ReadBackVal};
-use crate::elaborator::recursion::collector::Collector;
+use crate::elaborator::recursion::collector::MatrixCollector;
 use crate::errors::lofy::LofyError;
 use crate::errors::semantic::SemanticError;
 use crate::parsing::{ast::*};
@@ -61,7 +61,7 @@ pub struct Ctx {
     pub interner: Interner,
     /// Tracks loaded modules
     pub module_loader: ModuleLoader,
-    pub collector: Option<Collector>
+    pub collector: Option<MatrixCollector>
 }
 
 impl Default for Ctx {
