@@ -15,39 +15,36 @@ fun vtail(E: Type, n: Nat, v: Vec(E, S(n))) -> Vec(E, n) {
     }
 }
 
-// Constructs a function that returns the last element of a Vec(E, S(n))
-fun vlast_inner(E: Type, n: Nat) -> Fun(Vec(E, S(n)), E) {
-    match n {
-        Z => {
-            |v: Vec(E, S(Z))| -> E { 
-                match v {
-                    vnil => never!,
-                    vcons(e, k, vk) => e
-                }
-            }
-        },
-        S(k) => {
-            let prevf = vlast_inner(E, k);
-            |v: Vec(E, S(S(k)))| -> E {
-                match v {
-                    vnil => never!,
-                    vcons(e, l, vl) => prevf(vl)
-                }
-            }
+// Gets the last element
+fun vlast(E: Type, n: Nat, v: Vec(E, S(n))) -> E {
+    match v {
+        vnil => never!,
+        vcons(e, k, vk) => {
+            let ret: E = match k {
+                Z => e,
+                S(l) => vlast(E, l, vk)
+            };
+            ret
         }
     }
 }
 
-// Gets the last element
-fun vlast(E: Type, n: Nat, v: Vec(E, S(n))) -> E {
-    vlast_inner(E, n)(v)
-}
-
 // Gets everything but the last element
-//fun vinit(E: Type, n: Nat, v: Vec(E, S(n))) -> Vec(E, n) {
-//    ...
-//}
-
+fun vinit(E: Type, n: Nat, v: Vec(E, S(n))) -> Vec(E, n) {
+    match v {
+        vnil => never!,
+        vcons(e, k, vk) => {
+            let ret: Vec(E, k) = match k {
+                Z => vk,
+                S(l) => {
+                    let rest = vinit(E, l, vk);
+                    vcons(E, e, l, rest)
+                }
+            };
+            ret
+        }
+    }
+}
 
 fun vmap(A: Type, B: Type, f: Fun(A, B), n: Nat, v: Vec(A, n)) -> Vec(B, n) {
     match v {

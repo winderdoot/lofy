@@ -114,3 +114,30 @@ fn eta_equivalence_neutral_and_lambda() {
     // Multi-arg lambda is eta-equivalent to nested single-arg lambdas
     ctx.load_str("fun eta_curry(f: Fun(Nat, Nat, Nat)) -> Eq(Fun(Nat, Nat, Nat), |x: Nat, y: Nat| -> Nat { f(x, y) }, |x: Nat| -> Fun(Nat, Nat) { |y: Nat| -> Nat { f(x, y) } }) { same(Fun(Nat, Nat, Nat), f) }").unwrap();
 }
+
+#[test]
+fn rec_fun_returning_fun_curried_eval() {
+    let mut ctx = Ctx::default();
+    ctx.load_file("lofy_lib/data.lofy").unwrap();
+    ctx.load_str("
+        fun f_inner(n: Nat) -> Fun(Nat, Nat) {
+            match n {
+                Z => |x: Nat| -> Nat { x },
+                S(k) => {
+                    let prev = f_inner(k);
+                    |x: Nat| -> Nat { prev(S(x)) }
+                }
+            }
+        }
+        fun f(n: Nat, x: Nat) -> Nat {
+            f_inner(n)(x)
+        }
+    ").unwrap();
+
+    let outputs = ctx.eval_str("f").unwrap();
+    assert_eq!(outputs.len(), 1);
+    let inner_applied = ctx.eval_str("f_inner(S(Z))").unwrap();
+    assert_eq!(inner_applied.len(), 1);
+    let applied = ctx.eval_str("f(S(S(Z)), Z)").unwrap();
+    assert_eq!(applied, vec!["2: Nat"]);
+}
