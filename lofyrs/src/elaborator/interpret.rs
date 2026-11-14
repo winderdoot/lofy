@@ -198,11 +198,13 @@ impl Ctx {
         self.module_loader.add_vertex(abs_path.to_string());
 
         let prog = std::fs::read_to_string(abs_path)?;
-        let ast = RawAst::from_source(&prog, self)?;
-        let symbols = SymbolTable::from_program(&ast, self)?;
+        self.module_loader.add_source(abs_path.to_string(), prog.clone());
+        
+        let ast = RawAst::from_source(&prog, self).map_err(|e| e.in_file(abs_path))?;
+        let symbols = SymbolTable::from_program(&ast, self).map_err(|e| e.in_file(abs_path))?;
 
-        self.load_imports(abs_path, &symbols.imports)?;
-        self.load_definitions(&symbols)?;
+        self.load_imports(abs_path, &symbols.imports).map_err(|e| e.in_file(abs_path))?;
+        self.load_definitions(&symbols).map_err(|e| e.in_file(abs_path))?;
         self.module_loader.mark_loaded(abs_path.to_string());
         Ok(())
     }
@@ -215,20 +217,22 @@ impl Ctx {
 
     /// Loads and evaluates a program from a file, recursively resolving its `import` statements.
     pub fn eval_file(&mut self, path: &str) -> Result<Vec<String>, LofyError> {
-        let canonical = ModuleLoader::resolve_path(None, path)?;
-        if self.module_loader.is_loaded(&canonical) {
+        let abs_path = ModuleLoader::resolve_path(None, path)?;
+        if self.module_loader.is_loaded(&abs_path) {
             return Ok(vec![]);
         }
-        self.module_loader.add_vertex(canonical.clone());
+        self.module_loader.add_vertex(abs_path.clone());
 
-        let prog = std::fs::read_to_string(&canonical)?;
-        let ast = RawAst::from_source(&prog, self)?;
-        let symbols = SymbolTable::from_program(&ast, self)?;
+        let prog = std::fs::read_to_string(&abs_path)?;
+        self.module_loader.add_source(abs_path.clone(), prog.clone());
+        
+        let ast = RawAst::from_source(&prog, self).map_err(|e| e.in_file(&abs_path))?;
+        let symbols = SymbolTable::from_program(&ast, self).map_err(|e| e.in_file(&abs_path))?;
 
-        self.load_imports(&canonical, &symbols.imports)?;
-        self.load_definitions(&symbols)?;
-        self.module_loader.mark_loaded(canonical);
-        self.eval_expressions(symbols.expressions)
+        self.load_imports(&abs_path, &symbols.imports).map_err(|e| e.in_file(&abs_path))?;
+        self.load_definitions(&symbols).map_err(|e| e.in_file(&abs_path))?;
+        self.module_loader.mark_loaded(abs_path.clone());
+        self.eval_expressions(symbols.expressions).map_err(|e| e.in_file(&abs_path))
     }
 
     /// Loads a program from a string slice

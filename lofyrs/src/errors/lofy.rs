@@ -25,5 +25,22 @@ pub enum LofyError {
     #[error("Value error: {0}")]
     Value(#[from] ValueError),
     #[error("Found multiple errors: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))]
-    Many(Vec<LofyError>)
+    Many(Vec<LofyError>),
+    #[error("{path}: {err}")]
+    InFile {
+        path: String,
+        err: Box<LofyError>,
+    }
+}
+
+impl LofyError {
+    pub fn in_file(self, path: impl Into<String>) -> Self {
+        match self {
+            LofyError::InFile { .. } | LofyError::IO(_) | LofyError::Module(_) => self,
+            other => LofyError::InFile {
+                path: path.into(),
+                err: Box::new(other),
+            },
+        }
+    }
 }

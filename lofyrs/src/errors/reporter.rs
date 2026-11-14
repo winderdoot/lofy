@@ -1,63 +1,79 @@
-use std::io;
+use std::{collections::HashMap, io};
 
 use ariadne::{ColorGenerator, Label, Report, ReportKind, Source};
 use chumsky::{span::SimpleSpan};
 
 use crate::errors::{lofy::LofyError, parsing::ParsingError, semantic::SemanticError, r#type::TypeError, value::ValueError};
 
-pub struct ErrorReporter<'a> {
-    file_name: &'a str,
-    source: Source<&'a str>
+pub struct ErrorReporter {
+    sources: HashMap<String, Source<String>>,
 }
 
-impl<'a> ErrorReporter<'a> {
-    pub fn new(file_name: &'a str, source: Source<&'a str>) -> Self {
-        Self { file_name, source }
+impl ErrorReporter {
+    pub fn from_sources(sources: &HashMap<String, String>) -> Self {
+        let sources = sources
+            .iter()
+            .map(|(path, src)| (path.clone(), Source::from(src.clone())))
+            .collect();
+        
+        Self { sources }
     }
 
-    pub fn report_error(&self, err: LofyError) {
+    pub fn from_single(file_name: impl Into<String>, source: impl Into<String>) -> Self {
+        let mut sources = HashMap::new();
+        sources.insert(file_name.into(), Source::from(source.into()));
+        Self { sources }
+    }
+
+    pub fn report_error(&self, err: LofyError, file_name: &str) {
         match err {
-            LofyError::IO(error) => self.report_io(error),
+            LofyError::IO(error) => self.report_io(file_name, error),
+            LofyError::InFile { path, err } => self.report_error(*err, &path),
             LofyError::Many(elaboration_errors) => {
                 for err in elaboration_errors {
-                    self.report_error(err);
+                    self.report_error(err, file_name);
                 }
             },
             _ => {
                 let spans = get_spans_from_err(&err);
+                println!("spans: {:#?}", spans);
+
                 let msg = err.to_string();
-                self.show_error(&msg, spans);
+                self.show_error(file_name, &msg, spans);
             }
         }
     }
 
-    pub fn report_io(&self, err: io::Error) {
+    pub fn report_io(&self, file_name: &str, err: io::Error) {
         let msg = format!("IO error: {}", err);
-        self.show_error(&msg, None);
+        self.show_error(file_name, &msg, None);
     }
 
-    fn show_error(&self, err_msg: &str, spans: Option<Vec<SimpleSpan>>) {
+    fn show_error(&self, file_name: &str, err_msg: &str, spans: Option<Vec<SimpleSpan>>) {
         let mut colors = ColorGenerator::new();
 
-        if spans.is_none() {
+        let Some(spans) = spans.filter(|s| !s.is_empty()) else {
             println!("{err_msg}");
             return;
-        }
+        };
 
-        let spans = spans.unwrap();
+        let Some(source) = self.sources.get(file_name) else {
+            println!("{file_name}: {err_msg}");
+            return;
+        };
+
         let start = spans.iter().map(|s| s.start).min().unwrap();
         let end = spans.iter().map(|s| s.end).max().unwrap();
 
-
-        let mut report_builder = 
-            Report::build(ReportKind::Error, (self.file_name, start..end))
+        let mut report_builder =
+            Report::build(ReportKind::Error, (file_name, start..end))
             .with_message(err_msg);
 
         let mut color;
         for span in spans {
             color = colors.next();
             report_builder = report_builder
-                .with_label(Label::new((self.file_name, span.start .. span.end))
+                .with_label(Label::new((file_name, span.start .. span.end))
                     .with_message("Here")
                     .with_color(color)
                 );
@@ -65,7 +81,7 @@ impl<'a> ErrorReporter<'a> {
 
         report_builder
             .finish()
-            .print((self.file_name, self.source.clone()))
+            .print((file_name, source.clone()))
             .unwrap();
     }
 }

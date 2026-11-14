@@ -15,6 +15,40 @@ fun vtail(E: Type, n: Nat, v: Vec(E, S(n))) -> Vec(E, n) {
     }
 }
 
+// Constructs a function that returns the last element of a Vec(E, S(n))
+fun vlast_inner(E: Type, n: Nat) -> Fun(Vec(E, S(n)), E) {
+    match n {
+        Z => {
+            |v: Vec(E, S(Z))| -> E { 
+                match v {
+                    vnil => never!,
+                    vcons(e, k, vk) => e
+                }
+            }
+        },
+        S(k) => {
+            let prevf = vlast_inner(E, k);
+            |v: Vec(E, S(S(k)))| -> E {
+                match v {
+                    vnil => never!,
+                    vcons(e, l, vl) => prevf(vl)
+                }
+            }
+        }
+    }
+}
+
+// Gets the last element
+fun vlast(E: Type, n: Nat, v: Vec(E, S(n))) -> E {
+    vlast_inner(E, n)(v)
+}
+
+// Gets everything but the last element
+//fun vinit(E: Type, n: Nat, v: Vec(E, S(n))) -> Vec(E, n) {
+//    ...
+//}
+
+
 fun vmap(A: Type, B: Type, f: Fun(A, B), n: Nat, v: Vec(A, n)) -> Vec(B, n) {
     match v {
         vnil => vnil(B),
@@ -32,12 +66,12 @@ fun vzip(
 ) -> Vec(NPair(A, B), n) {
     match va {
         vnil => vnil(NPair(A, B)),
-        vcons(a, ka, vka) => {
+        vcons(a, k, vka) => {
             match vb {
                 vnil => never!,
-                vcons(b, kb, vkb) => {
-                    let rest: Vec(NPair(A, B), ka) = vzip(A, B, ka, vka, vkb);
-                    vcons(NPair(A, B), (a, b), ka, rest)
+                vcons(b, k, vkb) => {
+                    let rest: Vec(NPair(A, B), k) = vzip(A, B, k, vka, vkb);
+                    vcons(NPair(A, B), (a, b), k, rest)
                 }
             }
         }

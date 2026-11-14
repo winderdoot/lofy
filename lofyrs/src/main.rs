@@ -1,7 +1,6 @@
 #![doc = include_str!("../docs/index.md")]
 
-use anyhow::{Context, Result};
-use ariadne::Source;
+use anyhow::Result;
 use clap::Parser;
 
 use lofyrs::{
@@ -45,35 +44,6 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn load_lofy_lib(ctx: &mut Ctx) {
-    let data = include_str!("../lofy_lib/data.lofy");
-    eval_prog(data, ctx, "lofy_lib/data.lofy");
-
-    let bool = include_str!("../lofy_lib/bool.lofy");
-    eval_prog(bool, ctx, "lofy_lib/bool.lofy");
-
-    let never = include_str!("../lofy_lib/never.lofy");
-    eval_prog(never, ctx, "lofy_lib/never.lofy");
-
-    let eq = include_str!("../lofy_lib/eq.lofy");
-    eval_prog(eq, ctx, "lofy_lib/eq.lofy");
-
-    let list = include_str!("../lofy_lib/list.lofy");
-    eval_prog(list, ctx, "lofy_lib/list.lofy");
-
-    let peano = include_str!("../lofy_lib/peano.lofy");
-    eval_prog(peano, ctx, "lofy_lib/peano.lofy");
-
-    let vec = include_str!("../lofy_lib/vec.lofy");
-    eval_prog(vec, ctx, "lofy_lib/vec.lofy");
-
-    let pair = include_str!("../lofy_lib/pair.lofy");
-    eval_prog(pair, ctx, "lofy_lib/pair.lofy");
-
-    let nat_proofs = include_str!("../lofy_lib/nat_proofs.lofy");
-    eval_prog(nat_proofs, ctx, "lofy_lib/nat_proofs.lofy");
-}
-
 fn interactive_mode() -> Result<()> {
     let lofy = "\x1b[1;36m
 —————————————————————————
@@ -88,10 +58,9 @@ fn interactive_mode() -> Result<()> {
 —————————————————————————";
 
     println!("{}", lofy);
-    // print_prompt();
     
     let mut ctx = Ctx::default();
-    load_lofy_lib(&mut ctx);
+    load_prog(&mut ctx, "lofy_lib/std.lofy")?;
     
     let mut rl = Editor::<PromptHelper, DefaultHistory>::new()?;
     rl.set_helper(Some(PromptHelper));
@@ -108,20 +77,8 @@ fn interactive_mode() -> Result<()> {
                 if line == "exit" {
                     return Ok(());
                 }
-                else if let Some(file_name) = line.strip_prefix("import ") {
-                    let path = format!("lofy_lib/{file_name}.lofy");
-                    let src = match std::fs::read_to_string(&path) {
-                        Ok(src) => src,
-                        Err(_) => {
-                            println!("Failed to open '{path}'");
-                            continue;
-                        }
-                    };
-                    eval_prog(&src, &mut ctx, &path);
-                    continue;
-                }
 
-                eval_prog(&line, &mut ctx, file_name);
+                eval_prog(&mut ctx, &line, file_name);
                 if let Err(err) = rl.add_history_entry(line) {
                     println!("{}", err);
                 }
@@ -134,26 +91,37 @@ fn interactive_mode() -> Result<()> {
     Ok(())
 }
 
-fn file_mode(file: &str) -> Result<()> {
-    let src_code = std::fs::read_to_string(file)
-        .context(format!("Failed to open '{}'", file))?;
-
+fn file_mode(path: &str) -> Result<()> {
     let mut ctx = Ctx::default();
-    let reporter = ErrorReporter::new(file, Source::from(src_code.as_str()));
 
-    match ctx.eval_file(file) {
+    match ctx.eval_file(path) {
         Ok(lines) => if !lines.is_empty() { println!("{}", lines.join("\n")) },
-        Err(err) => reporter.report_error(err),
+        Err(err) => {
+            let reporter = ErrorReporter::from_sources(ctx.module_loader.sources());
+            reporter.report_error(err, path);
+        }
     }
 
     Ok(())
 }
 
-fn eval_prog(prog: &str, ctx: &mut Ctx, file_name: &str) {
-    let reporter = ErrorReporter::new(file_name, Source::from(prog));
+fn load_prog(ctx: &mut Ctx, path: &str) -> Result<()> {
+    match ctx.load_file(path) {
+        Ok(_) => {},
+        Err(err) => {
+            let reporter = ErrorReporter::from_sources(ctx.module_loader.sources());
+            reporter.report_error(err, path);
+        }
+    }
 
-    match ctx.eval_str(prog) {
+    Ok(())
+}
+
+fn eval_prog(ctx: &mut Ctx, src: &str, path: &str) {
+    let reporter = ErrorReporter::from_single(path, src);
+
+    match ctx.eval_str(src) {
         Ok(lines) => if !lines.is_empty() { println!("{}", lines.join("\n")) },
-        Err(err) => reporter.report_error(err)
+        Err(err) => reporter.report_error(err, path)
     }
 }

@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -12,6 +12,7 @@ use crate::{
 pub struct ModuleLoader {
     loaded: HashSet<String>,
     deps: Graph<String>,
+    sources: HashMap<String, String>,
 }
 
 impl ModuleLoader {
@@ -36,6 +37,14 @@ impl ModuleLoader {
     pub fn mark_loaded(&mut self, canonical_path: String) {
         self.deps.add_vertex(canonical_path.clone());
         self.loaded.insert(canonical_path);
+    }
+
+    pub fn add_source(&mut self, path: String, source: String) {
+        self.sources.insert(path, source);
+    }
+
+    pub fn sources(&self) -> &HashMap<String, String> {
+        &self.sources
     }
 
     /// Adds a dependency: "`from` imports `to`" and checks for cycles.
