@@ -30,7 +30,7 @@ fun if_then_range(b: Bool, T: Type, F: Type) -> Type {
 
 fun if_then(
     b: Bool,
-    T: Type, F: True,
+    T: Type, F: Type,
     t: T, f: F
 ) -> if_then_range(b, T, F) {
     match b {

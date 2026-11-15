@@ -5,10 +5,9 @@ use std::rc::Rc;
 use chumsky::span::{SimpleSpan, Spanned};
 
 use crate::common::universe_id::UniId;
-use crate::elaborator::checker::{Type, TypeChecker, Typed};
+use crate::elaborator::checker::{ExtractUni, Type, TypeChecker, Typed};
 use crate::elaborator::core_ast::{Branch};
 use crate::elaborator::data_types::GlobalId;
-use crate::elaborator::evaluation::closure::Closure;
 use crate::elaborator::evaluation::neut::{Neut, NeutKind, NeutMaker};
 use crate::elaborator::evaluation::value::{RecFun, ValKind, ValMaker};
 use crate::elaborator::read_back::{ReadBackType};
@@ -226,9 +225,25 @@ fn fold_occurs<T>(items: impl IntoIterator<Item = T>, mut f: impl FnMut(T) -> Oc
     acc
 }
 
-pub fn occurs_in(ctx: &mut Ctx, level: usize, val: &Val) -> Occurrence {
+/// Unpacks `arg_num` parameter domains from a `PiType` chain, introduces a fresh
+/// neutral variable for each parameter, and returns `(fresh_args, body_typ)`.
+fn fresh_args_from_pi(ctx: &mut Ctx, typ: &Val, arg_num: usize) -> (Vec<Val>, Val) {
+    let mut args = Vec::with_capacity(arg_num);
+    let mut cur_typ = typ.clone();
+    for _ in 0..arg_num {
+        let ValKind::PiType { domain, range, .. } = &*cur_typ else {
+            panic!("Expected PiType while unpacking {} arguments, found {:?}", arg_num, cur_typ);
+        };
+        let fresh = ctx.define_neut_fresh(domain.clone());
+        cur_typ = range.apply(&[fresh.clone()]);
+        args.push(fresh);
+    }
+    (args, cur_typ)
+}
+
+pub fn occurs_in(ctx: &mut Ctx, level: usize, val: &Val, typ: &Val) -> Occurrence {
     let mut visited = HashSet::new();
-    occurs_in_val(ctx, level, val, Path::Root, &mut visited)
+    occurs_in_val(ctx, level, val, typ, Path::Root, &mut visited)
 }
 
 fn occurs_in_rec_fun(
@@ -237,57 +252,64 @@ fn occurs_in_rec_fun(
     rec: &RecFun,
     visited: &mut HashSet<(usize, Path)>,
 ) -> Occurrence {
-    let in_typ = occurs_in_val(ctx, level, &rec.typ, Path::Stuck, visited);
+    let uni_id = ctx.expect_uni(&rec.typ);
+    let typs_type = Val::universe(uni_id);
+    let in_typ = occurs_in_val(ctx, level, &rec.typ, &typs_type, Path::Stuck, visited);
     if in_typ.is_some() {
         return in_typ;
     }
     ctx.with_scope(|ctx| {
-        let dummy_ret = Val::universe(UniId::ZERO);
-        let dummy_fn_type = (0..rec.closure.arg_num).fold(dummy_ret, |_acc, _| {
-            Val::pi_type(
-                Val::universe(UniId::ZERO),
-                UniId::ZERO,
-                Closure::wrap_type_expr(&[], 1, Expr::Universe(UniId::ZERO), UniId::ZERO),
-            )
-        });
-        let self_neut = ctx.define_neut_fresh(dummy_fn_type);
-        let fresh_args = (0..rec.closure.arg_num)
-            .map(|_| ctx.define_neut_fresh(Val::universe(UniId::ZERO)))
-            .collect::<Vec<_>>();
-        let bound = rec.closure.bind_front(self_neut);
-        let body_val = bound.apply(&fresh_args);
-        occurs_in_val(ctx, level, &body_val, Path::Stuck, visited)
+        let self_neut = ctx.define_neut_fresh(rec.typ.clone());
+        let (fresh_args, body_typ) = fresh_args_from_pi(ctx, &rec.typ, rec.closure.arg_num);
+        let body_val = rec.closure.bind_front(self_neut).apply(&fresh_args);
+        occurs_in_val(ctx, level, &body_val, &body_typ, Path::Stuck, visited)
     })
 }
 
-fn occurs_in_val(ctx: &mut Ctx, level: usize, val: &Val, path: Path, visited: &mut HashSet<(usize, Path)>) -> Occurrence {
+fn occurs_in_val(
+    ctx: &mut Ctx,
+    level: usize,
+    val: &Val,
+    typ: &Val,
+    path: Path,
+    visited: &mut HashSet<(usize, Path)>,
+) -> Occurrence {
     match val.as_ref() {
         ValKind::Neut { neut, .. } => occurs_in_neut(ctx, level, neut, path, visited),
-        ValKind::PiType { domain, range, .. } => {
-            let in_dom = occurs_in_val(ctx, level, domain, Path::Stuck, visited);
+        ValKind::PiType { domain, domain_uni, range } => {
+            let dom_typ = Val::universe(*domain_uni);
+            let in_dom = occurs_in_val(ctx, level, domain, &dom_typ, Path::Stuck, visited);
             if in_dom.is_some() {
                 return in_dom;
             }
             ctx.with_scope(|ctx| {
                 let fresh = ctx.define_neut_fresh(domain.clone());
                 let applied_range = range.apply(&[fresh]);
-                occurs_in_val(ctx, level, &applied_range, Path::Stuck, visited)
+                let uni_id = ctx.expect_uni(&applied_range);
+                let range_typ = Val::universe(uni_id);
+                occurs_in_val(ctx, level, &applied_range, &range_typ, Path::Stuck, visited)
             })
         }
         ValKind::Lambda(closure) => {
             ctx.with_scope(|ctx| {
-                let dummy_type = Val::universe(UniId::ZERO);
-                let fresh_args = (0..closure.arg_num)
-                    .map(|_| ctx.define_neut_fresh(dummy_type.clone()))
-                    .collect::<Vec<_>>();
+                let (fresh_args, body_typ) = fresh_args_from_pi(ctx, typ, closure.arg_num);
                 let body_val = closure.apply(&fresh_args);
-                occurs_in_val(ctx, level, &body_val, Path::Stuck, visited)
+                occurs_in_val(ctx, level, &body_val, &body_typ, Path::Stuck, visited)
             })
         }
         ValKind::RecLambda { rec, args } => {
-            let in_args = fold_occurs(args.iter(), |arg| {
-                occurs_in_val(ctx, level, arg, Path::Stuck, visited)
-            });
+            let mut cur_typ = rec.typ.clone();
+            let mut in_args = Occurrence::None;
+            for arg in args.iter() {
+                let ValKind::PiType { domain, range, .. } = &*cur_typ else {
+                    panic!("Expected PiType while checking RecLambda args, found {:?}", cur_typ);
+                };
+                in_args = in_args.combine(occurs_in_val(ctx, level, arg, domain, Path::Stuck, visited));
+                if in_args == Occurrence::Constructor {
+                    return in_args;
+                }
+                cur_typ = range.apply(&[arg.clone()]);
+            }
             in_args.combine(occurs_in_rec_fun(ctx, level, rec, visited))
         }
         ValKind::Universe(_) => Occurrence::None,
@@ -308,8 +330,11 @@ fn occurs_in_neut(ctx: &mut Ctx, level: usize, neut: &Neut, path: Path, visited:
                 && *l < ctx.current_level()
                 && ctx.is_solved(*l)
             {
+                /* Track visited (level, path) pairs so we don't loop infinitely
+                 * if solved variables form a cycle. */
                 let solved_val = ctx.as_env()[*l].clone();
-                occurs_in_val(ctx, level, &solved_val, path, visited)
+                let solved_typ = ctx.typ(ctx.current_level() - 1 - *l);
+                occurs_in_val(ctx, level, &solved_val, &solved_typ, path, visited)
             } else {
                 Occurrence::None
             }
@@ -327,27 +352,32 @@ fn occurs_in_neut(ctx: &mut Ctx, level: usize, neut: &Neut, path: Path, visited:
                     } else { 
                         field_path
                     };
-                    occurs_in_val(ctx, level, &arg.inner, p, visited)
+                    occurs_in_val(ctx, level, &arg.inner, &arg.typ.inner, p, visited)
                 });
             }
             let in_fun = occurs_in_neut(ctx, level, fun, Path::Stuck, visited);
             let in_args = fold_occurs(args.iter(), |arg| {
-                occurs_in_val(ctx, level, &arg.inner, Path::Stuck, visited)
+                occurs_in_val(ctx, level, &arg.inner, &arg.typ.inner, Path::Stuck, visited)
             });
             in_fun.combine(in_args)
         },
         NeutKind::Match { target, expected_type, branches, .. } => {
             let in_target = occurs_in_neut(ctx, level, target, Path::Stuck, visited);
-            let in_expected = occurs_in_val(ctx, level, &expected_type.inner, Path::Stuck, visited);
+            let expected_typ_of_typ = Val::universe(expected_type.uni);
+            let in_expected = occurs_in_val(ctx, level, &expected_type.inner, &expected_typ_of_typ, Path::Stuck, visited);
             let in_branches = fold_occurs(branches.iter(), |branch| {
                 ctx.with_scope(|ctx| {
-                    let dummy_type = Val::universe(UniId::ZERO);
-                    let fields = (0..branch.num_fields())
-                        .map(|_| ctx.define_neut_fresh(dummy_type.clone()))
-                        .collect::<Vec<_>>();
-                    branch.apply_body(&fields)
-                        .map(|body_val| occurs_in_val(ctx, level, &body_val, Path::Stuck, visited))
-                        .unwrap_or(Occurrence::None)
+                    let mut fields = Vec::with_capacity(branch.num_fields());
+                    for i in 0..branch.num_fields() {
+                        let field_typ = branch.eval_field_type_at(i, &fields);
+                        fields.push(ctx.define_neut_fresh(field_typ.inner));
+                    }
+                    match (branch.apply_body(&fields), branch.result_type(&fields)) {
+                        (Some(body_val), Some(result_typ)) => {
+                            occurs_in_val(ctx, level, &body_val, &result_typ.inner, Path::Stuck, visited)
+                        }
+                        _ => Occurrence::None,
+                    }
                 })
             });
             in_target
@@ -427,7 +457,7 @@ fn unify(ctx: &mut Ctx, mut queue: VecDeque<UnificationEq>, span: SimpleSpan) ->
                                      * If lhs occurs rigidly under constructors, we have a contradiction.
                                      * If it occurs inside a stuck subterm, we cannot unify. */
                                     let neut_val = Val::neut(Neut::kind(neut.clone()), t.clone());
-                                    match occurs_in(ctx, *i, &neut_val) {
+                                    match occurs_in(ctx, *i, &neut_val, &t) {
                                         Occurrence::None => ctx.solve(*i, neut_val),
                                         Occurrence::Constructor => return Ok(UnifyResult::Impossible),
                                         Occurrence::Stuck => return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into()),
@@ -437,7 +467,7 @@ fn unify(ctx: &mut Ctx, mut queue: VecDeque<UnificationEq>, span: SimpleSpan) ->
                                     /* Neutral app. e.g: x = f(y)
                                      * If x occurs on the rhs then we do not know how to proceed. */
                                     let neut_val = Val::neut(Neut::kind(neut.clone()), t.clone());
-                                    if occurs_in(ctx, *i, &neut_val).is_some() {
+                                    if occurs_in(ctx, *i, &neut_val, &t).is_some() {
                                         return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into())
                                     }
                                     ctx.solve(*i, neut_val);
@@ -448,7 +478,7 @@ fn unify(ctx: &mut Ctx, mut queue: VecDeque<UnificationEq>, span: SimpleSpan) ->
                                 /* A neutral match or recursive function. e.g: x = match y { ... }
                                  * If x occurs on the rhs then we do not know how to proceed. */
                                 let neut_val = Val::neut(Neut::kind(neut.clone()), t.clone());
-                                if occurs_in(ctx, *i, &neut_val).is_some() {
+                                if occurs_in(ctx, *i, &neut_val, &t).is_some() {
                                     return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into())
                                 }
                                 ctx.solve(*i, neut_val);
@@ -527,7 +557,7 @@ fn unify(ctx: &mut Ctx, mut queue: VecDeque<UnificationEq>, span: SimpleSpan) ->
                 match neut.as_ref() {
                     NeutKind::Level(i) => {
                         let other_val = Val::kind(other.clone());
-                        if occurs_in(ctx, *i, &other_val).is_some() {
+                        if occurs_in(ctx, *i, &other_val, &t).is_some() {
                             /* We are not smart enough to solve it in this case.
                              * Theoretically, the occurence of *i in the lambda/pitype/match could disappear when evaluated. */
                             return Err(TypeError::cannot_unify(ctx, span, &lhs, &rhs, &t).into());
