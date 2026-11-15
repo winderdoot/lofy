@@ -58,7 +58,41 @@ There are a few forms of neutral values, which will be covered later. They are i
 
 Because Lofy is dependently typed, types function as any other value. (Remember that values are created by **data constructors** and **type constructors**).
 This means that type checking is tightly coupled with evaluation, as types cannot be compared and verified if they're not evaluated first.
-In Lofy, all regular types are described by the type '```Type```' - the universe. The issue of describing the type of '```Type```' is not solved yet.
+Lofy has a hierarchy of universes: `Type(i) : Type(i + 1)`. `Type` is shorthand for `Type(0)`.
+
+### Data family universe inference
+
+For each data family, the interpreter takes the maximum universe level of its constructor field types, starting at `Type(0)`. Parameters contribute only when used as field types; indices and constructor return types do not contribute. The family and its constructors are then rebuilt using the inferred level.
+
+Direct recursive fields are accepted and do not raise the level:
+
+```lofy
+data Chain { end, link(rest: Chain) }
+```
+
+#### Unsupported recursive occurrences
+
+After normalization, a field type may contain the family only as a direct family application, with arguments that do not themselves contain the family. Other recursive occurrences are rejected with `UnsupportedRecursiveOccurrence`. This is a limitation of universe inference, not a strict-positivity check.
+
+For example, these shapes are unsupported:
+
+```lofy
+data Bad { bad(f: Fun(Bad, Nat)) }
+data Tree { node(children: List(Tree)) }
+```
+
+The same restriction applies when the occurrence is inside a match or a function body. For example, `Select(D, b)` is rejected if a stuck match in `Select` has a branch containing `D`:
+
+```lofy
+data Bool { yes, no }
+data Nat { Z, S(n: Nat) }
+let Select = |A: Type, b: Bool| -> Type {
+    match b { yes => A, no => Nat }
+};
+data D { leaf, node(b: Bool, value: Select(D, b)) }
+```
+
+A match or recursive function is not rejected just for appearing in a field type: it is accepted when the normalized expression contains no occurrence of the family. The check examines normalized expressions; an expression rejected earlier by parsing or type checking is not an inference failure.
 
 ### Reading back
 
