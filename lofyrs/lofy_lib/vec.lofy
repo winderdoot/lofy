@@ -109,15 +109,10 @@ fun vdrop(E: Type, n: Nat, m: Nat, v: Vec(E, n + m)) -> Vec(E, m) {
     }
 }
 
-fun vmap(A: Type, B: Type, f: Fun(A, B), n: Nat, v: Vec(A, n)) -> Vec(B, n) {
-    match v {
-        vnil => vnil(B),
-        vcons(a, k, vk: Vec(A, k)) => {
-            let b = f(a);
-            let vbk: Vec(B, k) = vmap(A, B, f, k, vk);
-            vcons(B, b, k, vbk)
-        }
-    }
+fun vsplit(E: Type, n: Nat, m: Nat, v: Vec(E, n + m)) -> NPair(Vec(E, n), Vec(E, m)) {
+    let fst = vtake(E, n, m, v);
+    let snd = vdrop(E, n, m, v);
+    pair(Vec(E, n), |f: Vec(E, n)|{ Vec(E, m) }, fst, snd)
 }
 
 fun vzip(
@@ -137,6 +132,39 @@ fun vzip(
         }
     }
 }
+
+fun vunzip(A: Type, B: Type, n: Nat, v: Vec(NPair(A, B), n)) -> NPair(Vec(A, n), Vec(B, n)) {
+    let fB = |x: A| { B };
+    let fVB = |l: Nat, x: Vec(A, l)|{ Vec(B, l) };
+    match v {
+        vnil => npair(Vec(A, 0), Vec(B, 0), vnil(A), vnil(B)),
+        vcons(e, k, vk) => {
+            let rec = vunzip(A, B, k, vk);
+
+            let vka = fst(Vec(A, k), fVB(k), rec);
+            let ea = fst(A, fB, e);
+            let va = vcons(A, ea, k, vka);
+
+            let vkb = snd(Vec(A, k), fVB(k), rec);
+            let eb = snd(A, fB, e);
+            let vb = vcons(B, eb, k, vkb);
+
+            npair(Vec(A, n), Vec(B, n), va, vb)
+        }
+    }
+}
+
+fun vmap(A: Type, B: Type, f: Fun(A, B), n: Nat, v: Vec(A, n)) -> Vec(B, n) {
+    match v {
+        vnil => vnil(B),
+        vcons(a, k, vk: Vec(A, k)) => {
+            let b = f(a);
+            let vbk: Vec(B, k) = vmap(A, B, f, k, vk);
+            vcons(B, b, k, vbk)
+        }
+    }
+}
+
 
 // Concatenate vectors
 fun vcat(
@@ -173,6 +201,34 @@ fun vfold(E: Type, n: Nat, vn: Vec(E, n), f: Fun(E, E, E), base: E) -> E {
         vcons(e: E, k: Nat, vk: Vec(E, k)) => {
             let kfold = vfold(E, k, vk, f, base);
             f(e, kfold)
+        }
+    }
+}
+
+fun vflatten(E: Type, n: Nat, m: Nat, vv: Vec(Vec(E, m), n)) -> Vec(E, n * m) {
+    match vv {
+        vnil => vnil(E),
+        vcons(vm, k, vvk) => {
+            let rec: Vec(E, k * m) = vflatten(E, k, m, vvk);
+            vcat(E, m, k * m, vm, rec)
+        }
+    }
+}
+
+fun vfilter(E: Type, p: Fun(E, Bool), n: Nat, v: Vec(E, n)) -> Pair(Nat, |m: Nat| { Vec(E, m) }) {
+    let f = |m: Nat| { Vec(E, m) };
+    match v {
+        vnil => pair(Nat, f, 0, vnil(E)),
+        vcons(e, k, vk) => match p(e) {
+            true => {
+                let rec = vfilter(E, p, k, vk);
+                let rec_n = fst(Nat, f, rec);
+                let rec_v = snd(Nat, f, rec);
+
+                let new_v = vcons(E, e, rec_n, rec_v);
+                pair(Nat, f, S(rec_n), new_v)
+            },
+            false => vfilter(E, p, k, vk)
         }
     }
 }

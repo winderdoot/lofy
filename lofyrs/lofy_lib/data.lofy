@@ -18,5 +18,7 @@ data Pair(X: Type, f: Fun(X, Type)) {
     pair(x: X, f(x)) 
 }
 
-// Non dependent pair type
+// Non dependent pair type and constructor
 let NPair = |A: Type, B: Type| { Pair(A, |a: A| {B}) };
+
+let npair = |A: Type, B: Type, a: A, b: B| { pair(A, |x: A|{ B }, a, b) };
