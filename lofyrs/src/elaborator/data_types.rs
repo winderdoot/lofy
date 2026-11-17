@@ -71,14 +71,17 @@ impl Family {
         uni: UniId,
     ) -> Result<Self, LofyError> {
         ctx.with_scope(|ctx| {
+
             ctx.define_neut_fresh(Val::universe(uni));
             let DataDecl { name, params, indices, makers: _ } = decl;
+
             let (arg_types, param_names, param_types, index_types)
             = ctx.with_scope(|ctx| -> Result<_, LofyError> {
                 let mut arg_types = vec![];
                 let mut param_names = vec![];
                 let mut param_types = vec![];
                 let mut index_types = vec![];
+
                 /* Check type of all paramterers */
                 for spanned_arg in params {
                     let Spanned { inner: arg, span: _ } = spanned_arg;
@@ -93,6 +96,7 @@ impl Family {
                     param_types.push(typ);
                     param_names.push(arg_name);
                 }
+
                 /* Indices are not brought into scope, but still need their types checked */
                 for arg_typ in indices {
                     let out_arg_type = ctx.check_type(arg_typ)?;
@@ -245,12 +249,13 @@ impl Family {
     }
 
     /// Infers the field universe with this family already bound in the context.
-    pub(crate) fn infer_universe(
+    pub fn infer_universe(
         &self,
         ctx: &mut Ctx,
         decl: &DataDecl,
     ) -> Result<UniId, LofyError> {
         let mut universe = UniId::ZERO;
+
         for maker in &decl.makers {
             let constructor_universe = ctx.with_scope(|ctx| -> Result<_, LofyError> {
                 for param in &self.params {
@@ -263,22 +268,18 @@ impl Family {
                     let checked_type = ctx.check_type(typ)?;
                     let type_val = checked_type.eval(ctx.as_env());
                     let normalized_type = type_val.read_back_type(ctx);
-                    let family_index = ctx.sym_to_ind(self.base.name.inner)
-                        .ok_or(SemanticError::UndefinedSymbol {
-                            symbol: ctx.resolve(&self.base.name.inner),
-                            use_at: Some(typ.span),
-                        })?;
+                    let family_index = ctx.sym_to_ind(self.base.name.inner).ok_or_else(|| {
+                        SemanticError::undefined_symbol(ctx, &self.base.name.inner, Some(typ.span))
+                    })?;
 
                     if !contains_family(&normalized_type.inner, family_index, typ.span)? {
                         universe = UniId::max(universe, checked_type.uni);
                     } else if !is_direct_family_application(
                         &normalized_type.inner,
                         family_index,
-                        typ.span,
+                        typ.span
                     )? {
-                        return Err(TypeError::UnsupportedRecursiveOccurrence {
-                            span: typ.span,
-                        }.into());
+                        return Err(TypeError::unsupported_rec_fam(typ.span).into());
                     }
 
                     if let Some(name) = name {
@@ -295,60 +296,60 @@ impl Family {
     }
 }
 
-/// Searches a read-back expression for the family's current De Bruijn index.
+/// Searches an expression for the family's current De Bruijn index.
 fn contains_family(
     expr: &Expr,
     family_index: usize,
-    _span: SimpleSpan,
+    span: SimpleSpan,
 ) -> Result<bool, LofyError> {
     match expr {
         Expr::Ind(index) => Ok(*index == family_index),
         Expr::Universe(_) => Ok(false),
         Expr::App { exp, args } => {
-            let mut found = contains_family(exp, family_index, _span)?;
+            let mut found = contains_family(exp, family_index, span)?;
             for arg in args {
-                found |= contains_family(arg, family_index, _span)?;
+                found |= contains_family(arg, family_index, span)?;
             }
             Ok(found)
         },
         Expr::PiType { domain, range } => {
-            let in_domain = contains_family(&domain.inner, family_index, _span)?;
-            let in_range = contains_family(&range.inner, family_index + 1, _span)?;
+            let in_domain = contains_family(&domain.inner, family_index, span)?;
+            let in_range = contains_family(&range.inner, family_index + 1, span)?;
             Ok(in_domain || in_range)
         },
         Expr::Lambda { num_args, body } => {
-            contains_family(body, family_index + num_args, _span)
+            contains_family(body, family_index + num_args, span)
         },
         Expr::Let { bind, body } => {
-            let in_bind = contains_family(bind, family_index, _span)?;
-            let in_body = contains_family(body, family_index + 1, _span)?;
+            let in_bind = contains_family(bind, family_index, span)?;
+            let in_body = contains_family(body, family_index + 1, span)?;
             Ok(in_bind || in_body)
         },
         Expr::Match { target, typ, branches, .. } => {
-            let mut found = contains_family(target, family_index, _span)?;
-            found |= contains_family(&typ.inner, family_index, _span)?;
+            let mut found = contains_family(target, family_index, span)?;
+            found |= contains_family(&typ.inner, family_index, span)?;
             for branch in branches {
                 let mut branch_family_index = family_index;
                 for field_type in &branch.field_types {
-                    found |= contains_family(&field_type.inner, branch_family_index, _span)?;
+                    found |= contains_family(&field_type.inner, branch_family_index, span)?;
                     branch_family_index += 1;
                 }
                 if let Some(body) = &branch.body {
-                    found |= contains_family(&body.inner, branch_family_index, _span)?;
-                    found |= contains_family(&body.typ.inner, branch_family_index, _span)?;
+                    found |= contains_family(&body.inner, branch_family_index, span)?;
+                    found |= contains_family(&body.typ.inner, branch_family_index, span)?;
                 }
             }
             Ok(found)
         },
         Expr::RecLambda { num_args, typ, body, .. } => {
-            let in_type = contains_family(typ, family_index, _span)?;
-            let in_body = contains_family(body, family_index + 1 + num_args, _span)?;
+            let in_type = contains_family(typ, family_index, span)?;
+            let in_body = contains_family(body, family_index + 1 + num_args, span)?;
             Ok(in_type || in_body)
-        },
+        }
     }
 }
 
-/// Recognizes a family head applied only to arguments without family occurrences.
+/// Checks is an [`Expr`] is either a bare family or a family application, with clean arguemnts where the family does not occur recursively.
 fn is_direct_family_application(
     expr: &Expr,
     family_index: usize,
@@ -367,7 +368,7 @@ fn is_direct_family_application(
         Expr::Universe(_) | Expr::PiType { .. } | Expr::Lambda { .. } | Expr::Let { .. }
         | Expr::Match { .. } | Expr::RecLambda { .. } => {
             Ok(false)
-        },
+        }
     }
 }
 
