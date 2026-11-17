@@ -39,11 +39,11 @@ impl Ctx {
         self.define(name, fun_val, fun_typ_val)
     }
 
-    // First infer the universe with a provisional family so recursive fields can be checked.
-    // Then rebuild the family and constructors at that universe, discarding provisional values
-    // whose stored types would not be updated by changing `family.uni` alone.
+    /// First infer the universe with a temporary family so recursive fields can be checked.
+    /// Then rebuild the family and constructors at that universe, discarding temporary values
+    /// whose stored types would not be updated by changing `family.uni` alone.
     fn interpret_data_decl(&mut self, decl: &DataDecl) -> Result<(), LofyError> {
-        // First infer the universe with a provisional family, then rebuild the family and
+        // First infer the universe with a temporary family, then rebuild the family and
         // constructors at that universe so their stored types use the final universe.
         let (global, uni) = self.with_scope(|ctx| -> Result<_, LofyError> {
             let family = Family::from_decl(ctx, decl, UniId::ZERO)?;
@@ -52,7 +52,7 @@ impl Ctx {
             Ok((family.base.global, uni))
         })?;
 
-        // Rebuild in a fresh scope so provisional values do not enter the final constructors.
+        // Rebuild in a fresh scope so temporary values do not enter the final constructors.
         let (family, constrs) = self.with_scope(|ctx| {
             let family = Family::from_decl_with_global(ctx, decl, global, uni)?;
             ctx.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;

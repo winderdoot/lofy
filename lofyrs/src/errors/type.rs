@@ -89,7 +89,7 @@ pub enum TypeError {
         rhs: String
     },
     #[error("Universe inference currently supports only direct recursive fields. An occurrence of the family inside another type expression is not supported.")]
-    UnsupportedRecursiveOccurrence {
+    UnsupportedRecFam {
         span: SimpleSpan,
     }
 }
@@ -195,5 +195,9 @@ impl TypeError {
         let lhs = lhs.read_back(ctx, typ).to_string(ctx);
         let rhs = rhs.read_back(ctx, typ).to_string(ctx);
         Self::UnifyNotImplemented { span, lhs, rhs }
+    }
+
+    pub fn unsupported_rec_fam(span: SimpleSpan) -> Self {
+        Self::UnsupportedRecFam { span }
     }
 }

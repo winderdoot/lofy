@@ -119,7 +119,7 @@ fn get_span_from_type(err: &TypeError) -> Vec<SimpleSpan> {
         | TypeError::MissingBranchBody { span, .. }
         | TypeError::CannotUnify { span, .. }
         | TypeError::UnifyNotImplemented { span, .. }
-        | TypeError::UnsupportedRecursiveOccurrence { span }
+        | TypeError::UnsupportedRecFam { span }
         | TypeError::InvalidFieldsNum { span, .. } => vec![*span],
         TypeError::DuplicateBranch { span_first, span_duplicate } => vec![*span_first, *span_duplicate],
     }
