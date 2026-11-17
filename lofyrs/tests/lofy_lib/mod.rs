@@ -1,3 +1,7 @@
+mod bool;
+mod eq;
 mod nat;
-mod vec;
+mod never;
+mod pair;
 mod std;
+mod vec;

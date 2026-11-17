@@ -1,3 +1,6 @@
+// This file represents incorrect code that will currently cause
+// the interpreter to crash. Do not run it
+
 data Bad { 
     bad(f: Fun(Bad, Bad)) 
 }

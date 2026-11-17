@@ -8,8 +8,7 @@ fun eq_vec_nat(n: Nat, v1: Vec(Nat, n), v2: Vec(Nat, n)) -> Bool {
             match v2 {
                 vnil => never!,
                 vcons(e2, k2, vk2) => {
-                    let head_equal = eq_nat(e1, e2);
-                    match head_equal {
+                    match eq_nat(e1, e2) {
                         true => eq_vec_nat(k1, vk1, vk2),
                         false => false
                     }
@@ -81,7 +80,7 @@ fun vrev(E: Type, n: Nat, v: Vec(E, n)) -> Vec(E, n) {
     }
 }
 
-// Takes the first n elements
+// Returns the first n elements
 fun vtake(E: Type, n: Nat, m: Nat, v: Vec(E, n + m)) -> Vec(E, n) {
     match n {
         Z => vnil(E),
@@ -92,6 +91,19 @@ fun vtake(E: Type, n: Nat, m: Nat, v: Vec(E, n + m)) -> Vec(E, n) {
                     let rest = vtake(E, k, m, vl);
                     vcons(E, e, k, rest)
                 }
+            }
+        }
+    }
+}
+
+// Drop the first n elements and return the last m
+fun vdrop(E: Type, n: Nat, m: Nat, v: Vec(E, n + m)) -> Vec(E, m) {
+    match n {
+        Z => v,
+        S(k) => match v {
+            vnil => never!,
+            vcons(e, l, vl) => {
+                vdrop(E, k, m, vl)
             }
         }
     }
