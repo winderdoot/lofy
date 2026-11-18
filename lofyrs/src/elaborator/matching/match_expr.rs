@@ -1,3 +1,4 @@
+use core::slice;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Deref;
 use std::rc::Rc;
@@ -234,7 +235,7 @@ fn fresh_args_from_pi(ctx: &mut Ctx, typ: &Val, arg_num: usize) -> (Vec<Val>, Va
             panic!("Expected PiType while unpacking {} arguments, found {:?}", arg_num, cur_typ);
         };
         let fresh = ctx.define_neut_fresh(domain.clone());
-        cur_typ = range.apply(&[fresh.clone()]);
+        cur_typ = range.apply(slice::from_ref(&fresh));
         args.push(fresh);
     }
     (args, cur_typ)
@@ -307,7 +308,7 @@ fn occurs_in_val(
                 if in_args == Occurrence::Constructor {
                     return in_args;
                 }
-                cur_typ = range.apply(&[arg.clone()]);
+                cur_typ = range.apply(slice::from_ref(arg));
             }
             in_args.combine(occurs_in_rec_fun(ctx, level, rec, visited))
         }

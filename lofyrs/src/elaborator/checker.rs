@@ -111,7 +111,7 @@ impl TypeChecker for Ctx {
                 };
 
                 if self.collector.is_some() {
-                    ident_with_collector(self, &ind, e.span)?;
+                    self.ident_with_collector(&ind, e.span)?;
                 }
 
                 let typ_val = self.typ(ind);
@@ -148,7 +148,9 @@ impl TypeChecker for Ctx {
                     self.collector.as_mut().unwrap().inside_app_start(); 
                 }
                 let tmp = self.synth(exp);
-                if self.collector.is_some() { self.collector.as_mut().unwrap().inside_app_stop(); }
+                if let Some(collectior) = &mut self.collector {
+                    collectior.inside_app_stop();
+                }
                 let rator: Typed<Expr> = tmp?;
                 let mut rator_type = rator.typ.inner.eval(self.as_env());
                 let mut elab_args = Vec::with_capacity(args.len());
@@ -177,7 +179,7 @@ impl TypeChecker for Ctx {
                 let final_type = rator_type.read_back_type(self);
 
                 if self.collector.is_some() {
-                    app_with_collector(self, &evaled_args, &evaled_args_types, &rator.inner, exp.span)?;
+                    self.app_with_collector(&evaled_args, &evaled_args_types, &rator.inner, exp.span)?;
                 }
 
                 let inner = Expr::App { exp: Box::new(rator.inner), args: elab_args };
@@ -786,86 +788,86 @@ impl Ctx {
         
         Ok(())
     }
-}
 
-fn ident_with_collector(ctx: &Ctx, ind: &usize, span: SimpleSpan) -> Result<(), LofyError> {
-    if ctx.collector.as_ref().unwrap().is_inside_app() {
-        return Ok(())
-    }
-    if let ValKind::Neut { ref neut, typ: _ } = *ctx.def(*ind).clone()
-    && let NeutKind::Level(lvl) = neut.as_ref()
-    && *lvl == ctx.collector.as_ref().unwrap().fun_lvl() {
-        Err(RecursionError::invalid_use(span).into())
-    } else {
-        Ok(())
-    }
-}
-
-fn app_with_collector(
-    ctx: &mut Ctx,
-    args: &[Val],
-    args_types: &[Val],
-    rator: &Expr,
-    span: SimpleSpan
-) -> Result<(), LofyError> {
-    
-    let Some(collector) = &ctx.collector else {
-        return Ok(())
-    };
-
-    if let Expr::Ind(i) = rator
-    && let ValKind::Neut { ref neut, typ: _ } = *ctx.def(*i).clone()
-    && let NeutKind::Level(lvl) = neut.as_ref()
-    && *lvl == collector.fun_lvl() {} else {
-        return Ok(())
-    }
-
-    let args_lvls = collector.args_lvls().clone();
-    if args_lvls.len() != args.len() {
-        return Err(RecursionError::invalid_use(span).into());
-    }
-
-    let mut normalized_og_args = Vec::new();
-    for lvl in args_lvls {
-        let ind = ctx.current_level() - lvl - 1;
-        let arg_def = ctx.def(ind);
-        let typ = ctx.typ(ind);
-        normalized_og_args.push(ctx.normalize(&arg_def, &typ));
-    }
-
-    let mut mtrx = CallMtrx::new(args.len());
-
-    for (j, (arg, typ)) in args.iter().zip(args_types).enumerate() {
-        let arg = ctx.normalize(arg, typ);
-        for (i, og_arg) in normalized_og_args.iter().enumerate() {
-            if arg == *og_arg {
-                mtrx[(i, j)] = ArgRel::Eq;
-            } else if is_subterm(ctx, &arg, og_arg) {
-                /* is_subterm returns true, if arg == og_arg, however as we checked that equality
-                * earlier, the only remaining possibility is arg < og_arg */
-                mtrx[(i, j)] = ArgRel::Lt;
-            } 
+        fn ident_with_collector(&self, ind: &usize, span: SimpleSpan) -> Result<(), LofyError> {
+        if self.collector.as_ref().unwrap().is_inside_app() {
+            return Ok(())
+        }
+        if let ValKind::Neut { ref neut, typ: _ } = *self.def(*ind).clone()
+        && let NeutKind::Level(lvl) = neut.as_ref()
+        && *lvl == self.collector.as_ref().unwrap().fun_lvl() {
+            Err(RecursionError::invalid_use(span).into())
+        } else {
+            Ok(())
         }
     }
 
-    ctx.collector.as_mut().unwrap().add_matrix(mtrx);
-
-    Ok(())
-}
-
-fn is_subterm(ctx: &Ctx, v: &Val, of: &Val) -> bool {
-    if v == of {
-        true
-    } else if let ValKind::Neut { neut, typ: _ } = of.as_ref() 
-    && let NeutKind::App { fun, args } = neut.as_ref()
-    && let NeutKind::Global(g) = fun.as_ref() {
-        let Some(ctr) = &ctx.globals.constructors.get(g) else {
-            return false;
+    fn app_with_collector(
+        &mut self,
+        args: &[Val],
+        args_types: &[Val],
+        rator: &Expr,
+        span: SimpleSpan
+    ) -> Result<(), LofyError> {
+        
+        let Some(collector) = &self.collector else {
+            return Ok(())
         };
-        args[args.len() - ctr.num_fields..].iter()
-        .any(|arg| { arg.inner == *v || is_subterm(ctx, v, &arg.inner) })
-    } else {
-        false
+
+        if let Expr::Ind(i) = rator
+        && let ValKind::Neut { ref neut, typ: _ } = *self.def(*i).clone()
+        && let NeutKind::Level(lvl) = neut.as_ref()
+        && *lvl == collector.fun_lvl() {} else {
+            return Ok(())
+        }
+
+        let args_lvls = collector.args_lvls().clone();
+        if args_lvls.len() != args.len() {
+            return Err(RecursionError::invalid_use(span).into());
+        }
+
+        let mut normalized_og_args = Vec::new();
+        for lvl in args_lvls {
+            let ind = self.current_level() - lvl - 1;
+            let arg_def = self.def(ind);
+            let typ = self.typ(ind);
+            normalized_og_args.push(self.normalize(&arg_def, &typ));
+        }
+
+        let mut mtrx = CallMtrx::new(args.len());
+
+        for (j, (arg, typ)) in args.iter().zip(args_types).enumerate() {
+            let arg = self.normalize(arg, typ);
+            for (i, og_arg) in normalized_og_args.iter().enumerate() {
+                if arg == *og_arg {
+                    mtrx[(i, j)] = ArgRel::Eq;
+                } else if self.is_subterm(&arg, og_arg) {
+                    /* is_subterm returns true, if arg == og_arg, however as we checked that equality
+                    * earlier, the only remaining possibility is arg < og_arg */
+                    mtrx[(i, j)] = ArgRel::Lt;
+                } 
+            }
+        }
+
+        self.collector.as_mut().unwrap().add_matrix(mtrx);
+
+        Ok(())
+    }
+
+    fn is_subterm(&self, v: &Val, of: &Val) -> bool {
+        if v == of {
+            true
+        } else if let ValKind::Neut { neut, typ: _ } = of.as_ref() 
+        && let NeutKind::App { fun, args } = neut.as_ref()
+        && let NeutKind::Global(g) = fun.as_ref() {
+            let Some(ctr) = &self.globals.constructors.get(g) else {
+                return false;
+            };
+            args[args.len() - ctr.num_fields..].iter()
+            .any(|arg| { arg.inner == *v || self.is_subterm(v, &arg.inner) })
+        } else {
+            false
+        }
     }
 }
 

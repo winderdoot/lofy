@@ -250,10 +250,8 @@ where
         let mut states = HashMap::new();
 
         for v in self.forward.keys() {
-            if !states.contains_key(v) {
-                if let Some(cycle) = dfs(self, v, &mut states) {
-                    return Some(cycle);
-                }
+            if !states.contains_key(v) && let Some(cycle) = dfs(self, v, &mut states) {
+                return Some(cycle);
             }
         }
 
