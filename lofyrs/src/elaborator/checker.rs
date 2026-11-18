@@ -872,8 +872,8 @@ impl Ctx {
 }
 
 #[cfg(test)]
-    mod tests {
-        use crate::{
+mod tests {
+    use crate::{
         common::universe_id::UniId, elaborator::{
             checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr::{self, Universe}, data_types::{Constructor, Family}, evaluation::value::{Val, ValMaker},
         }, errors::{lofy::LofyError, semantic::SemanticError, r#type::TypeError}, parsing::ast::{DataDecl, DataMaker, RawAst, RawExpr, RawItem, with_empty_span},
