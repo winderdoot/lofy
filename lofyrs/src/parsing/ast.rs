@@ -14,12 +14,6 @@ pub struct Arg<N = Symbol, T = RawExpr> {
     pub typ: T,
 }
 
-// impl<N, T> Arg<N, T> {
-//     fn new(name: N, typ: T) -> Self {
-//         Self { name, typ }
-//     }
-// }
-
 pub type FullArg = Arg<Spanned<Symbol>, Spanned<RawExpr>>;
 
 pub type AnonArg = Arg<Option<Spanned<Symbol>>, Spanned<RawExpr>>;

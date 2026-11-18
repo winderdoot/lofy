@@ -417,46 +417,6 @@ mod test {
         assert_ident(&args1[1], "arg2", &mut state);
         assert_eq!(args1.len(), 2);
     }
-
-    // #[test_case("Pair(n: Nat, Vec(Bool, n))"    ; "v1")]
-    // #[test_case("Pair( n : Nat, Vec(Bool, n))"  ; "v2")]
-    // #[test_case("Pair(n  :Nat,Vec  ( Bool,n) )" ; "v3")]
-    // fn parse_expr_sigma_type_should_return_ok(input: &str) {
-    //     prepare_state!(interner, state);
-    //     let result = expr().parse_with_state(input, &mut state);
-        
-    //     assert!(!result.has_errors());
-    //     assert!(result.has_output());
-    //     let output = result.unwrap();
-
-    //     let Expr::SigmaType { arg, target } = output.inner else {
-    //         panic!("Expected SigmaType");
-    //     };
-
-    //     let AnonArg { name, typ } = arg.inner;
-    //     assert_eq!(state.resolve(&name.unwrap()), "n");
-    //     let Expr::Ident(arg_type) = typ.inner else {
-    //         panic!("Expected ident");
-    //     };
-    //     assert_eq!(state.resolve(&arg_type), "Nat");
-
-    //     let Expr::Application { exp, args } = target.inner else {
-    //         panic!("Expected application");
-    //     };
-    //     let Expr::Ident(vec) = exp.inner else {
-    //         panic!("Expected ident");
-    //     };
-    //     let Expr::Ident(bol) = args[0].inner else {
-    //         panic!("Expected ident");
-    //     };
-    //     let Expr::Ident(n) = args[1].inner else {
-    //         panic!("Expected ident");
-    //     };
-    //     assert_eq!(state.resolve(&vec), "Vec");
-    //     assert_eq!(state.resolve(&bol), "Bool");
-    //     assert_eq!(state.resolve(&n), "n");
-    // }
-
     #[test_case("Fun(E: Type, n: Nat, Vec(E, n))"      ; "v1")]
     #[test_case("Fun( E:Type,n : Nat, Vec(E, n))"      ; "v2")]
     #[test_case("Fun( E :Type  ,n  :Nat,Vec( E,n) )" ; "v3")]
