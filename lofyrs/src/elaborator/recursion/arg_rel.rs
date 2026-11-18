@@ -25,3 +25,35 @@ impl ArgRel {
         }
     }
 }
+
+#[cfg(test)]
+pub mod test {
+    use crate::elaborator::recursion::arg_rel::ArgRel::{self, Eq, Lt};
+    use ArgRel::None as rNone;
+
+    #[test]
+    pub fn arg_rel_compose_works() {
+        assert_eq!(ArgRel::compose(&Lt, &Lt), Lt);
+        assert_eq!(ArgRel::compose(&Lt, &Eq), Lt);
+        assert_eq!(ArgRel::compose(&Lt, &rNone), rNone);
+        assert_eq!(ArgRel::compose(&rNone, &Lt), rNone);
+        assert_eq!(ArgRel::compose(&rNone, &Eq), rNone);
+        assert_eq!(ArgRel::compose(&rNone, &rNone), rNone);
+        assert_eq!(ArgRel::compose(&Eq, &Lt), Lt);
+        assert_eq!(ArgRel::compose(&Eq, &Eq), Eq);
+        assert_eq!(ArgRel::compose(&Eq, &rNone), rNone);
+    }
+
+    #[test]
+    pub fn arg_rel_stronger_works() {
+        assert_eq!(ArgRel::stronger(&Lt, &Lt), Lt);
+        assert_eq!(ArgRel::stronger(&Lt, &Eq), Lt);
+        assert_eq!(ArgRel::stronger(&Lt, &rNone), Lt);
+        assert_eq!(ArgRel::stronger(&rNone, &Lt), Lt);
+        assert_eq!(ArgRel::stronger(&rNone, &Eq), Eq);
+        assert_eq!(ArgRel::stronger(&rNone, &rNone), rNone);
+        assert_eq!(ArgRel::stronger(&Eq, &Lt), Lt);
+        assert_eq!(ArgRel::stronger(&Eq, &Eq), Eq);
+        assert_eq!(ArgRel::stronger(&Eq, &rNone), Eq);
+    }
+}

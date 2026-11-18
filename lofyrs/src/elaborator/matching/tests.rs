@@ -5,7 +5,7 @@ use crate::elaborator::checker::TypeChecker;
 use crate::elaborator::context::Ctx;
 use crate::elaborator::evaluation::eval::Eval;
 use crate::elaborator::evaluation::value::Val;
-use crate::elaborator::matching::matching::{Occurrence, occurs_in};
+use crate::elaborator::matching::match_expr::{Occurrence, occurs_in};
 use crate::errors::{lofy::LofyError, r#type::TypeError};
 use crate::parsing::ast::{with_empty_span, RawAst, RawItem};
 
