@@ -1,13 +1,13 @@
 use std::assert_matches;
 
 use chumsky::span::Spanned;
-use lofyrs::elaborator::checker::TypeChecker;
-use lofyrs::elaborator::context::Ctx;
-use lofyrs::elaborator::evaluation::eval::Eval;
-use lofyrs::elaborator::evaluation::value::Val;
-use lofyrs::elaborator::matching::{occurs_in, Occurrence};
-use lofyrs::errors::{lofy::LofyError, r#type::TypeError};
-use lofyrs::parsing::ast::{with_empty_span, RawAst, RawItem};
+use crate::elaborator::checker::TypeChecker;
+use crate::elaborator::context::Ctx;
+use crate::elaborator::evaluation::eval::Eval;
+use crate::elaborator::evaluation::value::Val;
+use crate::elaborator::matching::matching::{Occurrence, occurs_in};
+use crate::errors::{lofy::LofyError, r#type::TypeError};
+use crate::parsing::ast::{with_empty_span, RawAst, RawItem};
 
 fn setup_ctx() -> Ctx {
     let mut ctx = Ctx::default();
