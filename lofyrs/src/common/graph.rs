@@ -85,20 +85,6 @@ where
         neighbors.contains(to)
     }
 
-    // pub fn out_deg(&self, from: &T) -> usize {
-    //     self.forward
-    //         .get(from)
-    //         .map(|out| out.len())
-    //         .unwrap_or(0)
-    // }
-
-    // pub fn in_deg(&self, from: &T) -> usize {
-    //     self.backward
-    //         .get(from)
-    //         .map(|out| out.len())
-    //         .unwrap_or(0)
-    // }
-
     /// Returns Ok(Vec<T>) if order found
     /// otherwise Err(Vec<T>) with a directed cycle. The cycle is an arbitrary
     /// rotation and does not repeat its first vertex; the implicit closing

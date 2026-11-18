@@ -13,16 +13,14 @@ use crate::{
 pub trait ReadBackVal {
     /// Convert a value back into a an [`Expr`] in the current context. 
     fn read_back(&self, ctx: &mut Ctx, t: &Val) -> Expr;
-    // /// Read back a value in eta equivilance form. This means that lambdas are read back
-    // /// one argument at a time and are all converted into curried one argument lambdas.
-    // /// This is necessary for structural equality comparisons.
-    // fn read_back_eta(&self, ctx: &mut Ctx, t: &Val) -> Expr;
 }
 
 pub trait ReadBackType {
     /// Read back a value that is a type. The level of the universe does not matter.
     fn read_back_type(&self, ctx: &mut Ctx) -> Type<Expr>;
-    /// Read back a type in eta equivalence form for conversion checking.
+    /// Read back a type in eta equivilance form. This means that lambdas are read back
+    /// one argument at a time and are all converted into curried one argument lambdas.
+    /// This is necessary for structural equality comparisons.
     fn read_back_type_eta(&self, ctx: &mut Ctx) -> Type<Expr>;
 }
 
@@ -86,7 +84,6 @@ fn read_back_neut_inner(neut: &Neut, ctx: &mut Ctx, eta: bool) -> Expr {
         NeutKind::Global(v) => {
             let sym = ctx.globals.global_to_sym[*v];
             let Some(ind) = ctx.sym_to_ind(sym) else {
-                // TODO: should this crash?
                 panic!("Symbol that should be in context is not")
             };
             Expr::Ind(ind)
@@ -123,10 +120,6 @@ impl ReadBackVal for Val {
     fn read_back(&self, ctx: &mut Ctx, t: &Val) -> Expr {
         read_back_inner(self, ctx, t, false)
     }
-
-    // fn read_back_eta(&self, ctx: &mut Ctx, t: &Val) -> Expr {
-    //     read_back_inner(self, ctx, t, true)
-    // }
 }
 
 
