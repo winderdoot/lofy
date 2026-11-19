@@ -28,7 +28,17 @@ pub enum LofyBuiltin {
     Cons,
     Succ,
     Zero,
-    NatFamily
+    NatFamily,
+    UnitFamily,
+    UnitConstructor,
+    OptionFamily,
+    NoneConstructor,
+    SomeConstructor,
+    IoFamily,
+    IoPure,
+    IoBind,
+    IoPrint,
+    IoRead,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -99,6 +109,16 @@ impl Ctx {
         let nat_fam = self.interner.get_or_intern("Nat");
         let zero = self.interner.get_or_intern(ZERO);
         let succ = self.interner.get_or_intern(SUCC);
+        let unit_fam = self.interner.get_or_intern("Unit");
+        let unit_ctr = self.interner.get_or_intern("unit");
+        let option_fam = self.interner.get_or_intern("Option");
+        let none_ctr = self.interner.get_or_intern("none");
+        let some_ctr = self.interner.get_or_intern("some");
+        let io_fam = self.interner.get_or_intern("IO");
+        let io_pure = self.interner.get_or_intern("pure");
+        let io_bind = self.interner.get_or_intern("bind");
+        let io_print = self.interner.get_or_intern("print");
+        let io_read = self.interner.get_or_intern("read");
 
         self.builtin_to_sym.insert(LofyBuiltin::PairFamily, pair_fam);
         self.builtin_to_sym.insert(LofyBuiltin::PairConstructor, pair_ctr);
@@ -111,6 +131,16 @@ impl Ctx {
         self.builtin_to_sym.insert(LofyBuiltin::NatFamily, nat_fam);
         self.builtin_to_sym.insert(LofyBuiltin::Zero, zero);
         self.builtin_to_sym.insert(LofyBuiltin::Succ, succ);
+        self.builtin_to_sym.insert(LofyBuiltin::UnitFamily, unit_fam);
+        self.builtin_to_sym.insert(LofyBuiltin::UnitConstructor, unit_ctr);
+        self.builtin_to_sym.insert(LofyBuiltin::OptionFamily, option_fam);
+        self.builtin_to_sym.insert(LofyBuiltin::NoneConstructor, none_ctr);
+        self.builtin_to_sym.insert(LofyBuiltin::SomeConstructor, some_ctr);
+        self.builtin_to_sym.insert(LofyBuiltin::IoFamily, io_fam);
+        self.builtin_to_sym.insert(LofyBuiltin::IoPure, io_pure);
+        self.builtin_to_sym.insert(LofyBuiltin::IoBind, io_bind);
+        self.builtin_to_sym.insert(LofyBuiltin::IoPrint, io_print);
+        self.builtin_to_sym.insert(LofyBuiltin::IoRead, io_read);
     }
 
     pub fn builtin_to_sym(&self, builtin: &LofyBuiltin) -> Symbol {
