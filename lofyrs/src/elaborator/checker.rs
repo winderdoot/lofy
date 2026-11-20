@@ -202,6 +202,7 @@ impl TypeChecker for Ctx {
             }
             RawExpr::Vec { items } => self.synth_vec(items),
             RawExpr::List { items } => self.synth_list(items),
+            RawExpr::Do { .. } | RawExpr::Print(_) => todo!(),
         }
     }
 

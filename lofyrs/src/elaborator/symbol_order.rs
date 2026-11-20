@@ -128,6 +128,36 @@ impl<'a> SymbolCollector<'a> {
                     self.stack.push(Action::ProcessExpr(item));
                 }
             }
+            RawExpr::Do { stmts, ret } => {
+                self.stack.push(Action::TruncLocals(locals.len()));
+                if let Some(ret) = ret {
+                    self.stack.push(Action::ProcessExpr(ret));
+                }
+                for stmt in stmts.iter().rev() {
+                    match &stmt.inner {
+                        DoStmt::Bind { name, typ, expr } => {
+                            self.stack.push(Action::PushLocal(name.inner));
+                            if let Some(typ) = typ {
+                                self.stack.push(Action::ProcessExpr(typ));
+                            }
+                            self.stack.push(Action::ProcessExpr(expr));
+                        }
+                        DoStmt::Let(LetDecl { name, typ, def }) => {
+                            self.stack.push(Action::PushLocal(name.inner));
+                            if let Some(typ) = typ {
+                                self.stack.push(Action::ProcessExpr(typ));
+                            }
+                            self.stack.push(Action::ProcessExpr(def));
+                        }
+                        DoStmt::Action(expr) => {
+                            self.stack.push(Action::ProcessExpr(expr));
+                        }
+                    }
+                }
+            }
+            RawExpr::Print(e) => {
+                self.stack.push(Action::ProcessExpr(e));
+            }
         }
     }
 }
@@ -187,6 +217,34 @@ mod test_collection {
             .for_each(|s| {
                 assert!(symbols.contains(&s.to_string()))
             })
+    }
+
+    #[test]
+    fn symbol_collector_from_do_and_print() {
+        let input = "do {
+            let x : Option(Nat) <- read(global_ty);
+            let y = helper(x);
+            print!(y);
+            final_fn(x, y)
+        }";
+        let mut ctx = Ctx::default();
+        let ast = RawAst::from_source(input, &mut ctx).expect("Expected Ok");
+
+        let RawItem::Expr(expr) = &ast.items[0].inner else {
+            panic!();
+        };
+        let mut locals = vec![];
+        let symbols = collect_symbols(expr, &mut locals)
+            .into_iter()
+            .map(|s| ctx.resolve(&s))
+            .collect::<Vec<_>>();
+
+        assert!(locals.is_empty());
+        let expected = vec!["Option", "Nat", "read", "global_ty", "helper", "final_fn"];
+        assert_eq!(symbols.len(), expected.len());
+        for s in expected {
+            assert!(symbols.contains(&s.to_string()), "Missing symbol {s}");
+        }
     }
 }
 
