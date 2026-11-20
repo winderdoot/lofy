@@ -3,7 +3,7 @@ mod test {
     use chumsky::{Parser, extra::{SimpleState}};
 
     use crate::{common::interner::{Interner}};
-    use crate::parsing::ast::{MatchBranch, RawExpr, SUCC, ZERO};
+    use crate::parsing::ast::{DoStmt, MatchBranch, RawExpr, SUCC, ZERO};
     use std::assert_matches;
     use crate::parsing::parser::*;
     use test_case::test_case;
@@ -1272,5 +1272,201 @@ mod test {
         };
         assert_eq!(list_items.len(), 1);
         assert_ident(&list_items[0].inner, "c", &mut state);
+    }
+
+    #[test]
+    fn parse_print_lit() {
+        let input = "print!(1 + 2)";
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        let RawExpr::Print(inner) = result.unwrap().inner else {
+            panic!("Expected RawExpr::Print");
+        };
+        let RawExpr::Application { exp, args } = inner.inner else {
+            panic!("Expected addition application inside print!");
+        };
+        assert_ident(&exp.inner, "add", &mut state);
+        assert_eq!(args.len(), 2);
+        assert_num(&args[0].inner, 1, &mut state);
+        assert_num(&args[1].inner, 2, &mut state);
+    }
+
+    #[test_case("do {}" ; "empty")]
+    #[test_case("do {   }" ; "whitespace")]
+    fn parse_do_empty(input: &str) {
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        let RawExpr::Do { stmts, ret } = result.unwrap().inner else {
+            panic!("Expected RawExpr::Do");
+        };
+        assert!(stmts.is_empty());
+        assert!(ret.is_none());
+    }
+
+    #[test]
+    fn parse_do_trailing_semicolon() {
+        let input = "do { print!(42); }";
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        let RawExpr::Do { stmts, ret } = result.unwrap().inner else {
+            panic!("Expected RawExpr::Do");
+        };
+        assert!(ret.is_none());
+        assert_eq!(stmts.len(), 1);
+        let DoStmt::Action(act) = &stmts[0].inner else {
+            panic!("Expected DoStmt::Action");
+        };
+        let RawExpr::Print(printed) = &act.inner else {
+            panic!("Expected RawExpr::Print");
+        };
+        assert_num(&printed.inner, 42, &mut state);
+    }
+
+    #[test]
+    fn parse_do_bind_and_ret() {
+        let input = "do { let x <- read(Nat); pure(Option(Nat), x) }";
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        let RawExpr::Do { stmts, ret } = result.unwrap().inner else {
+            panic!("Expected RawExpr::Do");
+        };
+        assert_eq!(stmts.len(), 1);
+        let DoStmt::Bind { name, typ, expr } = &stmts[0].inner else {
+            panic!("Expected DoStmt::Bind");
+        };
+        assert_eq!(state.resolve(&name.inner), "x");
+        assert!(typ.is_none());
+        assert_matches!(&expr.inner, RawExpr::Application { .. });
+
+        let Some(ret_expr) = ret else {
+            panic!("Expected return expression");
+        };
+        assert_matches!(&ret_expr.inner, RawExpr::Application { .. });
+    }
+
+    #[test]
+    fn parse_do_typed_bind_and_let() {
+        let input = "do {
+            let x : Option(Nat) <- read(Nat);
+            let y : Nat = 5;
+            print!(y);
+        }";
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        let RawExpr::Do { stmts, ret } = result.unwrap().inner else {
+            panic!("Expected RawExpr::Do");
+        };
+        assert!(ret.is_none());
+        assert_eq!(stmts.len(), 3);
+
+        let DoStmt::Bind { name, typ, .. } = &stmts[0].inner else {
+            panic!("Expected DoStmt::Bind");
+        };
+        assert_eq!(state.resolve(&name.inner), "x");
+        assert!(typ.is_some());
+
+        let DoStmt::Let(let_decl) = &stmts[1].inner else {
+            panic!("Expected DoStmt::Let");
+        };
+        assert_eq!(state.resolve(&let_decl.name.inner), "y");
+        assert!(let_decl.typ.is_some());
+        assert_num(&let_decl.def.inner, 5, &mut state);
+
+        let DoStmt::Action(act) = &stmts[2].inner else {
+            panic!("Expected DoStmt::Action");
+        };
+        assert_matches!(&act.inner, RawExpr::Print(_));
+    }
+
+    #[test]
+    fn parse_do_complex_nested_match_program() {
+        let input = "do {
+            let input <- read(Nat);
+            match input {
+                none => print!(false),
+                some(n) => do {
+                    let doubled = add(n, n);
+                    print!(doubled);
+                }
+            }
+        }";
+        prepare_state!(interner, state);
+        let result = expr().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        let RawExpr::Do { stmts, ret } = result.unwrap().inner else {
+            panic!("Expected outer RawExpr::Do");
+        };
+        assert_eq!(stmts.len(), 1);
+        assert_matches!(&stmts[0].inner, DoStmt::Bind { .. });
+
+        let Some(ret_expr) = ret else {
+            panic!("Expected match as final expression");
+        };
+        let RawExpr::Match { target, branches } = &ret_expr.inner else {
+            panic!("Expected RawExpr::Match");
+        };
+        assert_ident(&target.inner, "input", &mut state);
+        assert_eq!(branches.len(), 2);
+
+        let some_body = branches[1].inner.body.as_ref().unwrap();
+        let RawExpr::Do { stmts: inner_stmts, ret: inner_ret } = &some_body.inner else {
+            panic!("Expected nested RawExpr::Do");
+        };
+        assert!(inner_ret.is_none());
+        assert_eq!(inner_stmts.len(), 2);
+        assert_matches!(&inner_stmts[0].inner, DoStmt::Let(_));
+        assert_matches!(&inner_stmts[1].inner, DoStmt::Action(_));
+    }
+
+    #[test]
+    fn parse_program_with_fun_and_do() {
+        let input = "
+            fun echo_plus(offset: Nat) -> IO(Unit) {
+                do {
+                    let a <- read(Nat);
+                    let res = offset + 1;
+                    print!(a);
+                    print!(res);
+                }
+            }
+            let main = echo_plus(5);
+            main
+        ";
+        prepare_state!(interner, state);
+        let result = main_program().parse_with_state(input, &mut state);
+
+        assert!(!result.has_errors());
+        let ast = result.unwrap();
+        assert_eq!(ast.items.len(), 3);
+        let RawItem::Fun(fun_decl) = &ast.items[0].inner else {
+            panic!("Expected RawItem::Fun");
+        };
+        let RawExpr::Do { stmts, ret } = &fun_decl.body.inner else {
+            panic!("Expected RawExpr::Do as fun body");
+        };
+        assert_eq!(stmts.len(), 4);
+        assert!(ret.is_none());
+    }
+
+    #[test_case("print!()")]
+    #[test_case("do")]
+    #[test_case("do { let x <- read(Nat) }")]
+    #[test_case("let do = 1;")]
+    fn parse_do_and_print_invalid_fails(input: &str) {
+        prepare_state!(interner, state);
+        let result = decl().parse_with_state(input, &mut state);
+
+        assert!(result.has_errors() || !result.has_output());
     }
 }

@@ -73,6 +73,19 @@ pub enum BinOp {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum DoStmt {
+    Bind {
+        name: Spanned<Symbol>,
+        typ: Option<Spanned<RawExpr>>,
+        expr: Spanned<RawExpr>,
+    },
+    Let(LetDecl),
+    /// Standalone IO action whose result is discarded.
+    /// Any `expr;`
+    Action(Spanned<RawExpr>),
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum RawExpr {
     Universe(UniId),
     Ident(Symbol),
@@ -106,7 +119,13 @@ pub enum RawExpr {
     },
     List {
         items: Vec<Spanned<RawExpr>>
-    }
+    },
+    /// When ret is None, the do expression elaborates to `pure(E, e)`
+    Do {
+        stmts: Vec<Spanned<DoStmt>>,
+        ret: Option<Box<Spanned<RawExpr>>>,
+    },
+    Print(Box<Spanned<RawExpr>>)
 }
 
 impl RawExpr {
