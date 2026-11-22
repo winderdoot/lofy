@@ -8,6 +8,7 @@ fn setup_ctx() -> Ctx {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/data.lofy").unwrap();
     ctx.load_file("lofy_lib/never.lofy").unwrap();
+    ctx.load_file("lofy_lib/eq.lofy").unwrap();
     ctx
 }
 
@@ -247,4 +248,223 @@ fn rejects_multiple_violations_in_single_family() {
 fn rejects_bad_lofy_example() {
     let mut ctx = Ctx::default();
     assert_contains_non_strictly_positive(ctx.load_file("lofy_lib/bad.lofy"));
+}
+
+#[test]
+fn accepts_nested_list_and_matrix() {
+    let mut ctx = setup_ctx();
+    ctx.load_str(
+        "
+        data Tree {
+            leaf(n: Nat),
+            node(children: List(Tree))
+        }
+        data Matrix {
+            cell(n: Nat),
+            grid(rows: List(List(Matrix)))
+        }
+        ",
+    )
+    .unwrap();
+}
+
+#[test]
+fn accepts_nested_indexed_vec() {
+    let mut ctx = setup_ctx();
+    ctx.load_str(
+        "
+        data VTree[Nat] {
+            vleaf -> VTree(Z),
+            vnode(n: Nat, children: Vec(VTree(Z), n)) -> VTree(S(n))
+        }
+        ",
+    )
+    .unwrap();
+}
+
+#[test]
+fn accepts_nested_pair_and_equality() {
+    let mut ctx = setup_ctx();
+    ctx.load_str(
+        "
+        data BinTree {
+            bleaf(n: Nat),
+            bnode(pair: NPair(BinTree, BinTree))
+        }
+        data Weird {
+            wbase,
+            wstep(x: Weird, y: Weird, eq: Eq(Weird, x, y))
+        }
+        ",
+    )
+    .unwrap();
+}
+
+#[test]
+fn accepts_transitively_nested_uniform_container() {
+    let mut ctx = setup_ctx();
+    ctx.load_str(
+        "
+        data Wrap(A: Type) {
+            nil_w,
+            cons_w(a: A, rest: List(Wrap(A)))
+        }
+        data WTree {
+            wnode(w: Wrap(WTree))
+        }
+        ",
+    )
+    .unwrap();
+}
+
+#[test]
+fn accepts_phantom_container_with_negative_argument() {
+    let mut ctx = setup_ctx();
+    ctx.load_str(
+        "
+        data Phantom(A: Type) { phantom }
+        data GoodPhantom {
+            mk_phantom(p: Phantom(Fun(GoodPhantom, Never)))
+        }
+        ",
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejects_negative_pair() {
+    let mut ctx = setup_ctx();
+    assert_non_strictly_positive(ctx.load_str(
+        "
+        data BadPair {
+            mk(p: NPair(Nat, Fun(BadPair, Never)))
+        }
+        ",
+    ));
+}
+
+#[test]
+fn rejects_deeply_nested_negative_container() {
+    let mut ctx = setup_ctx();
+    assert_non_strictly_positive(ctx.load_str(
+        "
+        data BadMatrix {
+            mk(x: List(List(Fun(BadMatrix, Never))))
+        }
+        ",
+    ));
+}
+
+#[test]
+fn rejects_recursive_occurrence_in_nested_index() {
+    let mut ctx = setup_ctx();
+    assert_non_strictly_positive(ctx.load_str(
+        "
+        data EqType[Type(1), Type(1)] {
+            eq_nat -> EqType(Nat, Nat)
+        }
+        data BadEq {
+            mk(eq: EqType(Nat, Fun(BadEq, Never)))
+        }
+        ",
+    ));
+}
+
+#[test]
+fn rejects_container_smuggling_parameter_into_index() {
+    let mut ctx = setup_ctx();
+    ctx.load_str(
+        "
+        data IdxHolder(A: Type)[Type] {
+            hold -> IdxHolder(A, A)
+        }
+        ",
+    )
+    .unwrap();
+
+    let program = "
+    data Sneaky {
+        mk(h: IdxHolder(Fun(Sneaky, Never), Nat))
+    }
+    ";
+    assert_non_strictly_positive(ctx.load_str(program));
+}
+
+#[test]
+fn rejects_non_uniform_container() {
+    let mut ctx = setup_ctx();
+    ctx.load_str(
+        "
+        data Square(A: Type) {
+            sq_z(a: A),
+            sq_s(rest: Square(NPair(A, A)))
+        }
+        ",
+    )
+    .unwrap();
+
+    assert_non_strictly_positive(ctx.load_str(
+        "
+        data Boom {
+            boom(s: Square(Boom))
+        }
+        ",
+    ));
+}
+
+#[test]
+fn rejects_indirectly_non_uniform_container() {
+    let mut ctx = setup_ctx();
+    ctx.load_str(
+        "
+        data NonUnif(A: Type) {
+            nu_mk(xs: List(NonUnif(Nat)))
+        }
+        ",
+    )
+    .unwrap();
+
+    assert_non_strictly_positive(ctx.load_str(
+        "
+        data Boom {
+            boom(x: NonUnif(Boom))
+        }
+        ",
+    ));
+}
+
+#[test]
+fn infers_universe_for_nested_containers() {
+    let mut ctx = setup_ctx();
+    ctx.load_str(
+        "
+        data BigList(E: Type(1)) {
+            bnil,
+            bcons(e: E, es: BigList(E))
+        }
+        data Tree {
+            leaf,
+            node(xs: BigList(Tree))
+        }
+        ",
+    )
+    .unwrap();
+    assert_family_universe(&mut ctx, "Tree", UniId::ONE);
+
+    let err = ctx
+        .load_str(
+            "
+            data Big {
+                big(A: Type(2)),
+                bad(xs: List(Big))
+            }
+            ",
+        )
+        .expect_err("expected universe mismatch when passing Type(3) family to List");
+    let errs = collect_errors(&err);
+    assert!(
+        errs.iter()
+            .all(|e| matches!(e, LofyError::Type(TypeError::ExpectedExpr { .. }))),
+        "expected ExpectedExpr universe mismatch, got: {errs:?}"
+    );
 }

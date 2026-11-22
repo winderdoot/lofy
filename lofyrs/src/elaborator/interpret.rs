@@ -55,7 +55,7 @@ impl Ctx {
 
         // Rebuild in a fresh scope so temporary values do not enter the final constructors.
         let (family, constrs) = self.with_scope(|ctx| {
-            let family = Family::from_decl_with_global(ctx, decl, global, uni)?;
+            let mut family = Family::from_decl_with_global(ctx, decl, global, uni)?;
             ctx.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;
         
             let (constrs, constr_errors): (Vec<_>, Vec<_>) = decl.makers
@@ -70,7 +70,7 @@ impl Ctx {
             }
 
             let constrs = constrs.into_iter().map(Result::unwrap).collect::<Vec<_>>();
-            check_family_positivity(ctx, &family, &constrs, decl)?;
+            family.param_uniformity = check_family_positivity(ctx, &family, &constrs, decl)?;
 
             Ok((family, constrs))
         })?;

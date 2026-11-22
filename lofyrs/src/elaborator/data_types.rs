@@ -13,6 +13,7 @@ use crate::{
             neut::{Neut, NeutKind, NeutMaker},
             value::{Val, ValKind, ValMaker},
         },
+        positivity::ParamUniformity,
         read_back::ReadBackType,
     },
     errors::{lofy::LofyError, r#type::TypeError, value::ValueError},
@@ -56,6 +57,8 @@ pub struct Family {
     pub uni: UniId,
     /// GlobalIds of data constructors in declaration order.
     pub constructors: Vec<GlobalId>,
+    /// Whether all recursive occurrences preserve the declared parameters.
+    pub param_uniformity: ParamUniformity,
 }
 
 impl Family {
@@ -133,6 +136,7 @@ impl Family {
                     indices: index_types,
                     uni,
                     constructors: vec![],
+                    param_uniformity: ParamUniformity::Uniform,
                 }
             )
         })

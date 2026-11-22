@@ -72,11 +72,12 @@ data Chain { end, link(rest: Chain) }
 
 ### Strict positivity checking
 
-After building the constructors at the inferred universe, each data family is verified to be strictly positive:
+After building the constructors at the inferred universe, each data family is verified to be strictly positive (following Rocq-style nested inductive checking):
 
 - The defined family may appear in constructor field types only strictly to the right of function arrows (`Fun`), never in a function domain or in an argument of its own recursive application.
 - Constructor return indices (`-> Family(params..., indices...)`) must not mention the defined family.
-- Occurrences inside other data families or neutral applications, and stuck `match` expressions containing the defined family in a constructor field (e.g., `Select(D, b)`), are conservatively rejected; stuck `match` expressions that do not mention the family remain accepted.
+- Nested applications of previously declared families (`List(Tree)`, `Vec(VTree, n)`, `NPair(Tree, Tree)`, etc.) are accepted when the container's parameters are uniform (recursive occurrences inside the container preserve its declared parameters), its instantiated constructors remain strictly positive, and the defined family does not appear in its indices.
+- Stuck `match` expressions containing the defined family in a constructor field (e.g., `Select(D, b)`) are conservatively rejected; stuck `match` expressions that do not mention the family remain accepted.
 
 Violations are reported with `TypeError::NonStrictlyPositive`.
 
