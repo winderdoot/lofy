@@ -10,6 +10,7 @@ pub mod context;
 pub mod read_back;
 pub mod checker;
 pub mod data_types;
+pub mod positivity;
 pub mod matching;
 
 pub mod evaluation;

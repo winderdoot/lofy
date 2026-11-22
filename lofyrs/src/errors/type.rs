@@ -88,9 +88,10 @@ pub enum TypeError {
         lhs: String,
         rhs: String
     },
-    #[error("Universe inference currently supports only direct recursive fields. An occurrence of the family inside another type expression is not supported.")]
-    UnsupportedRecFam {
+    #[error("Non-strictly positive occurrence of '{family}' in its own definition")]
+    NonStrictlyPositive {
         span: SimpleSpan,
+        family: String,
     }
 }
 
@@ -197,7 +198,10 @@ impl TypeError {
         Self::UnifyNotImplemented { span, lhs, rhs }
     }
 
-    pub fn unsupported_rec_fam(span: SimpleSpan) -> Self {
-        Self::UnsupportedRecFam { span }
+    pub fn non_strictly_positive(ctx: &mut Ctx, span: SimpleSpan, family: GlobalId) -> Self {
+        Self::NonStrictlyPositive {
+            span,
+            family: ctx.resolve_global(family),
+        }
     }
 }
