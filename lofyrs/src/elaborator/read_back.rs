@@ -82,9 +82,8 @@ impl ReadBackNeut for Neut {
 fn read_back_neut_inner(neut: &Neut, ctx: &mut Ctx, eta: bool) -> Expr {
     match &**neut {
         NeutKind::Global(v) => {
-            let sym = ctx.globals.global_to_sym[*v];
-            let Some(ind) = ctx.sym_to_ind(sym) else {
-                panic!("Symbol that should be in context is not")
+            let Some(ind) = ctx.global_to_ind(*v) else {
+                panic!("Global that should be in context is not")
             };
             Expr::Ind(ind)
         },
@@ -255,4 +254,83 @@ fn read_back_branches(ctx: &mut Ctx, branches: &[BranchClosure], eta: bool) -> V
         })
     })
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        elaborator::{
+            checker::TypeChecker,
+            evaluation::{
+                neut::{Neut, NeutMaker},
+                value::ValMaker,
+            },
+        },
+        errors::{lofy::LofyError, r#type::TypeError},
+        parsing::ast::{RawAst, RawItem, with_empty_span},
+    };
+
+    #[test]
+    fn read_back_global_ignores_shadowing_local() {
+        let mut ctx = Ctx::default();
+        ctx.load_str("data Nat { Z, S(n: Nat) }").unwrap();
+
+        let nat_sym = ctx.interner.get_or_intern("Nat");
+        let nat_global = ctx.globals.sym_to_global[&nat_sym];
+        let outer_global_ind = ctx.global_to_ind(nat_global).unwrap();
+
+        ctx.with_scope(|ctx| {
+            ctx.define_neut(&with_empty_span(nat_sym), Val::universe(UniId::ZERO))
+                .unwrap();
+
+            assert_eq!(ctx.sym_to_ind(nat_sym), Some(0));
+
+            let nat_val = Val::neut(Neut::global(nat_global), Val::universe(UniId::ZERO));
+            let expr = nat_val.read_back_type(ctx).inner;
+            let expected_ind = outer_global_ind + 1;
+
+            assert_ne!(expected_ind, 0);
+            assert_eq!(expr, Expr::Ind(expected_ind));
+            assert!(matches!(
+                ctx.def(expected_ind).as_ref(),
+                ValKind::Neut { neut, .. } if matches!(neut.as_ref(), NeutKind::Global(g) if *g == nat_global)
+            ));
+        });
+    }
+
+    #[test]
+    fn lambda_param_shadowing_global_preserves_return_type() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            data Bool { true, false }
+            let f = |Nat: Type| { Z };
+            ",
+        )
+        .unwrap();
+
+        let nat_sym = ctx.interner.get_or_intern("Nat");
+        let nat_global = ctx.globals.sym_to_global[&nat_sym];
+        let nat_ind = ctx.global_to_ind(nat_global).unwrap();
+
+        let bool_sym = ctx.interner.get_or_intern("Bool");
+        let bool_global = ctx.globals.sym_to_global[&bool_sym];
+        let bool_val = Val::neut(Neut::global(bool_global), Val::universe(UniId::ZERO));
+
+        let ast = RawAst::from_source("f(Bool)", &mut ctx).unwrap();
+        let RawItem::Expr(raw_expr) = &ast.items[0].inner else {
+            panic!("Expected expression");
+        };
+        let spanned = with_empty_span(raw_expr.clone());
+
+        let synthed = ctx.synth(&spanned).unwrap();
+        assert_eq!(synthed.typ, Type::new(Expr::Ind(nat_ind), UniId::ZERO));
+        assert_eq!(ctx.eval_str("f(Bool)").unwrap(), vec!["0: Nat".to_string()]);
+        assert!(matches!(
+            ctx.check(&spanned, &bool_val),
+            Err(LofyError::Type(TypeError::ExpectedExpr { .. }))
+        ));
+    }
 }

@@ -238,6 +238,22 @@ impl Ctx {
         None
     }
 
+    /// Find the De Bruijn index of a global symbol in the context stack,
+    /// ignoring any local bindings that happen to shadow its name.
+    pub fn global_to_ind(&self, global: GlobalId) -> Option<usize> {
+        let sym = *self.globals.global_to_sym.get(global)?;
+        for map in &self.maps {
+            if let Some(info) = map.get(&sym)
+                && let Some(val) = self.defs.get(info.stack_depth)
+                && let ValKind::Neut { neut, .. } = val.as_ref()
+                && matches!(neut.as_ref(), NeutKind::Global(g) if *g == global)
+            {
+                return Some(self.current_level() - info.stack_depth - 1);
+            }
+        }
+        None
+    }
+
     pub fn def(&self, ind: usize) -> Val {
         self.defs[self.current_level() - ind - 1].clone()
     }
