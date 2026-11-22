@@ -14,105 +14,231 @@ use crate::{
     parsing::ast::DataDecl,
 };
 
+/// Whether all recursive occurrences of a family preserve its declared parameters unchanged.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ParamUniformity {
+    Uniform,
+    NonUniform,
+}
+
+struct PositivityCheck<'a> {
+    target: GlobalId,
+    declared_params: &'a [Val],
+    param_uniformity: ParamUniformity,
+    /// Active `(container_family, container_params)` instantiations currently being checked.
+    ///
+    /// Termination invariant: `symbol_order.rs` forbids mutual recursion between data families
+    /// (so previously declared families form a DAG) and nested checking requires containers to be
+    /// `ParamUniformity::Uniform`, guaranteeing any recursive occurrence inside a container reuses
+    /// the exact incoming `param_vals` untouched.
+    active_nested: Vec<(GlobalId, Vec<Val>)>,
+}
+
 /// Checks strict positivity of all constructor fields and return indices for a family.
+/// Returns whether all recursive occurrences of the family keep its declared parameters unchanged.
 pub fn check_family_positivity(
     ctx: &mut Ctx,
     family: &Family,
     constrs: &[Constructor],
     decl: &DataDecl,
-) -> Result<(), LofyError> {
-    let target = family.base.global;
+) -> Result<ParamUniformity, LofyError> {
     let num_params = family.params.len();
+    let mut uniformity = ParamUniformity::Uniform;
     let mut errors: Vec<LofyError> = Vec::new();
 
     for (ctr, maker) in constrs.iter().zip(&decl.makers) {
-        ctx.with_scope(|ctx| {
+        let ctr_uniformity = ctx.with_scope(|ctx| {
             let mut typ = ctr.base.typ.clone();
+            let mut declared_params = Vec::with_capacity(num_params);
             for _ in 0..num_params {
                 let ValKind::PiType { domain, range, .. } = &*typ else {
                     unreachable!("constructor type must start with family parameters");
                 };
                 let param = ctx.define_neut_fresh(domain.clone());
                 typ = range.apply(slice::from_ref(&param));
+                declared_params.push(param);
             }
+
+            let mut checker = PositivityCheck {
+                target: family.base.global,
+                declared_params: &declared_params,
+                param_uniformity: ParamUniformity::Uniform,
+                active_nested: Vec::new(),
+            };
 
             for arg in &maker.args {
                 let ValKind::PiType { domain, range, .. } = &*typ else {
                     unreachable!("constructor type must match declared fields");
                 };
-                if !check_strictly_positive(ctx, target, domain) {
-                    errors.push(TypeError::non_strictly_positive(ctx, arg.typ.span, target).into());
+                if !checker.check_strictly_positive(ctx, domain) {
+                    errors.push(
+                        TypeError::non_strictly_positive(ctx, arg.typ.span, family.base.global)
+                            .into(),
+                    );
                 }
                 let field = ctx.define_neut_fresh(domain.clone());
                 typ = range.apply(slice::from_ref(&field));
             }
 
-            if !conclusion_indices_clean(ctx, target, &typ, num_params) {
+            if !checker.conclusion_indices_clean(ctx, &typ, num_params) {
                 let span = maker.range.as_ref().map(|r| r.span).unwrap_or(maker.span);
-                errors.push(TypeError::non_strictly_positive(ctx, span, target).into());
+                errors.push(TypeError::non_strictly_positive(ctx, span, family.base.global).into());
             }
+
+            checker.param_uniformity
         });
+
+        if ctr_uniformity == ParamUniformity::NonUniform {
+            uniformity = ParamUniformity::NonUniform;
+        }
     }
 
     match errors.len() {
-        0 => Ok(()),
+        0 => Ok(uniformity),
         1 => Err(errors.pop().unwrap()),
         _ => Err(LofyError::Many(errors)),
     }
 }
 
-fn check_strictly_positive(ctx: &mut Ctx, target: GlobalId, val: &Val) -> bool {
-    match val.as_ref() {
-        ValKind::Universe(_) => true,
-        ValKind::PiType { domain, range, .. } => {
-            if contains_global_in_type(ctx, target, domain) {
-                return false;
+impl<'a> PositivityCheck<'a> {
+    fn check_strictly_positive(&mut self, ctx: &mut Ctx, val: &Val) -> bool {
+        match val.as_ref() {
+            ValKind::Universe(_) => true,
+            ValKind::PiType { domain, range, .. } => {
+                if contains_global_in_type(ctx, self.target, domain) {
+                    return false;
+                }
+                ctx.with_scope(|ctx| {
+                    let arg = ctx.define_neut_fresh(domain.clone());
+                    let codomain = range.apply(slice::from_ref(&arg));
+                    self.check_strictly_positive(ctx, &codomain)
+                })
             }
-            ctx.with_scope(|ctx| {
-                let arg = ctx.define_neut_fresh(domain.clone());
-                let codomain = range.apply(slice::from_ref(&arg));
-                check_strictly_positive(ctx, target, &codomain)
-            })
-        }
-        ValKind::Neut { neut, .. } => check_neut_strictly_positive(ctx, target, neut),
-        ValKind::Lambda(_) | ValKind::RecLambda { .. } => {
-            unreachable!("constructor field type must be a type")
+            ValKind::Neut { neut, .. } => self.check_neut_strictly_positive(ctx, neut),
+            ValKind::Lambda(_) | ValKind::RecLambda { .. } => {
+                unreachable!("constructor field type must be a type")
+            }
         }
     }
-}
 
-fn check_neut_strictly_positive(ctx: &mut Ctx, target: GlobalId, neut: &Neut) -> bool {
-    match neut.as_ref() {
-        NeutKind::Global(_) => true,
-        NeutKind::App { fun, args } => match fun.as_ref() {
-            NeutKind::Global(g) if *g == target => !has_occurrence_in_args(ctx, target, args),
-            _ => !contains_global_in_neut(ctx, target, fun) && !has_occurrence_in_args(ctx, target, args),
-        },
-        NeutKind::Level(_) | NeutKind::RecFun(_) | NeutKind::Match { .. } => {
-            !contains_global_in_neut(ctx, target, neut)
+    fn check_neut_strictly_positive(&mut self, ctx: &mut Ctx, neut: &Neut) -> bool {
+        match neut.as_ref() {
+            NeutKind::Global(_) => true,
+            NeutKind::App { fun, args } => match fun.as_ref() {
+                NeutKind::Global(g) if *g == self.target => {
+                    if self.has_occurrence_in_args(ctx, args) {
+                        return false;
+                    }
+                    if !self.matches_declared_params(args) {
+                        self.param_uniformity = ParamUniformity::NonUniform;
+                    }
+                    true
+                }
+                NeutKind::Global(g) if ctx.globals.families.contains_key(g) => {
+                    self.check_nested_family(ctx, *g, args)
+                }
+                _ => {
+                    !contains_global_in_neut(ctx, self.target, fun)
+                        && !self.has_occurrence_in_args(ctx, args)
+                }
+            },
+            NeutKind::Level(_) | NeutKind::RecFun(_) | NeutKind::Match { .. } => {
+                !contains_global_in_neut(ctx, self.target, neut)
+            }
         }
     }
-}
 
-fn conclusion_indices_clean(
-    ctx: &mut Ctx,
-    target: GlobalId,
-    conclusion: &Val,
-    num_params: usize,
-) -> bool {
-    let ValKind::Neut { neut, .. } = conclusion.as_ref() else {
-        unreachable!("constructor return type must be neutral");
-    };
-    match neut.as_ref() {
-        NeutKind::Global(_) => true,
-        NeutKind::App { args, .. } => !has_occurrence_in_args(ctx, target, &args[num_params..]),
-        _ => unreachable!("constructor return type must apply the family"),
+    fn check_nested_family(
+        &mut self,
+        ctx: &mut Ctx,
+        fam_id: GlobalId,
+        args: &[Typed<Val>],
+    ) -> bool {
+        let (num_params, param_uniformity, constructors) = {
+            let fam = &ctx.globals.families[&fam_id];
+            (fam.params.len(), fam.param_uniformity, fam.constructors.clone())
+        };
+        debug_assert!(args.len() >= num_params);
+        let (param_args, index_args) = args.split_at(num_params);
+
+        if self.has_occurrence_in_args(ctx, index_args) {
+            return false;
+        }
+        if !self.has_occurrence_in_args(ctx, param_args) {
+            return true;
+        }
+
+        let param_vals: Vec<Val> = param_args.iter().map(|a| a.inner.clone()).collect();
+        if self
+            .active_nested
+            .iter()
+            .any(|(id, params)| *id == fam_id && *params == param_vals)
+        {
+            return true;
+        }
+        if param_uniformity != ParamUniformity::Uniform {
+            return false;
+        }
+
+        self.active_nested.push((fam_id, param_vals.clone()));
+        let ok = constructors.into_iter().all(|ctr_id| {
+            let ctr_typ = ctx.globals.constructors[&ctr_id].base.typ.clone();
+            self.check_nested_constructor(ctx, ctr_typ, &param_vals)
+        });
+        self.active_nested.pop();
+        ok
     }
-}
 
-fn has_occurrence_in_args(ctx: &mut Ctx, target: GlobalId, args: &[Typed<Val>]) -> bool {
-    args.iter()
-        .any(|arg| contains_global_in_val(ctx, target, &arg.inner, Some(&arg.typ.inner)))
+    fn check_nested_constructor(&mut self, ctx: &mut Ctx, mut typ: Val, params: &[Val]) -> bool {
+        ctx.with_scope(|ctx| {
+            for param in params {
+                let ValKind::PiType { range, .. } = &*typ else {
+                    unreachable!("constructor type must start with family parameters");
+                };
+                typ = range.apply(slice::from_ref(param));
+            }
+            while let ValKind::PiType { domain, range, .. } = &*typ {
+                if !self.check_strictly_positive(ctx, domain) {
+                    return false;
+                }
+                let field = ctx.define_neut_fresh(domain.clone());
+                typ = range.apply(slice::from_ref(&field));
+            }
+            self.conclusion_indices_clean(ctx, &typ, params.len())
+        })
+    }
+
+    fn conclusion_indices_clean(
+        &self,
+        ctx: &mut Ctx,
+        conclusion: &Val,
+        num_params: usize,
+    ) -> bool {
+        let ValKind::Neut { neut, .. } = conclusion.as_ref() else {
+            unreachable!("constructor return type must be neutral");
+        };
+        match neut.as_ref() {
+            NeutKind::Global(_) => true,
+            NeutKind::App { args, .. } => !self.has_occurrence_in_args(ctx, &args[num_params..]),
+            _ => unreachable!("constructor return type must apply the family"),
+        }
+    }
+
+    fn has_occurrence_in_args(&self, ctx: &mut Ctx, args: &[Typed<Val>]) -> bool {
+        args.iter()
+            .any(|arg| contains_global_in_val(ctx, self.target, &arg.inner, Some(&arg.typ.inner)))
+    }
+
+    /// Raw `Val == Val` comparison does not handle eta-equivalence or closure equivalence,
+    /// which is intentionally conservative here (e.g. treating an eta-expanded parameter as
+    /// `NonUniform` is safe).
+    fn matches_declared_params(&self, args: &[Typed<Val>]) -> bool {
+        args.len() >= self.declared_params.len()
+            && args
+                .iter()
+                .zip(self.declared_params)
+                .all(|(arg, param)| arg.inner == *param)
+    }
 }
 
 fn fresh_args_from_pi(ctx: &mut Ctx, typ: &Val, arg_num: usize) -> (Vec<Val>, Val) {
@@ -195,7 +321,10 @@ fn contains_global_in_neut(ctx: &mut Ctx, target: GlobalId, neut: &Neut) -> bool
         NeutKind::Level(_) => false,
         NeutKind::RecFun(rec) => contains_global_in_rec_fun(ctx, target, rec),
         NeutKind::App { fun, args } => {
-            contains_global_in_neut(ctx, target, fun) || has_occurrence_in_args(ctx, target, args)
+            contains_global_in_neut(ctx, target, fun)
+                || args
+                    .iter()
+                    .any(|arg| contains_global_in_val(ctx, target, &arg.inner, Some(&arg.typ.inner)))
         }
         NeutKind::Match {
             target: match_target,
