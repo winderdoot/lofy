@@ -64,35 +64,21 @@ Lofy has a hierarchy of universes: `Type(i) : Type(i + 1)`. `Type` is shorthand 
 
 For each data family, the interpreter takes the maximum universe level of its constructor field types, starting at `Type(0)`. Parameters contribute only when used as field types; indices and constructor return types do not contribute. The family and its constructors are then rebuilt using the inferred level.
 
-Direct recursive fields are accepted and do not raise the level:
+Strictly positive recursive fields do not raise the level beyond their non-recursive parts:
 
 ```lofy
 data Chain { end, link(rest: Chain) }
 ```
 
-#### Unsupported recursive occurrences
+### Strict positivity checking
 
-After normalization, a field type may contain the family only as a direct family application, with arguments that do not themselves contain the family. Other recursive occurrences are rejected with `UnsupportedRecursiveOccurrence`. This is a limitation of universe inference, not a strict-positivity check.
+After building the constructors at the inferred universe, each data family is verified to be strictly positive:
 
-For example, these shapes are unsupported:
+- The defined family may appear in constructor field types only strictly to the right of function arrows (`Fun`), never in a function domain or in an argument of its own recursive application.
+- Constructor return indices (`-> Family(params..., indices...)`) must not mention the defined family.
+- Occurrences inside other data families or neutral applications, and stuck `match` expressions containing the defined family in a constructor field (e.g., `Select(D, b)`), are conservatively rejected; stuck `match` expressions that do not mention the family remain accepted.
 
-```lofy
-data Bad { bad(f: Fun(Bad, Nat)) }
-data Tree { node(children: List(Tree)) }
-```
-
-The same restriction applies when the occurrence is inside a match or a function body. For example, `Select(D, b)` is rejected if a stuck match in `Select` has a branch containing `D`:
-
-```lofy
-data Bool { yes, no }
-data Nat { Z, S(n: Nat) }
-let Select = |A: Type, b: Bool| -> Type {
-    match b { yes => A, no => Nat }
-};
-data D { leaf, node(b: Bool, value: Select(D, b)) }
-```
-
-A match or recursive function is not rejected just for appearing in a field type: it is accepted when the normalized expression contains no occurrence of the family. The check examines normalized expressions; an expression rejected earlier by parsing or type checking is not an inference failure.
+Violations are reported with `TypeError::NonStrictlyPositive`.
 
 ### Reading back
 

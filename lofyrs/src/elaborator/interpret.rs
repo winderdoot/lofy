@@ -6,6 +6,7 @@ use crate::elaborator::context::Ctx;
 use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::data_types::{Constructor, Family};
 use crate::elaborator::evaluation::eval::Eval;
+use crate::elaborator::positivity::check_family_positivity;
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
 use crate::elaborator::{checker::*, read_back::{ReadBackVal}};
@@ -69,6 +70,7 @@ impl Ctx {
             }
 
             let constrs = constrs.into_iter().map(Result::unwrap).collect::<Vec<_>>();
+            check_family_positivity(ctx, &family, &constrs, decl)?;
 
             Ok((family, constrs))
         })?;
