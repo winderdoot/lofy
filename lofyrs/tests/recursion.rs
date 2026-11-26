@@ -9,6 +9,9 @@ fn setup_ctx() -> Ctx {
     data Vec(E: Type)[Nat] {
         vnil -> Vec(E, Z),
         vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n))
+    }
+    data Pair(X: Type, f: Fun(X, Type)) { 
+        pair(x: X, f(x)) 
     }";
     ctx.load_str(program).unwrap();
     ctx
@@ -57,6 +60,20 @@ fun vcat(
 }",
     true
     ; "ackermann"
+)]
+#[test_case(
+"fun f(p: Pair(Nat, |x: Nat| {Nat})) -> Nat {
+    match p {
+        pair(a, b) => {
+            match a {
+                Z => Z,
+                S(k) => f((k, b))
+            }
+        }
+    }
+}",
+    true
+    ; "pair arg smaller"
 )]
 #[test_case(
 "fun app(x: Nat, f: Fun(Nat, Nat)) -> Nat {

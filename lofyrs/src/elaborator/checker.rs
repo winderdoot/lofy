@@ -7,6 +7,7 @@ use crate::common::interner::Symbol;
 use crate::common::universe_id::UniId;
 use crate::elaborator::context::LofyBuiltin;
 use crate::elaborator::core_ast::ExprToString;
+use crate::elaborator::data_types::GlobalId;
 use crate::elaborator::evaluation::eval::Elim;
 use crate::elaborator::evaluation::neut::{NeutKind};
 use crate::elaborator::evaluation::value::ValKind;
@@ -839,13 +840,7 @@ impl Ctx {
         for (j, (arg, typ)) in args.iter().zip(args_types).enumerate() {
             let arg = self.normalize(arg, typ);
             for (i, og_arg) in normalized_og_args.iter().enumerate() {
-                if arg == *og_arg {
-                    mtrx[(i, j)] = ArgRel::Eq;
-                } else if self.is_subterm(&arg, og_arg) {
-                    /* is_subterm returns true, if arg == og_arg, however as we checked that equality
-                    * earlier, the only remaining possibility is arg < og_arg */
-                    mtrx[(i, j)] = ArgRel::Lt;
-                } 
+                mtrx[(i, j)] = self.calc_rel(&arg, og_arg);
             }
         }
 
@@ -854,19 +849,47 @@ impl Ctx {
         Ok(())
     }
 
-    fn is_subterm(&self, v: &Val, of: &Val) -> bool {
-        if v == of {
-            true
-        } else if let ValKind::Neut { neut, typ: _ } = of.as_ref() 
+    fn calc_rel(&self, v: &Val, w: &Val) -> ArgRel {
+        if v == w {
+            return ArgRel::Eq;
+        } 
+        
+        let Some((g_w, args_w)) = self.deconstruct_app(w) else {
+            return ArgRel::None;
+        };
+
+        if let Some((g_v, args_v)) = self.deconstruct_app(v) {
+            if g_w == g_v {
+                let rel = args_v.iter().zip(args_w).fold(ArgRel::Eq, |sum, (v, w)| {
+                    ArgRel::compose(&sum, &self.calc_rel(&v.inner, &w.inner))
+                });
+                if rel != ArgRel::None {
+                    return rel;
+                }
+            }
+        }
+        
+        if args_w.iter().any(|arg| { self.calc_rel(v, &arg.inner) != ArgRel::None }) {
+            ArgRel::Lt
+        } else {
+            ArgRel::None
+        }
+    }
+
+    fn deconstruct_app<'a>(&self, v: &'a Val) -> Option<(GlobalId, &'a[Typed<Val>])> {
+        if let ValKind::Neut { neut, typ: _ } = v.as_ref() 
         && let NeutKind::App { fun, args } = neut.as_ref()
         && let NeutKind::Global(g) = fun.as_ref() {
-            let Some(ctr) = &self.globals.constructors.get(g) else {
-                return false;
-            };
-            args[args.len() - ctr.num_fields..].iter()
-            .any(|arg| { arg.inner == *v || self.is_subterm(v, &arg.inner) })
+            let ctr = &self.globals.constructors.get(g)?;
+            let params_num = &self.globals.families[&ctr.family].params.len();
+            
+            if args.len() != params_num + ctr.num_fields {
+                return None;
+            }
+
+            Some((*g, &args[args.len() - ctr.num_fields..]))
         } else {
-            false
+            None
         }
     }
 }
