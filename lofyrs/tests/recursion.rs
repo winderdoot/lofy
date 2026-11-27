@@ -12,6 +12,10 @@ fn setup_ctx() -> Ctx {
     }
     data Pair(X: Type, f: Fun(X, Type)) { 
         pair(x: X, f(x)) 
+    }
+    data WeirdStruct {
+        ws,
+        fn(Fun(Nat, WeirdStruct))
     }";
     ctx.load_str(program).unwrap();
     ctx
@@ -76,6 +80,16 @@ fun vcat(
     ; "pair arg smaller"
 )]
 #[test_case(
+"fun g(w: WeirdStruct) -> Nat {
+    match w {
+        ws => 0,
+        fn(f) => g(f(0))
+    }
+}",
+    true
+    ; "strict positivity guarantees termination"
+)]
+#[test_case(
 "fun app(x: Nat, f: Fun(Nat, Nat)) -> Nat {
     f(x)
 }
@@ -108,6 +122,92 @@ fun loop(x: Nat) -> Nat {
 }",
     false
     ; "let shadows self partial app"
+)]
+#[test_case(
+"
+fun h(w: WeirdStruct) -> WeirdStruct {
+    match w {
+        ws => ws,
+        fn(f) => fn(f)
+    }
+} 
+
+fun g(w: WeirdStruct) -> Nat {
+    match w {
+        ws => 0,
+        fn(f) => g(h(f(0)))
+    }
+}",
+    false
+    ; "addtional application on strict positivity"
+)]
+#[test_case(
+"fun g(w: WeirdStruct, k: Fun(Nat, WeirdStruct)) -> Nat {
+    match w {
+        ws => 0,
+        fn(f) => g(k(0), k)
+    }
+}",
+    false
+    ; "strict positivity recursion unrelated function application 1"
+)]
+#[test_case(
+"fun g(w: WeirdStruct, op: Fun(WeirdStruct, WeirdStruct)) -> Nat {
+    match w {
+        ws => 0,
+        fn(f) => g(op(f(0)), op)
+    }
+}",
+    false
+    ; "strict positivity recursion unrelated function application 2"
+)]
+#[test_case(
+"fun g(w: WeirdStruct) -> Nat {
+    match w {
+        ws => 0,
+        fn(f) => g(fn(|n: Nat| { f(S(n)) }))
+    }
+}",
+    false
+    ; "strict positivity recursion lambda to try infinite recursion"
+)]
+#[test_case(
+"data CurriedWS {
+    cws,
+    cfn(Fun(Nat, Nat, CurriedWS))
+}
+
+fun g(w: CurriedWS, h: Fun(Nat, CurriedWS)) -> Nat {
+    match w {
+        cws => 0,
+        cfn(f) => g(h(0), f(0))
+    }
+}",
+    false
+    ; "strict positivity recursion partial app"
+)]
+#[test_case(
+"data WrapFn {
+    wrap_fn(Fun(Nat, Nat))
+}
+
+fun g(n: Nat, w: WrapFn) -> Nat {
+    match w {
+        wrap_fn(f) => g(f(n), w)
+    }
+}",
+    false
+    ; "strict positivity recursion wrapped function"
+)]
+#[test_case(
+"fun g(w: WeirdStruct, b: Bool) -> Nat {
+    match w {
+        ws => 0,
+        fn(f) => g(match b { true => f(0), false => w }, b)
+    }
+}",
+    false
+    ; "strict positivity recursion stucked match"
 )]
 pub fn recursive_fun_verification(fun: &str, verify: bool) {
     let mut ctx = setup_ctx();
