@@ -1,4 +1,5 @@
 import "data.lofy";
+import "bool.lofy";
 
 fun add(n: Nat, m: Nat) -> Nat {
     match n {
@@ -43,5 +44,12 @@ fun eq_nat(n: Nat, m: Nat) -> Bool {
             Z => false,
             S(km) => eq_nat(kn, km)
         }
+    }
+}
+
+fun is_even(n: Nat) -> Bool {
+    match n {
+        Z => true,
+        S(k) => not(is_even(k))
     }
 }
