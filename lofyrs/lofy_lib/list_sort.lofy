@@ -8,7 +8,7 @@ fun split(E: Type, l: List(E)) -> NPair(List(E), List(E)) {
     match l {
         nil => (nil(E), nil(E)),
         cons(x, xs) => match xs {
-            nil => (xs, nil(E)),
+            nil => (l, nil(E)),
             cons(y, ys) => {
                 let rest = split(E, ys);
                 let first = fst(List(E), fB, rest);
@@ -26,34 +26,38 @@ fun merge(E: Type, comp: Fun(E, E, Bool), left: List(E), right: List(E)) -> List
     match left {
         nil => right,
         cons(l, ls) => match right {
-            nil => ls,
-            cons(r, rs) => {
-                let rest = merge(E, comp, ls, rs);
-                match comp(l, r) {
-                    true => cons(E, l, cons(E, r, rest)),
-                    false => cons(E, r, cons(E, l, rest))
-                }   
+            nil => left,
+            cons(r, rs) => match comp(l, r) {
+                true => cons(E, l, merge(E, comp, ls, right)),
+                false => cons(E, r, merge(E, comp, left, rs))
+            }
+        }
+    }
+}
+
+fun merge_sort_limited(E: Type, comp: Fun(E, E, Bool), l: List(E), limit: Nat) -> List(E) {
+    let fB = |x: List(E)| { List(E) };
+    match limit {
+        Z => l,
+        S(k) => match l {
+            nil => nil(E),
+            cons(x, xs) => match xs {
+                nil => list![x],
+                cons(y, ys) => {
+                    let halfs = split(E, l);
+                    let as = fst(List(E), fB, halfs);
+                    let bs = snd(List(E), fB, halfs);
+
+                    let a_sorted = merge_sort_limited(E, comp, as, k);
+                    let b_sorted = merge_sort_limited(E, comp, bs, k);
+
+                    merge(E, comp, a_sorted, b_sorted)
+                }
             }
         }
     }
 }
 
 fun merge_sort(E: Type, comp: Fun(E, E, Bool), l: List(E)) -> List(E) {
-    let fB = |x: List(E)| { List(E) };
-    match l {
-        nil => nil(E),
-        cons(x, xs) => match xs {
-            nil => list![x],
-            cons(y, ys) => {
-                let halfs = split(E, l);
-                let as = fst(List(E), fB, halfs);
-                let bs = snd(List(E), fB, halfs);
-
-                let a_sorted = merge_sort(E, comp, as);
-                let b_sorted = merge_sort(E, comp, bs);
-
-                merge(E, comp, a_sorted, b_sorted)
-            }
-        }
-    }
+    merge_sort_limited(E, comp, l, length(E, l))
 }
