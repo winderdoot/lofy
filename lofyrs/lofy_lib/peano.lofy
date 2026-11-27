@@ -53,3 +53,13 @@ fun is_even(n: Nat) -> Bool {
         S(k) => not(is_even(k))
     }
 }
+
+fun nat_le(n: Nat, m: Nat) -> Bool {
+    match n {
+        Z => true,
+        S(kn) => match m {
+            Z => false,
+            S(km) => nat_le(kn, km)
+        }
+    }
+}
