@@ -28,13 +28,13 @@ data Option(A: Type) {
     some(val: A)
 }
 
-data IO[Type] {
-    // Pure computation with no side effect ('return' in Haskell)
-    pure(A: Type, val: A) -> IO(A),
-    // Chains two computations ('>>=' in Haskell)
-    bind(A: Type, B: Type, act: IO(A), cont: Fun(A, IO(B))) -> IO(B),
-    // Printing returns no value and only cares about the side effect
-    print(T: Type, val: T) -> IO(Unit),
-    // Reading could fail to convert a string to 'T'. Then it returns 'none'
-    read(T: Type) -> IO(Option(T))
-}
+// data IO[Type] {
+//     // Pure computation with no side effect ('return' in Haskell)
+//     pure(A: Type, val: A) -> IO(A),
+//     // Chains two computations ('>>=' in Haskell)
+//     bind(A: Type, B: Type, act: IO(A), cont: Fun(A, IO(B))) -> IO(B),
+//     // Printing returns no value and only cares about the side effect
+//     print(T: Type, val: T) -> IO(Unit),
+//     // Reading could fail to convert a string to 'T'. Then it returns 'none'
+//     read(T: Type) -> IO(Option(T))
+// }

@@ -1,5 +1,6 @@
 import "data.lofy";
 import "peano.lofy";
+import "pair.lofy";
 
 fun eq_vec_nat(n: Nat, v1: Vec(Nat, n), v2: Vec(Nat, n)) -> Bool {
     match v1 {
@@ -85,16 +86,30 @@ fun vrev(E: Type, n: Nat, v: Vec(E, n)) -> Vec(E, n) {
 fun vtake(E: Type, n: Nat, m: Nat, v: Vec(E, n + m)) -> Vec(E, n) {
     match n {
         Z => vnil(E),
-        S(k) => {
-            match v {
-                vnil => never!,
-                vcons(e, l, vl) => {
-                    let rest = vtake(E, k, m, vl);
-                    vcons(E, e, k, rest)
-                }
+        S(k) => match v {
+            vnil => never!,
+            vcons(e, l, vl) => {
+                let rest = vtake(E, k, m, vl);
+                vcons(E, e, k, rest)
             }
+        }   
+    }
+}
+
+fun vdrop(E: Type, n: Nat, m: Nat, v: Vec(E, n + m)) -> Vec(E, m) {
+    match n {
+        Z => v,
+        S(k) => match v {
+            vnil => never!,
+            vcons(e, l, vl) => vdrop(E, k, m, vl)
         }
     }
+}
+
+fun vsplit(E: Type, n: Nat, m: Nat, v: Vec(E, n + m)) -> NPair(Vec(E, n), Vec(E, m)) {
+    let first = vtake(E, n, m, v);
+    let second = vdrop(E, n, m, v);
+    (first, second)
 }
 
 fun vmap(A: Type, B: Type, f: Fun(A, B), n: Nat, v: Vec(A, n)) -> Vec(B, n) {
@@ -122,6 +137,25 @@ fun vzip(
                     vcons(NPair(A, B), (a, b), k, rest)
                 }
             }
+        }
+    }
+}
+
+fun vunzip(A: Type, B: Type, n: Nat, v: Vec(NPair(A, B), n)) -> NPair(Vec(A, n), Vec(B, n)) {
+    match v {
+        vnil => (vnil(A), vnil(B)),
+        vcons(p, k, vk) => {
+            let f = fst(A, |a: A| { B }, p);
+            let s = snd(A, |a: A| { B }, p);
+
+            let rest = vunzip(A, B, k, vk);
+            let fv = fst(Vec(A, k), |x: Vec(A, k)| { Vec(B, k) }, rest);
+            let sv = snd(Vec(A, k), |x: Vec(A, k)| { Vec(B, k) }, rest);
+            
+            let va = vcons(A, f, k, fv);
+            let vb = vcons(B, s, k, sv);
+
+            (va, vb)
         }
     }
 }
@@ -161,6 +195,35 @@ fun vfold(E: Type, n: Nat, vn: Vec(E, n), f: Fun(E, E, E), base: E) -> E {
         vcons(e: E, k: Nat, vk: Vec(E, k)) => {
             let kfold = vfold(E, k, vk, f, base);
             f(e, kfold)
+        }
+    }
+}
+
+fun vflatten(E: Type, n: Nat, m: Nat, vv: Vec(Vec(E, m), n)) -> Vec(E, mul(n, m)) {
+    match vv {
+        vnil => vnil(E),
+        vcons(v, k, vvk) => {
+            let rest: Vec(E, k * m) = vflatten(E, k, m, vvk);
+            vcat(E, m, k * m, v, rest)
+        }
+    }
+}
+
+fun vfilter(
+    E: Type, p: Fun(E, Bool),
+    n: Nat, v: Vec(E, n)
+) -> Pair(Nat, Vec(E)) { // Vec(E) is a Fun(m: Nat, Vec(E, m))
+    match v {
+        vnil => (0, vnil(E)),
+        vcons(e, k, vk) => {
+            let rest = vfilter(E, p, k, vk);
+            let len = fst(Nat, Vec(E), rest);
+            let vec = snd(Nat, Vec(E), rest);
+
+            match p(e) {
+                true => (S(len), vcons(E, e, len, vec)),
+                false => (len, vec)
+            }
         }
     }
 }
