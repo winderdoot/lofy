@@ -1,5 +1,5 @@
+import "pair.lofy";
 import "vec.lofy";
 import "list.lofy";
-import "pair.lofy";
 import "eq.lofy";
 import "never.lofy";
