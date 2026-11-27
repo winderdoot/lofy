@@ -1,0 +1,176 @@
+import "data.lofy";
+import "peano.lofy";
+import "pair.lofy";
+
+fun eq_list_nat(xs: List(Nat), ys: List(Nat)) -> Bool {
+    match xs {
+        nil => match ys {
+            nil => true,
+            cons(y, ys_rest) => false
+        },
+        cons(x, xs_rest) => match ys {
+            nil => false,
+            cons(y, ys_rest) => match eq_nat(x, y) {
+                true => eq_list_nat(xs_rest, ys_rest),
+                false => false
+            }
+        }
+    }
+}
+
+fun head(E: Type, xs: List(E)) -> Option(E) {
+    match xs {
+        nil => none(E),
+        cons(e, es) => some(E, e)
+    }
+}
+
+fun tail(E: Type, xs: List(E)) -> Option(List(E)) {
+    match xs {
+        nil => none(List(E)),
+        cons(e, es) => some(List(E), es)
+    }
+}
+
+fun last(E: Type, xs: List(E)) -> Option(E) {
+    match xs {
+        nil => none(E),
+        cons(e, es) => match es {
+            nil => some(E, e),
+            cons(e2, es2) => last(E, es)
+        }
+    }
+}
+
+fun init(E: Type, xs: List(E)) -> Option(List(E)) {
+    match xs {
+        nil => none(List(E)),
+        cons(e, es) => match es {
+            nil => some(List(E), nil(E)),
+            cons(e2, es2) => match init(E, es) {
+                none => none(List(E)),
+                some(rest) => some(List(E), cons(E, e, rest))
+            }
+        }
+    }
+}
+
+fun length(E: Type, xs: List(E)) -> Nat {
+    match xs {
+        nil => Z,
+        cons(e, es) => S(length(E, es))
+    }
+}
+
+fun append(E: Type, xs: List(E), ys: List(E)) -> List(E) {
+    match xs {
+        nil => ys,
+        cons(e, es) => cons(E, e, append(E, es, ys))
+    }
+}
+
+fun snoc(E: Type, xs: List(E), e: E) -> List(E) {
+    match xs {
+        nil => cons(E, e, nil(E)),
+        cons(x, rest) => cons(E, x, snoc(E, rest, e))
+    }
+}
+
+fun rev(E: Type, xs: List(E)) -> List(E) {
+    match xs {
+        nil => nil(E),
+        cons(e, es) => snoc(E, rev(E, es), e)
+    }
+}
+
+fun map(A: Type, B: Type, f: Fun(A, B), xs: List(A)) -> List(B) {
+    match xs {
+        nil => nil(B),
+        cons(a, rest) => cons(B, f(a), map(A, B, f, rest))
+    }
+}
+
+fun filter(E: Type, p: Fun(E, Bool), xs: List(E)) -> List(E) {
+    match xs {
+        nil => nil(E),
+        cons(e, es) => {
+            let rest = filter(E, p, es);
+            match p(e) {
+                true => cons(E, e, rest),
+                false => rest
+            }
+        }
+    }
+}
+
+fun fold(E: Type, xs: List(E), f: Fun(E, E, E), base: E) -> E {
+    match xs {
+        nil => base,
+        cons(e, es) => {
+            let rest = fold(E, es, f, base);
+            f(e, rest)
+        }
+    }
+}
+
+fun sum(xs: List(Nat)) -> Nat {
+    fold(Nat, xs, add, 0)
+}
+
+fun prod(xs: List(Nat)) -> Nat {
+    fold(Nat, xs, mul, 1)
+}
+
+fun repeat(E: Type, e: E, n: Nat) -> List(E) {
+    match n {
+        Z => nil(E),
+        S(k) => cons(E, e, repeat(E, e, k))
+    }
+}
+
+fun zip(A: Type, B: Type, xs: List(A), ys: List(B)) -> List(NPair(A, B)) {
+    match xs {
+        nil => nil(NPair(A, B)),
+        cons(a, xrest) => match ys {
+            nil => nil(NPair(A, B)),
+            cons(b, yrest) => cons(NPair(A, B), (a, b), zip(A, B, xrest, yrest))
+        }
+    }
+}
+
+fun unzip(A: Type, B: Type, xs: List(NPair(A, B))) -> NPair(List(A), List(B)) {
+    match xs {
+        nil => (nil(A), nil(B)),
+        cons(p, rest) => {
+            let f = fst(A, |a: A| { B }, p);
+            let s = snd(A, |a: A| { B }, p);
+
+            let urest = unzip(A, B, rest);
+            let fa = fst(List(A), |x: List(A)| { List(B) }, urest);
+            let sb = snd(List(A), |x: List(A)| { List(B) }, urest);
+
+            (cons(A, f, fa), cons(B, s, sb))
+        }
+    }
+}
+
+fun flatten(E: Type, xss: List(List(E))) -> List(E) {
+    match xss {
+        nil => nil(E),
+        cons(xs, rest) => append(E, xs, flatten(E, rest))
+    }
+}
+
+fun to_vec(E: Type, xs: List(E)) -> Vec(E, length(E, xs)) {
+    match xs {
+        nil => vnil(E),
+        cons(e, es) => vcons(E, e, length(E, es), to_vec(E, es))
+    }
+}
+
+fun from_vec(E: Type, n: Nat, v: Vec(E, n)) -> List(E) {
+    match v {
+        vnil => nil(E),
+        vcons(e, k, vk) => cons(E, e, from_vec(E, k, vk))
+    }
+}
