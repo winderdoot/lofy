@@ -3,27 +3,35 @@ use std::slice;
 
 use chumsky::span::{SimpleSpan, Spanned};
 
-use crate::common::interner::Symbol;
-use crate::common::universe_id::UniId;
-use crate::elaborator::context::LofyBuiltin;
-use crate::elaborator::core_ast::ExprToString;
-use crate::elaborator::data_types::{GlobalId};
-use crate::elaborator::evaluation::eval::Elim;
-use crate::elaborator::evaluation::neut::{NeutKind};
-use crate::elaborator::evaluation::value::ValKind;
-use crate::elaborator::read_back::ReadBackType;
-use crate::elaborator::recursion::arg_rel::ArgRel;
-use crate::elaborator::recursion::call_matrix::CallMtrx;
-use crate::elaborator::recursion::collector::MatrixCollector;
-use crate::elaborator::recursion::end_check::{check_termination};
-use crate::errors::lofy::LofyError;
-use crate::errors::recursion::RecursionError;
-use crate::errors::semantic::SemanticError;
-use crate::errors::r#type::TypeError;
-use crate::errors::value::ValueError;
-use crate::parsing::ast::{AnonArg, FullArg, LetDecl, RawExpr};
-use crate::elaborator::evaluation::{eval::Eval, value::{Val, ValMaker}, closure::Closure};
-use crate::elaborator::{context::Ctx, core_ast::Expr, read_back::{ReadBackVal}};
+use crate::{
+    common::{interner::Symbol, universe_id::UniId},
+    elaborator::{
+        context::{Ctx, LofyBuiltin},
+        core_ast::{Expr, ExprToString},
+        data_types::GlobalId,
+        evaluation::{
+            closure::Closure,
+            eval::{Elim, Eval},
+            neut::NeutKind,
+            value::{Val, ValKind, ValMaker}
+        },
+        read_back::{ReadBackType, ReadBackVal},
+        recursion::{
+            arg_rel::ArgRel,
+            call_matrix::CallMtrx,
+            collector::MatrixCollector,
+            end_check::check_termination
+        }
+    },
+    errors::{
+        lofy::LofyError,
+        recursion::RecursionError,
+        semantic::SemanticError,
+        r#type::TypeError,
+        value::ValueError
+    },
+    parsing::ast::{AnonArg, FullArg, LetDecl, RawExpr}
+};
 
 /// Used to hold an object that is a type. Holds the level of the universe that the type occupies.
 #[derive(Clone, PartialEq, Eq, Debug, Hash)]
