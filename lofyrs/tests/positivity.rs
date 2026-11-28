@@ -1,7 +1,7 @@
 use lofyrs::{
     common::universe_id::UniId,
     elaborator::context::Ctx,
-    errors::{lofy::LofyError, r#type::TypeError},
+    errors::{lofy::LofyError, semantic::SemanticError, r#type::TypeError},
 };
 
 fn setup_ctx() -> Ctx {
@@ -171,17 +171,22 @@ fn accepts_non_uniform_self_recursion() {
 }
 
 #[test]
-fn accepts_local_shadowing_of_family_name() {
+fn rejects_local_shadowing_of_family_name() {
     let mut ctx = setup_ctx();
-    ctx.load_str(
-        "
-        data Shadow {
-            mk_shadow(Shadow: Type, f: Fun(Shadow, Never))
-        }
-        ",
-    )
-    .unwrap();
-    assert_family_universe(&mut ctx, "Shadow", UniId::ONE);
+    let err = ctx
+        .load_str(
+            "
+            data Shadow {
+                mk_shadow(Shadow: Type, f: Fun(Shadow, Never))
+            }
+            ",
+        )
+        .expect_err("shadowing family name in constructor field should be rejected");
+    let errs = collect_errors(&err);
+    assert!(matches!(
+        errs.as_slice(),
+        [LofyError::Semantic(SemanticError::GlobalShadowing { symbol, .. })] if symbol == "Shadow"
+    ));
 }
 
 #[test]
@@ -289,7 +294,7 @@ fn accepts_nested_pair_and_equality() {
         "
         data BinTree {
             bleaf(n: Nat),
-            bnode(pair: NPair(BinTree, BinTree))
+            bnode(p: NPair(BinTree, BinTree))
         }
         data Weird {
             wbase,

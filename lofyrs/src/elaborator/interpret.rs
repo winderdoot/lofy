@@ -46,16 +46,15 @@ impl Ctx {
     fn interpret_data_decl(&mut self, decl: &DataDecl) -> Result<(), LofyError> {
         // First infer the universe with a temporary family, then rebuild the family and
         // constructors at that universe so their stored types use the final universe.
-        let (global, uni) = self.with_scope(|ctx| -> Result<_, LofyError> {
+        let uni = self.with_scope(|ctx| -> Result<_, LofyError> {
             let family = Family::from_decl(ctx, decl, UniId::ZERO)?;
             ctx.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;
-            let uni = family.infer_universe(ctx, decl)?;
-            Ok((family.base.global, uni))
+            family.infer_universe(ctx, decl)
         })?;
 
         // Rebuild in a fresh scope so temporary values do not enter the final constructors.
         let (family, constrs) = self.with_scope(|ctx| {
-            let mut family = Family::from_decl_with_global(ctx, decl, global, uni)?;
+            let mut family = Family::from_decl(ctx, decl, uni)?;
             ctx.define(&family.base.name, family.base.def.clone(), family.base.typ.clone())?;
         
             let (constrs, constr_errors): (Vec<_>, Vec<_>) = decl.makers

@@ -11,6 +11,11 @@ pub enum SemanticError {
         first_use: Option<SimpleSpan>,
         second_use: Option<SimpleSpan>
     },
+    #[error("Cannot shadow data type or constructor '{symbol}'")]
+    GlobalShadowing {
+        symbol: String,
+        shadowed_at: Option<SimpleSpan>
+    },
     #[error("Symbol '{symbol}' is not defined")]
     UndefinedSymbol {
         symbol: String,
@@ -34,6 +39,17 @@ impl SemanticError {
             symbol: ctx.resolve(symbol),
             first_use,
             second_use,
+        }
+    }
+
+    pub fn global_shadowing(
+        ctx: &mut Ctx,
+        symbol: &Symbol,
+        shadowed_at: Option<SimpleSpan>
+    ) -> Self {
+        Self::GlobalShadowing {
+            symbol: ctx.resolve(symbol),
+            shadowed_at,
         }
     }
 
