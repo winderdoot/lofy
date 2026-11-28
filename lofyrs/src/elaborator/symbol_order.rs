@@ -236,8 +236,28 @@ impl<'a, 'b> SymbolTableCtx<'a, 'b> {
     }
 
     fn try_insert_unique(&mut self, name: &Symbol, def: Spanned<Definition<'a>>) {
-        /* Check for name collision */
-        if let Some(previous) = self.def_table.get(name) {
+        /* Check for name collision or global data type/constructor shadowing */
+        let Some(previous) = self.def_table.get(name) else {
+            self.def_table.insert(*name, def);
+            self.graph.add_vertex(*name);
+            return;
+        };
+
+        if let Definition::Data(_) = &previous.inner {
+            self.errors.push(SemanticError::global_shadowing(
+                self.ctx,
+                name,
+                Some(def.span)
+            ));
+        }
+        else if let Definition::Data(_) = &def.inner {
+            self.errors.push(SemanticError::global_shadowing(
+                self.ctx,
+                name,
+                Some(previous.span)
+            ));
+        }
+        else {
             self.errors.push(SemanticError::name_collision(
                 self.ctx,
                 name,
@@ -245,9 +265,7 @@ impl<'a, 'b> SymbolTableCtx<'a, 'b> {
                 Some(def.span)
             ));
         }
-        else {
-            self.def_table.insert(*name, def);
-        }
+        
         /* Also mark this symbol as a vertex in the graph */
         self.graph.add_vertex(*name);
     }
@@ -276,8 +294,9 @@ impl<'a, 'b> SymbolTableCtx<'a, 'b> {
             });
         makers
             .iter()
-            .map(|m| &m.inner)
-            .for_each(|m| {
+            .for_each(|spanned_m| {
+                let m = &spanned_m.inner;
+                self.try_insert_unique(&m.name.inner, with_span(Definition::Data(decl), &span));
                 let prev_locals = self.locals.len();
                 let DataMaker { name: _, args, range: target } = m;
                 args
@@ -378,7 +397,7 @@ impl<'a, 'b> SymbolTableCtx<'a, 'b> {
             .iter()
             .filter_map(|(sym, def)| {
                 match def.inner {
-                    Definition::Data(data_decl) => Some((sym, data_decl)),
+                    Definition::Data(data_decl) if *sym == data_decl.name.inner => Some((sym, data_decl)),
                     _ => None
                 }
             })
@@ -388,7 +407,9 @@ impl<'a, 'b> SymbolTableCtx<'a, 'b> {
                     .iter()
                     .map(|m| &m.inner)
                     .for_each(|m| {
-                        self.graph.merge_vertices(sym, &m.name.inner);
+                        if sym != &m.name.inner {
+                            self.graph.merge_vertices(sym, &m.name.inner);
+                        }
                     });
             });
     }

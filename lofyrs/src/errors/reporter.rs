@@ -99,6 +99,7 @@ fn get_spans_from_semantic(err: &SemanticError) -> Option<Vec<SimpleSpan>> {
                 false => Some(vec),
             }
         },
+        SemanticError::GlobalShadowing { symbol: _, shadowed_at } => shadowed_at.as_ref().map(|span| vec![*span]),
         SemanticError::UndefinedSymbol { symbol: _, use_at } => use_at.as_ref().map(|span| vec![*span]),
         SemanticError::CyclicDependency { cycle: _, spans } => Some(spans.clone())
     }

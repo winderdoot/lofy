@@ -129,6 +129,7 @@ impl Ctx {
     ) -> T {
         /* Enter scope */
         self.maps.push(HashMap::new());
+        let saved_globals = self.globals.len();
         
         let res = f(self);
     
@@ -141,6 +142,7 @@ impl Ctx {
             self.defs.truncate(to_keep);
             self.types.truncate(to_keep);
             self.names.truncate(to_keep);
+            self.globals.truncate(saved_globals);
         }
         
         res
@@ -151,6 +153,14 @@ impl Ctx {
     /// If a symbol with this name already exists, return an Err.
     /// The only way to get symbol shadowing is to enter a new scope.
     pub fn define(&mut self, sym: &Spanned<Symbol>, val: Val, typ: Val) -> Result<(), LofyError> {
+        if self.globals.is_global(sym.inner) {
+            return Err(SemanticError::global_shadowing(
+                self,
+                &sym.inner,
+                Some(sym.span)
+            )
+            .into());
+        }
         let len = self.current_level();
         let curr_map = self.maps.last().unwrap();
         if let Some(first_use) = curr_map.get(sym) {
@@ -178,9 +188,17 @@ impl Ctx {
         defs: Vec<(Spanned<Symbol>, Val, Val)>,
     ) -> Result<(), LofyError> {
         let mut seen: HashMap<Symbol, SimpleSpan> = HashMap::with_capacity(defs.len());
-        let curr_map = self.maps.last().unwrap();
 
         for (sym, _, _) in &defs {
+            if self.globals.is_global(sym.inner) {
+                return Err(SemanticError::global_shadowing(
+                    self,
+                    &sym.inner,
+                    Some(sym.span),
+                )
+                .into());
+            }
+            let curr_map = self.maps.last().unwrap();
             if let Some(first_use) = curr_map.get(sym) {
                 return Err(SemanticError::name_collision(
                     self,
@@ -238,20 +256,12 @@ impl Ctx {
         None
     }
 
-    /// Find the De Bruijn index of a global symbol in the context stack,
-    /// ignoring any local bindings that happen to shadow its name.
+    /// Find the De Bruijn index of a global symbol in the context stack.
+    /// Global symbols (families and constructors) cannot be shadowed, so a direct
+    /// symbol lookup always resolves to the global binding.
     pub fn global_to_ind(&self, global: GlobalId) -> Option<usize> {
         let sym = *self.globals.global_to_sym.get(global)?;
-        for map in &self.maps {
-            if let Some(info) = map.get(&sym)
-                && let Some(val) = self.defs.get(info.stack_depth)
-                && let ValKind::Neut { neut, .. } = val.as_ref()
-                && matches!(neut.as_ref(), NeutKind::Global(g) if *g == global)
-            {
-                return Some(self.current_level() - info.stack_depth - 1);
-            }
-        }
-        None
+        self.sym_to_ind(sym)
     }
 
     pub fn def(&self, ind: usize) -> Val {

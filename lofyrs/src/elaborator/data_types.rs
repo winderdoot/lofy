@@ -16,7 +16,7 @@ use crate::{
         positivity::ParamUniformity,
         read_back::ReadBackType,
     },
-    errors::{lofy::LofyError, r#type::TypeError, value::ValueError},
+    errors::{lofy::LofyError, semantic::SemanticError, r#type::TypeError, value::ValueError},
     parsing::ast::{DataDecl, DataMaker, RawExpr},
 };
 use crate::parsing::ast::{FullArg, AnonArg};
@@ -64,15 +64,6 @@ pub struct Family {
 impl Family {
     pub fn from_decl(ctx: &mut Ctx, decl: &DataDecl, uni: UniId) -> Result<Self, LofyError> {
         let global = ctx.globals.define(*decl.name);
-        Self::from_decl_with_global(ctx, decl, global, uni)
-    }
-
-    pub fn from_decl_with_global(
-        ctx: &mut Ctx,
-        decl: &DataDecl,
-        global: GlobalId,
-        uni: UniId,
-    ) -> Result<Self, LofyError> {
         ctx.with_scope(|ctx| {
 
             ctx.define_neut_fresh(Val::universe(uni));
@@ -89,6 +80,9 @@ impl Family {
                 for spanned_arg in params {
                     let Spanned { inner: arg, span: _ } = spanned_arg;
                     let FullArg { name: arg_name, typ: arg_typ } = arg;
+                    if arg_name.inner == name.inner {
+                        return Err(SemanticError::global_shadowing(ctx, &arg_name.inner, Some(arg_name.span)).into());
+                    }
                     let out_arg_type = ctx.check_type(arg_typ)?;
                     let arg_typ_val = out_arg_type.eval(ctx.as_env());
                     let typ = Type::new(arg_typ_val.clone(), out_arg_type.uni);
@@ -278,6 +272,9 @@ impl Family {
                     universe = UniId::max(universe, checked_type.uni);
 
                     if let Some(name) = name {
+                        if name.inner == self.base.name.inner {
+                            return Err(SemanticError::global_shadowing(ctx, &name.inner, Some(name.span)).into());
+                        }
                         ctx.define_neut(name, type_val)?;
                     } else {
                         ctx.define_neut_fresh(type_val);
@@ -356,6 +353,9 @@ impl Constructor {
                 let arg_typ_val = out_arg_type.eval(ctx.as_env());
 
                 if let Some(name) = name {
+                    if name.inner == family.base.name.inner {
+                        return Err(SemanticError::global_shadowing(ctx, &name.inner, Some(name.span)).into());
+                    }
                     ctx.define_neut(name, arg_typ_val.clone())?;
                 } else {
                     ctx.define_neut_fresh(arg_typ_val.clone());
@@ -449,23 +449,49 @@ impl Globals {
             .collect()
     }
 
-    /// Define a global symbol and return its index.
+    /// Allocate a global symbol ID and return its index.
     /// Global symbols are used to back up Neut::global values.
-    /// Ctx stores a mapping between Symbols and globals.
+    /// The symbol is recorded in `sym_to_global` once the family is committed
+    /// via `register_family`.
     pub fn define(&mut self, sym: Symbol) -> GlobalId {
-        self.sym_to_global.insert(sym, self.globals);
         self.global_to_sym.push(sym);
         let ret = self.globals;
         self.globals += 1;
         ret
     }
 
+    /// Return the number of allocated global symbols.
+    pub fn len(&self) -> usize {
+        self.globals
+    }
+
+    /// Roll back any uncommitted global symbol IDs allocated since `len`.
+    pub fn truncate(&mut self, len: usize) {
+        debug_assert!(len <= self.globals);
+        self.global_to_sym.truncate(len);
+        self.globals = len;
+    }
+
+    /// Returns `true` if `sym` is a registered global family or data constructor.
+    pub fn is_global(&self, sym: Symbol) -> bool {
+        self.sym_to_global.contains_key(&sym)
+    }
+
     /// Register a family together with its constructors (in declaration order).
     /// Called from `interpret_data_decl` after all constructors are built.
     pub fn register_family(&mut self, mut family: Family, constructors: Vec<Constructor>) {
+        let fam_id = self.define(family.base.name.inner);
+        debug_assert_eq!(fam_id, family.base.global);
+
         family.constructors = constructors.iter().map(|c| c.base.global).collect();
+        self.sym_to_global.insert(family.base.name.inner, family.base.global);
         self.families.insert(family.base.global, family);
+
         for constr in constructors {
+            let ctr_id = self.define(constr.base.name.inner);
+            debug_assert_eq!(ctr_id, constr.base.global);
+            
+            self.sym_to_global.insert(constr.base.name.inner, constr.base.global);
             self.constructors.insert(constr.base.global, constr);
         }
     }

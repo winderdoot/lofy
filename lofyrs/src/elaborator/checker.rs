@@ -1078,9 +1078,7 @@ mod tests {
             })],
         };
 
-        let tc = ctx
-            .with_scope(|ctx| Family::from_decl(ctx, &decl, UniId::ZERO))
-            .unwrap();
+        let tc = Family::from_decl(&mut ctx, &decl, UniId::ZERO).unwrap();
         ctx.define(&tc.base.name, tc.base.def.clone(), tc.base.typ.clone())
             .unwrap();
 
@@ -1116,6 +1114,7 @@ mod tests {
         let mut ctx = Ctx::default();
         ctx.load_str("let S = Type;").unwrap();
         let level_before = ctx.current_level();
+        let globals_before = ctx.globals.len();
 
         let err = ctx
             .load_str("data Nat { Z, S(n: Nat) }")
@@ -1127,6 +1126,7 @@ mod tests {
         ));
 
         assert_eq!(ctx.current_level(), level_before);
+        assert_eq!(ctx.globals.len(), globals_before);
         let nat_sym = ctx.interner.get_or_intern("Nat");
         let z_sym = ctx.interner.get_or_intern("Z");
         assert!(ctx.sym_to_ind(nat_sym).is_none());
