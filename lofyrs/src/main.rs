@@ -4,24 +4,13 @@ use anyhow::Result;
 use clap::Parser;
 
 use lofyrs::{
-    elaborator::context::Ctx, errors::reporter::ErrorReporter
+    elaborator::context::Ctx, errors::reporter::ErrorReporter, io_setup::setup_rusty_line
 };
 use rustyline::{
     Cmd, Completer, Editor, EventHandler, Helper, Hinter, KeyCode, KeyEvent, Modifiers, Validator,
     error::ReadlineError, highlight::Highlighter, history::DefaultHistory,
 };
 use std::borrow::Cow::{self, Owned};
-
-/// Colors the prompt. The ANSI codes are added by the highlighter rather than
-/// being part of the prompt, so rustyline measures the prompt width correctly.
-#[derive(Completer, Helper, Hinter, Validator)]
-struct PromptHelper;
-
-impl Highlighter for PromptHelper {
-    fn highlight_prompt<'b, 's: 'b, 'p: 'b>(&'s self, prompt: &'p str, _default: bool) -> Cow<'b, str> {
-        Owned(format!("\x1b[1;36m{prompt}\x1b[0m"))
-    }
-}
 
 /// Lofy language interpreter
 #[derive(Parser, Debug)]
@@ -62,13 +51,7 @@ fn interactive_mode() -> Result<()> {
     let mut ctx = Ctx::default();
     load_prog(&mut ctx, "lofy_lib/std.lofy")?;
     
-    let mut rl = Editor::<PromptHelper, DefaultHistory>::new()?;
-    rl.set_helper(Some(PromptHelper));
-    rl.bind_sequence(
-        KeyEvent(KeyCode::Enter, Modifiers::ALT),
-        EventHandler::Simple(Cmd::Newline),
-    );
-
+    let mut rl = setup_rusty_line();
     let file_name = "Lofy CLI";
     loop {
         let line = rl.readline(">> ");
