@@ -7,6 +7,8 @@ use crate::{elaborator::recursion::{call_matrix::CallMtrx, collector::MatrixColl
 
 const MAX_COMPOSITIONS: usize = 100;
 
+/// Generates all possible unique combinations that can be achieved by composing any matrices from
+/// 'mtrxs' with repeats of any matrix.
 fn gen_possible_compositions(mtrxs: &Vec<CallMtrx>) -> Option<HashSet<CallMtrx>> {
     let mut unique = mtrxs.iter().unique().cloned().collect::<HashSet<CallMtrx>>();
     let mut to_check = mtrxs.clone();
@@ -35,6 +37,8 @@ fn gen_possible_compositions(mtrxs: &Vec<CallMtrx>) -> Option<HashSet<CallMtrx>>
     }
 }
 
+/// Checks if matrices inside 'collector' guarantee termination of a recursive function according
+/// to size-change termination pricniple.
 pub fn check_termination(collector: &MatrixCollector, span: SimpleSpan) -> Result<(), LofyError> {
     let mtrxs = match gen_possible_compositions(collector.matrices()) {
         Some(some) => some,
