@@ -1,4 +1,7 @@
-use lofyrs::elaborator::context::Ctx;
+mod common;
+
+use common::{assert_error_variant, empty_span};
+use lofyrs::{elaborator::context::Ctx, errors::recursion::RecursionError};
 use test_case::test_case;
 
 fn setup_ctx() -> Ctx {
@@ -43,8 +46,7 @@ fun vcat(
             vcons(E, e, k + m, vk_add_m)
         }
     }
-}",
-    true
+}"
     ; "vcat"
 )]
 #[test_case(
@@ -61,8 +63,7 @@ fun vcat(
             }
         }
     }
-}",
-    true
+}"
     ; "ackermann"
 )]
 #[test_case(
@@ -75,8 +76,7 @@ fun vcat(
             }
         }
     }
-}",
-    true
+}"
     ; "pair arg smaller"
 )]
 #[test_case(
@@ -85,10 +85,15 @@ fun vcat(
         ws => 0,
         fn(f) => g(f(0))
     }
-}",
-    true
+}"
     ; "strict positivity guarantees termination"
 )]
+pub fn recursive_fun_accepts(fun: &str) {
+    let mut ctx = setup_ctx();
+    ctx.load_str(fun)
+        .unwrap_or_else(|err| panic!("Expected recursive function to be accepted, got: {err:?}"));
+}
+
 #[test_case(
 "fun app(x: Nat, f: Fun(Nat, Nat)) -> Nat {
     f(x)
@@ -97,14 +102,14 @@ fun vcat(
 fun loop(x: Nat) -> Nat {
     app(x, loop)
 }",
-    false
+    RecursionError::invalid_use(empty_span())
     ; "loop-app inifite rec"
 )]
 #[test_case(
 "fun f(x: Nat) -> Nat {
     f(x)
 }",
-    false
+    RecursionError::verification_fail(empty_span())
     ; "just recursive call"
 )]
 #[test_case(
@@ -112,7 +117,7 @@ fun loop(x: Nat) -> Nat {
     let g = f;
     g(x)
 }",
-    false
+    RecursionError::invalid_use(empty_span())
     ; "let shadows self-reference"
 )]
 #[test_case(
@@ -120,7 +125,7 @@ fun loop(x: Nat) -> Nat {
     let g = f(x);
     g(y)
 }",
-    false
+    RecursionError::invalid_use(empty_span())
     ; "let shadows self partial app"
 )]
 #[test_case(
@@ -138,7 +143,7 @@ fun g(w: WeirdStruct) -> Nat {
         fn(f) => g(h(f(0)))
     }
 }",
-    false
+    RecursionError::verification_fail(empty_span())
     ; "addtional application on strict positivity"
 )]
 #[test_case(
@@ -148,7 +153,7 @@ fun g(w: WeirdStruct) -> Nat {
         fn(f) => g(k(0), k)
     }
 }",
-    false
+    RecursionError::verification_fail(empty_span())
     ; "strict positivity recursion unrelated function application 1"
 )]
 #[test_case(
@@ -158,7 +163,7 @@ fun g(w: WeirdStruct) -> Nat {
         fn(f) => g(op(f(0)), op)
     }
 }",
-    false
+    RecursionError::verification_fail(empty_span())
     ; "strict positivity recursion unrelated function application 2"
 )]
 #[test_case(
@@ -168,7 +173,7 @@ fun g(w: WeirdStruct) -> Nat {
         fn(f) => g(fn(|n: Nat| { f(S(n)) }))
     }
 }",
-    false
+    RecursionError::verification_fail(empty_span())
     ; "strict positivity recursion lambda to try infinite recursion"
 )]
 #[test_case(
@@ -183,7 +188,7 @@ fun g(w: CurriedWS, h: Fun(Nat, CurriedWS)) -> Nat {
         cfn(f) => g(h(0), f(0))
     }
 }",
-    false
+    RecursionError::verification_fail(empty_span())
     ; "strict positivity recursion partial app"
 )]
 #[test_case(
@@ -196,7 +201,7 @@ fun g(n: Nat, w: WrapFn) -> Nat {
         wrap_fn(f) => g(f(n), w)
     }
 }",
-    false
+    RecursionError::verification_fail(empty_span())
     ; "strict positivity recursion wrapped function"
 )]
 #[test_case(
@@ -206,14 +211,13 @@ fun g(n: Nat, w: WrapFn) -> Nat {
         fn(f) => g(match b { true => f(0), false => w }, b)
     }
 }",
-    false
+    RecursionError::verification_fail(empty_span())
     ; "strict positivity recursion stucked match"
 )]
-pub fn recursive_fun_verification(fun: &str, verify: bool) {
+pub fn recursive_fun_rejects(fun: &str, expected: RecursionError) {
     let mut ctx = setup_ctx();
-    let res = match ctx.load_str(fun) {
-        Ok(_) => true,
-        Err(_) => false,
-    };
-    assert_eq!(res, verify)
+    let err = ctx
+        .load_str(fun)
+        .expect_err("Expected recursive function to be rejected");
+    assert_error_variant(err, expected);
 }

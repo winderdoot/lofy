@@ -1,6 +1,10 @@
+mod common;
+
+use common::{assert_error_variant, empty_span};
 use test_case::test_case;
 use lofyrs::{
-    elaborator::context::Ctx
+    elaborator::context::Ctx,
+    errors::{lofy::LofyError, parsing::ParsingError, r#type::TypeError},
 };
 
 #[test_case(
@@ -67,43 +71,52 @@ pub fn program_output_matches(prog: &str, expected: &str) {
 }
 
 #[test_case(
-    "vec![]"
+    "vec![]",
+    ParsingError::spanned(empty_span(), "")
     ; "empty_vec_fails"
 )]
 #[test_case(
-    "list![]"
+    "list![]",
+    ParsingError::spanned(empty_span(), "")
     ; "empty_list_fails"
 )]
 #[test_case(
-    "vec![1, true]"
+    "vec![1, true]",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "vec_items_type_mismatch"
 )]
 #[test_case(
-    "list![1, true]"
+    "list![1, true]",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "list_items_type_mismatch"
 )]
 #[test_case(
-    "let v : Vec(Nat, 2) = vec![1]; v"
+    "let v : Vec(Nat, 2) = vec![1]; v",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "let_vec_length_mismatch"
 )]
 #[test_case(
-    "let v : Vec(Bool, 2) = vec![1, 2]; v"
+    "let v : Vec(Bool, 2) = vec![1, 2]; v",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "let_vec_type_mismatch"
 )]
 #[test_case(
-    "let l : List(Bool) = list![1, 2]; l"
+    "let l : List(Bool) = list![1, 2]; l",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "let_list_type_mismatch"
 )]
 #[test_case(
-    "list![vec![1], vec![1, 2]]"
+    "list![vec![1], vec![1, 2]]",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "list_of_vecs_length_mismatch"
 )]
-pub fn program_fails(prog: &str) {
+pub fn program_fails(prog: &str, expected: impl Into<LofyError>) {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/data.lofy").unwrap();
-    if let Ok(_) = ctx.eval_str(prog) {
-        panic!()
-    }
+    let err = ctx
+        .eval_str(prog)
+        .expect_err("Expected program to fail");
+    assert_error_variant(err, expected);
 }
 
 #[test_case(
@@ -145,41 +158,50 @@ pub fn pair_program_output_matches(prog: &str, expected: &str) {
 }
 
 #[test_case(
-    "let p : Nat = (1, 2); p"
+    "let p : Nat = (1, 2); p",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "pair_expected_nat"
 )]
 #[test_case(
-    "let p : List(Nat) = (1, 2); p"
+    "let p : List(Nat) = (1, 2); p",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "pair_expected_list"
 )]
 #[test_case(
-    "let p : Fun(Nat, Nat) = (1, 2); p"
+    "let p : Fun(Nat, Nat) = (1, 2); p",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "pair_expected_fun_type"
 )]
 #[test_case(
-    "let p : Type = (1, 2); p"
+    "let p : Type = (1, 2); p",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "pair_expected_universe"
 )]
 #[test_case(
-    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (true, vnil(Nat)); p"
+    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (true, vnil(Nat)); p",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "pair_fst_type_mismatch"
 )]
 #[test_case(
-    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (2, vec![1]); p"
+    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (2, vec![1]); p",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "pair_snd_dependent_length_mismatch"
 )]
 #[test_case(
-    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (2, list![1, 2]); p"
+    "let p : Pair(Nat, |n: Nat| { Vec(Nat, n) }) = (2, list![1, 2]); p",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "pair_snd_type_mismatch"
 )]
 #[test_case(
-    "let p : Pair(Nat, |n: Nat| { Pair(Vec(Nat, n), |v: Vec(Nat, n)| { Bool }) }) = (2, (vec![1], true)); p"
+    "let p : Pair(Nat, |n: Nat| { Pair(Vec(Nat, n), |v: Vec(Nat, n)| { Bool }) }) = (2, (vec![1], true)); p",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
     ; "nested_pair_dependent_length_mismatch"
 )]
-pub fn pair_program_fails(prog: &str) {
+pub fn pair_program_fails(prog: &str, expected: TypeError) {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/data.lofy").unwrap();
-    if let Ok(_) = ctx.eval_str(prog) {
-        panic!()
-    }
+    let err = ctx
+        .eval_str(prog)
+        .expect_err("Expected pair program to fail");
+    assert_error_variant(err, expected);
 }
