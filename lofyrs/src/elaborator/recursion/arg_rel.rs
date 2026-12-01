@@ -1,3 +1,5 @@
+/// Struct representing relations between arguments in matrices used for checking
+/// recursive functions termination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArgRel {
     Eq,
@@ -6,6 +8,7 @@ pub enum ArgRel {
 }
 
 impl ArgRel {
+    /// Composition of two relations
     pub fn compose(x: &Self, y: &Self) -> ArgRel {
         match (x, y) {
             (ArgRel::Eq, ArgRel::Eq) => ArgRel::Eq,
@@ -15,6 +18,8 @@ impl ArgRel {
         }
     }
 
+    /// From two relations choose stronger 
+    /// Order from strongest to weakest: Lt, Eq, None
     pub fn stronger(x: &Self, y: &Self) -> ArgRel {
         match (x, y) {
             (ArgRel::None, _) => *y,

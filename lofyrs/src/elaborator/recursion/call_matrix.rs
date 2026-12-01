@@ -2,6 +2,8 @@ use std::ops::{Index, IndexMut};
 
 use crate::elaborator::recursion::arg_rel::ArgRel;
 
+
+/// Square matrix of ArgRel of size order x order.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CallMtrx {
     values: Vec<ArgRel>,
@@ -32,6 +34,7 @@ impl CallMtrx {
         CallMtrx { values: vec![ArgRel::None; order * order], order }
     } 
 
+    /// Compose two matrices
     pub fn compose(a: &Self, b: &Self) -> CallMtrx {
         debug_assert_eq!(a.order, b.order);
         let n = a.order;
@@ -50,11 +53,13 @@ impl CallMtrx {
         c
     }
 
+    /// Checks if matrix M, composed with itselfd is equal to M
     pub fn is_idempotent(&self) -> bool {
         let squared  = CallMtrx::compose(self, self);
         *self == squared
     }
 
+    /// Check if matrix has Lt relation on diagonal
     pub fn has_decreasing_on_diag(&self) -> bool {
         let mut res = false;
         
@@ -68,6 +73,7 @@ impl CallMtrx {
         res
     }
 
+    /// Get matrix order
     pub fn get_order(&self) -> usize {
         self.order
     }
