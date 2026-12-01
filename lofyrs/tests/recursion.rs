@@ -88,6 +88,41 @@ fun vcat(
 }"
     ; "strict positivity guarantees termination"
 )]
+#[test_case(
+"fun swap_dec(n: Nat, m: Nat) -> Nat {
+    match n {
+        Z => m,
+        S(k) => swap_dec(m, k)
+    }
+}"
+    ; "argument permutation with decrease"
+)]
+#[test_case(
+"fun half(n: Nat) -> Nat {
+    match n {
+        Z => Z,
+        S(k) => match k {
+            Z => Z,
+            S(j) => S(half(j))
+        }
+    }
+}"
+    ; "multi-step destructuring"
+)]
+#[test_case(
+"data CurriedWS {
+    cws,
+    cfn(Fun(Nat, Nat, CurriedWS))
+}
+
+fun g(w: CurriedWS) -> Nat {
+    match w {
+        cws => 0,
+        cfn(f) => g(f(0, 1))
+    }
+}"
+    ; "strict positivity multi-arg application"
+)]
 pub fn recursive_fun_accepts(fun: &str) {
     let mut ctx = setup_ctx();
     ctx.load_str(fun)
@@ -213,6 +248,61 @@ fun g(n: Nat, w: WrapFn) -> Nat {
 }",
     RecursionError::verification_fail(empty_span())
     ; "strict positivity recursion stucked match"
+)]
+#[test_case(
+"fun swap(x: Nat, y: Nat) -> Nat {
+    swap(y, x)
+}",
+    RecursionError::verification_fail(empty_span())
+    ; "argument swap without decrease"
+)]
+#[test_case(
+"fun stay(n: Nat) -> Nat {
+    match n {
+        Z => Z,
+        S(k) => stay(S(k))
+    }
+}",
+    RecursionError::verification_fail(empty_span())
+    ; "non-decreasing branch"
+)]
+#[test_case(
+"fun grow(n: Nat) -> Nat {
+    match n {
+        Z => Z,
+        S(k) => grow(S(S(k)))
+    }
+}",
+    RecursionError::verification_fail(empty_span())
+    ; "growing branch"
+)]
+#[test_case(
+"fun id_self(n: Nat) -> Fun(Nat, Nat) {
+    id_self
+}",
+    RecursionError::invalid_use(empty_span())
+    ; "self-reference returned directly"
+)]
+#[test_case(
+"data WrapFun {
+    wrap_fun(Fun(Nat, Nat))
+}
+
+fun bad_wrap(n: Nat) -> WrapFun {
+    wrap_fun(bad_wrap)
+}",
+    RecursionError::invalid_use(empty_span())
+    ; "self-reference passed to constructor"
+)]
+#[test_case(
+"fun partial_self(n: Nat, m: Nat) -> Fun(Nat, Nat) {
+    match n {
+        Z => |x: Nat| { x },
+        S(k) => partial_self(k)
+    }
+}",
+    RecursionError::invalid_use(empty_span())
+    ; "direct partial self-application"
 )]
 pub fn recursive_fun_rejects(fun: &str, expected: RecursionError) {
     let mut ctx = setup_ctx();
