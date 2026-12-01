@@ -339,12 +339,10 @@ fn exp_to_num(ctx: &Ctx, e: &Expr, locals_len: usize) -> Option<String> {
             if let Expr::Ind(rator_ind) = exp.as_ref() && *rator_ind == s_ind  {
                 let mut num = 1;
                 let mut inner_num = &args[0];
-                let mut i = s_ind;
-                while let Expr::App { exp, args } = inner_num && i == s_ind {
-                    let Expr::Ind(rator_ind) = exp.as_ref() else {
-                        panic!("Nats are broken")
-                    };
-                    i = *rator_ind;
+                while let Expr::App { exp, args } = inner_num 
+                    && let Expr::Ind(rator_ind) = exp.as_ref() 
+                    && *rator_ind == s_ind 
+                {
                     inner_num = &args[0];
                     num += 1;
                 }
@@ -453,5 +451,56 @@ mod tests {
         };
         assert_eq!(a, same_fields_diff_level);
         assert_ne!(a, diff_body_diff_level);
+    }
+
+    #[test]
+    fn exp_to_num_formats_numerals_and_ignores_non_numerals() {
+        let mut ctx = Ctx::default();
+        ctx.load_str("data Nat { Z, S(n: Nat) } data Bool { true, false }")
+            .unwrap();
+
+        let z_sym = ctx.interner.get_or_intern("Z");
+        let s_sym = ctx.interner.get_or_intern("S");
+        let true_sym = ctx.interner.get_or_intern("true");
+        let z_ind = ctx.sym_to_ind(z_sym).unwrap();
+        let s_ind = ctx.sym_to_ind(s_sym).unwrap();
+        let true_ind = ctx.sym_to_ind(true_sym).unwrap();
+
+        // Z -> "0"
+        assert_eq!(exp_to_num(&ctx, &Expr::Ind(z_ind), 0), Some("0".to_string()));
+        // S(S(Z)) -> "2"
+        let two = Expr::App {
+            exp: Box::new(Expr::Ind(s_ind)),
+            args: vec![Expr::App {
+                exp: Box::new(Expr::Ind(s_ind)),
+                args: vec![Expr::Ind(z_ind)],
+            }],
+        };
+        assert_eq!(exp_to_num(&ctx, &two, 0), Some("2".to_string()));
+        // Non-Nat Ind -> None
+        assert_eq!(exp_to_num(&ctx, &Expr::Ind(true_ind), 0), None);
+        // S(f(Z)) where f != S -> None (must not miscount as "2")
+        let s_of_f_z = Expr::App {
+            exp: Box::new(Expr::Ind(s_ind)),
+            args: vec![Expr::App {
+                exp: Box::new(Expr::Ind(true_ind)),
+                args: vec![Expr::Ind(z_ind)],
+            }],
+        };
+        assert_eq!(exp_to_num(&ctx, &s_of_f_z, 0), None);
+        // S((match ...)(Z)) where inner callee is not Expr::Ind -> None (must not panic)
+        let s_of_match_app = Expr::App {
+            exp: Box::new(Expr::Ind(s_ind)),
+            args: vec![Expr::App {
+                exp: Box::new(Expr::Match {
+                    target: Box::new(Expr::Ind(true_ind)),
+                    num_params: 0,
+                    typ: Box::new(Type::new(Expr::Universe(UniId::ZERO), UniId::ONE)),
+                    branches: vec![],
+                }),
+                args: vec![Expr::Ind(z_ind)],
+            }],
+        };
+        assert_eq!(exp_to_num(&ctx, &s_of_match_app, 0), None);
     }
 }

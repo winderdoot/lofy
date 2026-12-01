@@ -364,3 +364,109 @@ fn contains_global_in_neut(ctx: &mut Ctx, target: GlobalId, neut: &Neut) -> bool
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        common::universe_id::UniId,
+        elaborator::evaluation::{eval::Elim, value::ValMaker},
+    };
+
+    #[test]
+    fn family_param_uniformity_distinguishes_uniform_and_non_uniform() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            data List(E: Type) { nil, cons(e: E, es: List(E)) }
+            data Vec(E: Type)[Nat] {
+                vnil -> Vec(E, Z),
+                vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n))
+            }
+            data Pair(A: Type, B: Type) { pair(a: A, b: B) }
+            data Square(A: Type) {
+                sq_z(a: A),
+                sq_s(rest: Square(Pair(A, A)))
+            }
+            data NonUnif(A: Type) {
+                nu_mk(xs: List(NonUnif(Nat)))
+            }
+            ",
+        )
+        .unwrap();
+
+        let uniformity = |ctx: &mut Ctx, name: &str| {
+            let sym = ctx.interner.get_or_intern(name);
+            let gid = ctx.globals.sym_to_global[&sym];
+            ctx.globals.families[&gid].param_uniformity
+        };
+
+        assert_eq!(uniformity(&mut ctx, "List"), ParamUniformity::Uniform);
+        assert_eq!(uniformity(&mut ctx, "Vec"), ParamUniformity::Uniform);
+        assert_eq!(uniformity(&mut ctx, "Square"), ParamUniformity::NonUniform);
+        assert_eq!(uniformity(&mut ctx, "NonUnif"), ParamUniformity::NonUniform);
+    }
+
+    #[test]
+    fn contains_global_in_val_and_neut_covers_all_value_kinds() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Target { t0 }
+            data Nat { Z, S(n: Nat) }
+            data Bool { true, false }
+            let PiWithTarget = Fun(Target, Nat);
+            let PiWithoutTarget = Fun(Nat, Nat);
+            let LamWithTarget = |x: Nat| -> Type { Target };
+            let LamWithoutTarget = |x: Nat| -> Type { Nat };
+            fun rec_uses_target(n: Nat, t: Target) -> Nat {
+                match n { Z => Z, S(k) => rec_uses_target(k, t) }
+            }
+            fun rec_no_target(n: Nat, m: Nat) -> Nat {
+                match n { Z => m, S(k) => rec_no_target(k, m) }
+            }
+            fun select_type(b: Bool) -> Type {
+                match b { true => Target, false => Nat }
+            }
+            ",
+        )
+        .unwrap();
+
+        let target_sym = ctx.interner.get_or_intern("Target");
+        let target_gid = ctx.globals.sym_to_global[&target_sym];
+        let lookup = |ctx: &mut Ctx, name: &str| {
+            let sym = ctx.interner.get_or_intern(name);
+            let ind = ctx.sym_to_ind(sym).unwrap();
+            (ctx.def(ind), ctx.typ(ind))
+        };
+
+        // Universe
+        assert!(!contains_global_in_type(&mut ctx, target_gid, &Val::universe(UniId::ZERO)));
+
+        // PiType
+        let (pi_with, _) = lookup(&mut ctx, "PiWithTarget");
+        let (pi_without, _) = lookup(&mut ctx, "PiWithoutTarget");
+        assert!(contains_global_in_type(&mut ctx, target_gid, &pi_with));
+        assert!(!contains_global_in_type(&mut ctx, target_gid, &pi_without));
+
+        // Lambda
+        let (lam_with, lam_with_ty) = lookup(&mut ctx, "LamWithTarget");
+        let (lam_without, lam_without_ty) = lookup(&mut ctx, "LamWithoutTarget");
+        assert!(contains_global_in_val(&mut ctx, target_gid, &lam_with, Some(&lam_with_ty)));
+        assert!(!contains_global_in_val(&mut ctx, target_gid, &lam_without, Some(&lam_without_ty)));
+
+        // RecLambda (via type/body)
+        let (rec_with, rec_with_ty) = lookup(&mut ctx, "rec_uses_target");
+        let (rec_without, rec_without_ty) = lookup(&mut ctx, "rec_no_target");
+        assert!(contains_global_in_val(&mut ctx, target_gid, &rec_with, Some(&rec_with_ty)));
+        assert!(!contains_global_in_val(&mut ctx, target_gid, &rec_without, Some(&rec_without_ty)));
+
+        // NeutKind::Match containing Target in a branch body
+        let (bool_ty, _) = lookup(&mut ctx, "Bool");
+        let (select_fn, _) = lookup(&mut ctx, "select_type");
+        let b_neut = ctx.define_neut_fresh(bool_ty);
+        let stuck_match = select_fn.elim_app(vec![b_neut]);
+        assert!(contains_global_in_type(&mut ctx, target_gid, &stuck_match));
+    }
+}

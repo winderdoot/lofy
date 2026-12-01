@@ -362,3 +362,191 @@ impl Env for &[Val] {
         self[self.len() - ind - 1].clone()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::universe_id::UniId;
+    use crate::elaborator::evaluation::eval::Elim;
+
+    #[test]
+    fn with_scope_restores_stack_and_uncommitted_globals() {
+        let mut ctx = Ctx::default();
+        let x = with_empty_span(ctx.interner.get_or_intern("x"));
+        ctx.define(&x, Val::universe(UniId::ZERO), Val::universe(UniId::ONE))
+            .unwrap();
+        let level_before = ctx.current_level();
+        let globals_before = ctx.globals.len();
+
+        let res: Result<(), &str> = ctx.with_scope(|ctx| {
+            let y = with_empty_span(ctx.interner.get_or_intern("y"));
+            ctx.define(&y, Val::universe(UniId::ONE), Val::universe(UniId::new(2)))
+                .unwrap();
+            let tmp_sym = ctx.interner.get_or_intern("Tmp");
+            ctx.globals.define(tmp_sym);
+            assert_eq!(ctx.current_level(), level_before + 1);
+            assert_eq!(ctx.globals.len(), globals_before + 1);
+            Err("abort")
+        });
+
+        assert!(res.is_err());
+        assert_eq!(ctx.current_level(), level_before);
+        assert_eq!(ctx.globals.len(), globals_before);
+        let y_sym = ctx.interner.get_or_intern("y");
+        assert!(ctx.sym_to_ind(y_sym).is_none());
+        assert_eq!(ctx.sym_to_ind(x.inner), Some(0));
+    }
+
+    #[test]
+    fn with_scope_allows_inner_shadowing_of_non_global() {
+        let mut ctx = Ctx::default();
+        let x = with_empty_span(ctx.interner.get_or_intern("x"));
+        ctx.define(&x, Val::universe(UniId::ZERO), Val::universe(UniId::ONE))
+            .unwrap();
+
+        ctx.with_scope(|ctx| {
+            ctx.define(&x, Val::universe(UniId::ONE), Val::universe(UniId::new(2)))
+                .unwrap();
+            assert_eq!(ctx.sym_to_ind(x.inner), Some(0));
+            assert_eq!(ctx.def(0), Val::universe(UniId::ONE));
+        });
+
+        assert_eq!(ctx.sym_to_ind(x.inner), Some(0));
+        assert_eq!(ctx.def(0), Val::universe(UniId::ZERO));
+    }
+
+    #[test]
+    fn define_shifts_de_bruijn_indices_and_rejects_same_scope_collision() {
+        let mut ctx = Ctx::default();
+        let a = with_empty_span(ctx.interner.get_or_intern("a"));
+        let b = with_empty_span(ctx.interner.get_or_intern("b"));
+        ctx.define(&a, Val::universe(UniId::ZERO), Val::universe(UniId::ONE))
+            .unwrap();
+        ctx.define(&b, Val::universe(UniId::ONE), Val::universe(UniId::new(2)))
+            .unwrap();
+
+        assert_eq!(ctx.sym_to_ind(b.inner), Some(0));
+        assert_eq!(ctx.sym_to_ind(a.inner), Some(1));
+        assert_eq!(ctx.def(0), Val::universe(UniId::ONE));
+        assert_eq!(ctx.def(1), Val::universe(UniId::ZERO));
+        assert_eq!(ctx.name(0), "b");
+        assert_eq!(ctx.name(1), "a");
+
+        let err = ctx
+            .define(&a, Val::universe(UniId::ZERO), Val::universe(UniId::ONE))
+            .expect_err("duplicate in same scope must fail");
+        assert!(matches!(
+            err,
+            LofyError::Semantic(SemanticError::NameCollision { symbol, .. }) if symbol == "a"
+        ));
+    }
+
+    #[test]
+    fn define_many_is_atomic_on_existing_and_duplicate_collisions() {
+        let mut ctx = Ctx::default();
+        let existing = with_empty_span(ctx.interner.get_or_intern("existing"));
+        let fresh1 = with_empty_span(ctx.interner.get_or_intern("fresh1"));
+        let fresh2 = with_empty_span(ctx.interner.get_or_intern("fresh2"));
+        ctx.define(
+            &existing,
+            Val::universe(UniId::ZERO),
+            Val::universe(UniId::ONE),
+        )
+        .unwrap();
+        let level_before = ctx.current_level();
+
+        // Collides with an already-defined symbol
+        let err = ctx
+            .define_many(vec![
+                (fresh1, Val::universe(UniId::ZERO), Val::universe(UniId::ONE)),
+                (existing, Val::universe(UniId::ZERO), Val::universe(UniId::ONE)),
+            ])
+            .expect_err("expected collision with existing symbol");
+        assert!(matches!(
+            err,
+            LofyError::Semantic(SemanticError::NameCollision { symbol, .. }) if symbol == "existing"
+        ));
+        assert_eq!(ctx.current_level(), level_before);
+        assert!(ctx.sym_to_ind(fresh1.inner).is_none());
+
+        // Duplicate within the same batch
+        let err = ctx
+            .define_many(vec![
+                (fresh2, Val::universe(UniId::ZERO), Val::universe(UniId::ONE)),
+                (fresh2, Val::universe(UniId::ONE), Val::universe(UniId::new(2))),
+            ])
+            .expect_err("expected duplicate within batch");
+        assert!(matches!(
+            err,
+            LofyError::Semantic(SemanticError::NameCollision { symbol, .. }) if symbol == "fresh2"
+        ));
+        assert_eq!(ctx.current_level(), level_before);
+        assert!(ctx.sym_to_ind(fresh2.inner).is_none());
+    }
+
+    #[test]
+    fn define_neut_fresh_creates_distinct_level_neutrals() {
+        let mut ctx = Ctx::default();
+        let v0 = ctx.define_neut_fresh(Val::universe(UniId::ZERO));
+        let v1 = ctx.define_neut_fresh(Val::universe(UniId::ZERO));
+
+        assert_eq!(
+            v0,
+            Val::neut(Neut::level(0), Val::universe(UniId::ZERO))
+        );
+        assert_eq!(
+            v1,
+            Val::neut(Neut::level(1), Val::universe(UniId::ZERO))
+        );
+        let n0 = ctx.name(0).to_string();
+        let n1 = ctx.name(1).to_string();
+        assert_ne!(n0, n1);
+    }
+
+    #[test]
+    fn solve_updates_dependent_types_and_with_refinement_restores_context() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            data Vec(E: Type)[Nat] {
+                vnil -> Vec(E, Z),
+                vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n))
+            }
+            ",
+        )
+        .unwrap();
+
+        let nat_sym = ctx.interner.get_or_intern("Nat");
+        let z_sym = ctx.interner.get_or_intern("Z");
+        let vec_sym = ctx.interner.get_or_intern("Vec");
+        let nat_val = ctx.def(ctx.sym_to_ind(nat_sym).unwrap());
+        let z_val = ctx.def(ctx.sym_to_ind(z_sym).unwrap());
+        let vec_val = ctx.def(ctx.sym_to_ind(vec_sym).unwrap());
+
+        let n_level = ctx.current_level();
+        let n_sym = with_empty_span(ctx.interner.get_or_intern("n"));
+        ctx.define_neut(&n_sym, nat_val.clone()).unwrap();
+        let n_val = ctx.def(0);
+
+        let vec_nat_n = vec_val.elim_app(vec![nat_val.clone(), n_val]);
+        let vec_nat_z = vec_val.elim_app(vec![nat_val.clone(), z_val.clone()]);
+        let v_sym = with_empty_span(ctx.interner.get_or_intern("v"));
+        ctx.define_neut(&v_sym, vec_nat_n.clone()).unwrap();
+
+        assert!(!ctx.is_solved(n_level));
+
+        ctx.with_refinement(|ctx| {
+            ctx.solve(n_level, z_val.clone());
+            assert!(ctx.is_solved(n_level));
+            // `v`'s stored type should now be normalized to `Vec(Nat, Z)`
+            let v_ind = ctx.sym_to_ind(v_sym.inner).unwrap();
+            assert_eq!(ctx.typ(v_ind), vec_nat_z);
+        });
+
+        // After `with_refinement`, both `n` and `v`'s type are restored
+        assert!(!ctx.is_solved(n_level));
+        let v_ind = ctx.sym_to_ind(v_sym.inner).unwrap();
+        assert_eq!(ctx.typ(v_ind), vec_nat_n);
+    }
+}

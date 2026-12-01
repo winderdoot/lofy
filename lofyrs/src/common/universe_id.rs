@@ -50,3 +50,21 @@ impl fmt::Display for UniId {
         write!(f, "{}", self.0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uni_id_arithmetic_ordering() {
+        assert_eq!(UniId::ZERO.next(), UniId::ONE);
+        assert_eq!(UniId::ZERO + 3, UniId::new(3));
+        assert_eq!(UniId::max(UniId::ONE, UniId::new(4)), UniId::new(4));
+        assert_eq!(UniId::max(UniId::new(4), UniId::ONE), UniId::new(4));
+        assert!(UniId::ZERO < UniId::ONE);
+
+        let mut u = UniId::ONE;
+        u += 2;
+        assert_eq!(u, UniId::new(3));
+    }
+}

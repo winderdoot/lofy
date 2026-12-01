@@ -256,3 +256,189 @@ impl Elim for Val {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::elaborator::{context::Ctx, core_ast::Branch};
+
+    #[test]
+    fn eval_tracked_sets_stuck_flag_only_on_neutral_match() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Box(A: Type) {
+                empty,
+                full(x: A)
+            }
+            ",
+        )
+        .unwrap();
+
+        let empty_sym = ctx.interner.get_or_intern("empty");
+        let full_sym = ctx.interner.get_or_intern("full");
+        let box_sym = ctx.interner.get_or_intern("Box");
+        let empty_glob = ctx.globals.sym_to_global[&empty_sym];
+        let full_glob = ctx.globals.sym_to_global[&full_sym];
+        let box_val = ctx.def(ctx.sym_to_ind(box_sym).unwrap());
+        let box_u0 = box_val.elim_app(vec![Val::universe(UniId::ZERO)]);
+
+        // Match expression: `match Ind(0) { empty => Type(0), full(x) => x }`
+        // with num_params = 1 so `full`'s parameter is skipped on iota-reduction.
+        let match_expr = Expr::Match {
+            target: Box::new(Expr::Ind(0)),
+            num_params: 1,
+            typ: Box::new(Type::new(Expr::Universe(UniId::ONE), UniId::new(2))),
+            branches: vec![
+                Branch::new(
+                    empty_glob,
+                    vec![],
+                    Typed::new(
+                        Expr::Universe(UniId::ZERO),
+                        Expr::Universe(UniId::ONE),
+                        UniId::new(2),
+                    ),
+                ),
+                Branch::new(
+                    full_glob,
+                    vec![Type::new(Expr::Universe(UniId::ZERO), UniId::ONE)],
+                    Typed::new(
+                        Expr::Ind(0),
+                        Expr::Universe(UniId::ONE),
+                        UniId::new(2),
+                    ),
+                ),
+            ],
+        };
+
+        // 1. Bare constructor `empty` -> iota-reduces, stuck = false
+        let empty_val = Val::neut(Neut::global(empty_glob), box_u0.clone());
+        let stuck = Cell::new(false);
+        assert_eq!(
+            match_expr.eval_tracked(&[empty_val], &stuck),
+            Val::universe(UniId::ZERO)
+        );
+        assert!(!stuck.get());
+
+        // 2. Constructor app `full(Type(0), Type(1))` -> skips param, returns field Type(1), stuck = false
+        let full_val = Val::neut(
+            Neut::app(
+                Neut::global(full_glob),
+                Rc::from([
+                    Typed::new(Val::universe(UniId::ZERO), Val::universe(UniId::ONE), UniId::new(2)),
+                    Typed::new(Val::universe(UniId::ONE), Val::universe(UniId::new(2)), UniId::new(3)),
+                ]),
+            ),
+            box_u0.clone(),
+        );
+        let stuck = Cell::new(false);
+        assert_eq!(
+            match_expr.eval_tracked(&[full_val], &stuck),
+            Val::universe(UniId::ONE)
+        );
+        assert!(!stuck.get());
+
+        // 3. Neutral variable target -> produces NeutKind::Match, stuck = true
+        let neut_target = Val::neut(Neut::level(0), box_u0);
+        let stuck = Cell::new(false);
+        let res = match_expr.eval_tracked(&[neut_target], &stuck);
+        assert!(stuck.get());
+        assert!(matches!(
+            res.as_ref(),
+            ValKind::Neut { neut, .. } if matches!(neut.as_ref(), NeutKind::Match { .. })
+        ));
+    }
+
+    #[test]
+    fn elim_app_forwards_excess_args_on_lambda() {
+        // |x| { |y| { x } }
+        let lam = Val::lambda(Closure::wrap_expr(
+            &[],
+            1,
+            Expr::Lambda {
+                num_args: 1,
+                body: Box::new(Expr::Ind(1)),
+            },
+        ));
+        let a = Val::universe(UniId::ZERO);
+        let b = Val::universe(UniId::ONE);
+        assert_eq!(lam.elim_app(vec![a.clone(), b]), a);
+    }
+
+    #[test]
+    fn elim_app_rec_lambda_partial_and_stuck_guard() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            fun add(n: Nat, m: Nat) -> Nat {
+                match n { Z => m, S(k) => S(add(k, m)) }
+            }
+            ",
+        )
+        .unwrap();
+
+        let add_sym = ctx.interner.get_or_intern("add");
+        let nat_sym = ctx.interner.get_or_intern("Nat");
+        let z_sym = ctx.interner.get_or_intern("Z");
+        let add_val = ctx.def(ctx.sym_to_ind(add_sym).unwrap());
+        let nat_val = ctx.def(ctx.sym_to_ind(nat_sym).unwrap());
+        let z_val = ctx.def(ctx.sym_to_ind(z_sym).unwrap());
+        let x_neut = ctx.define_neut_fresh(nat_val);
+
+        // Partial application accumulates args without unfolding
+        let partial = add_val.elim_app(vec![x_neut.clone()]);
+        assert!(matches!(
+            partial.as_ref(),
+            ValKind::RecLambda { args, .. } if args.len() == 1
+        ));
+
+        // Completing application on a neutral hits stuck match and returns Neut::app(RecFun, [x, Z])
+        let stuck_app = partial.elim_app(vec![z_val]);
+        assert!(matches!(
+            stuck_app.as_ref(),
+            ValKind::Neut { neut, .. }
+                if matches!(
+                    neut.as_ref(),
+                    NeutKind::App { fun, args }
+                        if matches!(fun.as_ref(), NeutKind::RecFun(_)) && args.len() == 2
+                )
+        ));
+    }
+
+    #[test]
+    fn elim_app_flattens_nested_neutral_applications() {
+        let mut ctx = Ctx::default();
+        ctx.load_str("data Nat { Z, S(n: Nat) }").unwrap();
+        let nat_sym = ctx.interner.get_or_intern("Nat");
+        let z_sym = ctx.interner.get_or_intern("Z");
+        let nat_ind = ctx.sym_to_ind(nat_sym).unwrap();
+        let nat_val = ctx.def(nat_ind);
+        let z_val = ctx.def(ctx.sym_to_ind(z_sym).unwrap());
+
+        // f : Fun(Nat, Nat, Nat, Nat)
+        let fun_ty = ctx.calc_fun_type(
+            &[
+                Type::new(nat_val.clone(), UniId::ZERO),
+                Type::new(nat_val.clone(), UniId::ZERO),
+                Type::new(nat_val.clone(), UniId::ZERO),
+            ],
+            &Type::new(Expr::Ind(nat_ind + 3), UniId::ZERO),
+        );
+        let f_val = ctx.define_neut_fresh(fun_ty);
+
+        let app = f_val
+            .elim_app(vec![z_val.clone()])
+            .elim_app(vec![z_val.clone()])
+            .elim_app(vec![z_val]);
+
+        let ValKind::Neut { neut, .. } = app.as_ref() else {
+            panic!("Expected neutral application");
+        };
+        let NeutKind::App { fun, args } = neut.as_ref() else {
+            panic!("Expected NeutKind::App");
+        };
+        assert!(matches!(fun.as_ref(), NeutKind::Level(_)));
+        assert_eq!(args.len(), 3);
+    }
+}

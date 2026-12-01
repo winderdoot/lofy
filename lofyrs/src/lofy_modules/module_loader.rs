@@ -56,3 +56,55 @@ impl ModuleLoader {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn module_loader_dag_and_loaded_tracking() {
+        let mut loader = ModuleLoader::default();
+        assert!(!loader.is_loaded("a.lofy"));
+        loader.add_dependency("top.lofy".into(), "left.lofy".into()).unwrap();
+        loader.add_dependency("top.lofy".into(), "right.lofy".into()).unwrap();
+        loader.add_dependency("left.lofy".into(), "base.lofy".into()).unwrap();
+        loader.add_dependency("right.lofy".into(), "base.lofy".into()).unwrap();
+
+        loader.mark_loaded("base.lofy".into());
+        assert!(loader.is_loaded("base.lofy"));
+        assert!(!loader.is_loaded("top.lofy"));
+
+        loader.add_source("base.lofy".into(), "data Nat { Z, S(n: Nat) }".into());
+        assert_eq!(loader.sources().get("base.lofy").map(String::as_str), Some("data Nat { Z, S(n: Nat) }"));
+    }
+
+    #[test]
+    fn module_loader_detects_self_and_multi_node_cycles() {
+        let mut self_loader = ModuleLoader::default();
+        let err = self_loader
+            .add_dependency("a.lofy".into(), "a.lofy".into())
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            LofyError::Module(ModuleError::CyclicalDependency { file_cycle }) if file_cycle.len() == 1
+        ));
+
+        let mut multi_loader = ModuleLoader::default();
+        multi_loader.add_dependency("a.lofy".into(), "b.lofy".into()).unwrap();
+        multi_loader.add_dependency("b.lofy".into(), "c.lofy".into()).unwrap();
+        let err = multi_loader
+            .add_dependency("c.lofy".into(), "a.lofy".into())
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            LofyError::Module(ModuleError::CyclicalDependency { file_cycle }) if file_cycle.len() == 3
+        ));
+    }
+
+    #[test]
+    fn resolve_path_returns_io_error_for_nonexistent_file() {
+        let err = ModuleLoader::resolve_path(None, "/definitely/nonexistent/lofy_file_12345.lofy")
+            .unwrap_err();
+        assert!(matches!(err, LofyError::IO(_)));
+    }
+}

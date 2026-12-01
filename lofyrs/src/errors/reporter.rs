@@ -152,3 +152,82 @@ fn get_spans_from_err(err: &LofyError) -> Option<Vec<SimpleSpan>> {
         _ => unreachable!("This error is not handled in 'get_spans_from_errs'"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::errors::module::ModuleError;
+
+    #[test]
+    fn get_spans_from_err_extracts_expected_spans_for_each_variant() {
+        let s1 = SimpleSpan::from(1..4);
+        let s2 = SimpleSpan::from(8..12);
+
+        assert_eq!(
+            get_spans_from_err(&LofyError::Parsing(ParsingError::spanned(s1, "bad"))),
+            Some(vec![s1])
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Semantic(SemanticError::NameCollision {
+                symbol: "x".into(),
+                first_use: None,
+                second_use: None,
+            })),
+            None
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Semantic(SemanticError::NameCollision {
+                symbol: "x".into(),
+                first_use: Some(s1),
+                second_use: Some(s2),
+            })),
+            Some(vec![s1, s2])
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Semantic(SemanticError::GlobalShadowing {
+                symbol: "Nat".into(),
+                shadowed_at: Some(s1),
+            })),
+            Some(vec![s1])
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Semantic(SemanticError::UndefinedSymbol {
+                symbol: "u".into(),
+                use_at: None,
+            })),
+            None
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Semantic(SemanticError::CyclicDependency {
+                cycle: "A -> A".into(),
+                spans: vec![s1, s2],
+            })),
+            Some(vec![s1, s2])
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Type(TypeError::duplicate_branch(s1, s2))),
+            Some(vec![s1, s2])
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Type(TypeError::expected_type(s1))),
+            Some(vec![s1])
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Value(ValueError::ExpectedFun {
+                span: s1,
+                found_typ: "Nat".into(),
+            })),
+            Some(vec![s1])
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Recursion(RecursionError::verification_fail(s1))),
+            Some(vec![s1])
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::Module(ModuleError::CyclicalDependency {
+                file_cycle: vec!["a.lofy".into()],
+            })),
+            None
+        );
+    }
+}
