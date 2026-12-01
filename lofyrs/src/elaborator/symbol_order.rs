@@ -527,4 +527,113 @@ mod test_symbol_table {
                 assert!(ordered_syms.contains(&s.to_string()))
             });
     }
+
+    #[test]
+    fn collect_symbols_respects_scoping_and_always_collects_match_constructors() {
+        let input = "
+        |Ctor: Type, x: GlobalDom| -> GlobalRet {
+            let y: LetTyp = x;
+            let f: Fun(z: PiDom, z) = |w: LamDom| { w };
+            match y {
+                Ctor(field: FieldTyp) => field
+            }
+        }
+        ";
+        let mut ctx = Ctx::default();
+        let ast = RawAst::from_source(input, &mut ctx).unwrap();
+        let RawItem::Expr(expr) = &ast.items[0].inner else {
+            panic!("expected expr");
+        };
+        let mut locals = vec![];
+        let symbols: HashSet<String> = collect_symbols(expr, &mut locals)
+            .into_iter()
+            .map(|s| ctx.resolve(&s))
+            .collect();
+
+        assert!(locals.is_empty(), "locals stack must be restored");
+        for expected in ["GlobalDom", "GlobalRet", "LetTyp", "PiDom", "LamDom", "FieldTyp", "Ctor"] {
+            assert!(symbols.contains(expected), "missing expected symbol {expected} in {symbols:?}");
+        }
+        for bound in ["x", "y", "f", "z", "w", "field"] {
+            assert!(!symbols.contains(bound), "bound local {bound} should not be collected");
+        }
+    }
+
+    #[test]
+    fn symbol_table_topological_order_and_recursive_detection() {
+        let input = "
+        let two = S(one);
+        fun double(n: Nat) -> Nat {
+            match n { Z => Z, S(k) => S(S(double(k))) }
+        }
+        fun id_nat(n: Nat) -> Nat { n }
+        let one = S(Z);
+        data Nat { Z, S(n: Nat) }
+        ";
+        let mut ctx = Ctx::default();
+        let ast = RawAst::from_source(input, &mut ctx).unwrap();
+        let table = SymbolTable::from_program(&ast, &mut ctx).unwrap();
+
+        let mut pos = |name: &str| {
+            let sym = ctx.interner.get_or_intern(name);
+            table.order.iter().position(|s| *s == sym).unwrap()
+        };
+
+        let nat_pos = pos("Nat");
+        let one_pos = pos("one");
+        let two_pos = pos("two");
+        let double_pos = pos("double");
+        let id_nat_pos = pos("id_nat");
+        assert!(nat_pos < one_pos);
+        assert!(one_pos < two_pos);
+        assert!(nat_pos < double_pos);
+        assert!(nat_pos < id_nat_pos);
+
+        let double_sym = ctx.interner.get_or_intern("double");
+        let id_nat_sym = ctx.interner.get_or_intern("id_nat");
+        assert!(table.recursive.contains(&double_sym));
+        assert!(!table.recursive.contains(&id_nat_sym));
+    }
+
+    #[test]
+    fn symbol_table_reports_collisions_shadowing_and_cycles() {
+        // NameCollision between two lets
+        let mut ctx = Ctx::default();
+        let ast = RawAst::from_source("let a = Type; let a = Type;", &mut ctx).unwrap();
+        let err = SymbolTable::from_program(&ast, &mut ctx).err().unwrap();
+        assert!(matches!(
+            err,
+            LofyError::Many(ref errs)
+                if errs.iter().any(|e| matches!(e, LofyError::Semantic(SemanticError::NameCollision { symbol, .. }) if symbol == "a"))
+        ));
+
+        // GlobalShadowing between let and data constructor
+        let mut ctx = Ctx::default();
+        let ast = RawAst::from_source("data Foo { bar } let bar = Type;", &mut ctx).unwrap();
+        let err = SymbolTable::from_program(&ast, &mut ctx).err().unwrap();
+        assert!(matches!(
+            err,
+            LofyError::Many(ref errs)
+                if errs.iter().any(|e| matches!(e, LofyError::Semantic(SemanticError::GlobalShadowing { symbol, .. }) if symbol == "bar"))
+        ));
+
+        // CyclicDependency for self-referencing let, mutual fun, and mutual data
+        for prog in [
+            "let x = x;",
+            "fun f(n: Type) -> Type { g(n) } fun g(n: Type) -> Type { f(n) }",
+            "data A { a(B) } data B { b(A) }",
+        ] {
+            let mut ctx = Ctx::default();
+            let ast = RawAst::from_source(prog, &mut ctx).unwrap();
+            let err = SymbolTable::from_program(&ast, &mut ctx).err().unwrap();
+            assert!(
+                matches!(
+                    err,
+                    LofyError::Many(ref errs)
+                        if errs.iter().any(|e| matches!(e, LofyError::Semantic(SemanticError::CyclicDependency { .. })))
+                ),
+                "expected CyclicDependency for `{prog}`, got {err:?}"
+            );
+        }
+    }
 }

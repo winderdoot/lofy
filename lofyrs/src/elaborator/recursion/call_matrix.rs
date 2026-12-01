@@ -120,4 +120,65 @@ mod test {
     fn call_matrix_is_idempotent(a: CallMtrx, expected: bool) {
         assert_eq!(a.is_idempotent(), expected)
     }
+
+    #[test_case(
+        CallMtrx::from_vec(2, vec![rNone, rNone, rNone, rNone]),
+        false
+        ; "all_none"
+    )]
+    #[test_case(
+        CallMtrx::from_vec(2, vec![Eq, rNone, rNone, Eq]),
+        false
+        ; "eq_on_diag_only"
+    )]
+    #[test_case(
+        CallMtrx::from_vec(2, vec![Eq, Lt, Lt, Eq]),
+        false
+        ; "lt_off_diag_only"
+    )]
+    #[test_case(
+        CallMtrx::from_vec(2, vec![rNone, rNone, rNone, Lt]),
+        true
+        ; "lt_on_second_diag"
+    )]
+    #[test_case(
+        CallMtrx::from_vec(1, vec![Lt]),
+        true
+        ; "1x1_lt"
+    )]
+    fn call_matrix_has_decreasing_on_diag(a: CallMtrx, expected: bool) {
+        assert_eq!(a.has_decreasing_on_diag(), expected);
+    }
+
+    #[test]
+    fn call_matrix_3x3_compose_is_associative() {
+        let a = CallMtrx::from_vec(
+            3,
+            vec![
+                Eq, rNone, rNone,
+                rNone, Lt, Eq,
+                rNone, rNone, Eq,
+            ],
+        );
+        let b = CallMtrx::from_vec(
+            3,
+            vec![
+                rNone, Eq, rNone,
+                Lt, rNone, rNone,
+                rNone, rNone, Lt,
+            ],
+        );
+        let c = CallMtrx::from_vec(
+            3,
+            vec![
+                Lt, rNone, Eq,
+                rNone, Eq, rNone,
+                Eq, rNone, rNone,
+            ],
+        );
+
+        let ab_c = CallMtrx::compose(&CallMtrx::compose(&a, &b), &c);
+        let a_bc = CallMtrx::compose(&a, &CallMtrx::compose(&b, &c));
+        assert_eq!(ab_c, a_bc);
+    }
 }

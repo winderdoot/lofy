@@ -97,3 +97,63 @@ impl BranchClosure {
         Some(Typed::with_type(body_val, result_typ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        common::universe_id::UniId,
+        elaborator::{core_ast::Expr, evaluation::value::ValMaker},
+    };
+
+    #[test]
+    fn branch_closure_dependent_field_types_and_apply() {
+        // Branch with 2 fields:
+        //   field 0: Type (UniId::ONE)
+        //   field 1: Ind(0) (refers to field 0)
+        //   body: Ind(0) (returns field 1), result type: Ind(1) (field 0)
+        let branch = Branch::new(
+            7,
+            vec![
+                Type::new(Expr::Universe(UniId::ZERO), UniId::ONE),
+                Type::new(Expr::Ind(0), UniId::ZERO),
+            ],
+            Typed::with_type(Expr::Ind(0), Type::new(Expr::Ind(1), UniId::ZERO)),
+        );
+        let bc = BranchClosure::new(Rc::from([]), Rc::new(branch));
+
+        assert_eq!(bc.constructor(), 7);
+        assert_eq!(bc.num_fields(), 2);
+        assert!(!bc.is_never());
+
+        let f0_typ = bc.eval_field_type_at(0, &[]);
+        assert_eq!(f0_typ, Type::new(Val::universe(UniId::ZERO), UniId::ONE));
+
+        let f0_val = Val::universe(UniId::ONE);
+        let f1_typ = bc.eval_field_type_at(1, &[f0_val.clone()]);
+        assert_eq!(f1_typ, Type::new(f0_val.clone(), UniId::ZERO));
+
+        let f1_val = Val::universe(UniId::ZERO);
+        let fields = [f0_val.clone(), f1_val.clone()];
+        assert_eq!(bc.apply_body(&fields), Some(f1_val.clone()));
+        assert_eq!(
+            bc.result_type(&fields),
+            Some(Type::new(f0_val.clone(), UniId::ZERO))
+        );
+        assert_eq!(
+            bc.apply_typed(&fields),
+            Some(Typed::with_type(f1_val, Type::new(f0_val, UniId::ZERO)))
+        );
+    }
+
+    #[test]
+    fn branch_closure_never_branch_returns_none() {
+        let branch = Branch::never(3, vec![]);
+        let bc = BranchClosure::new(Rc::from([]), Rc::new(branch));
+
+        assert!(bc.is_never());
+        assert!(bc.apply_body(&[]).is_none());
+        assert!(bc.result_type(&[]).is_none());
+        assert!(bc.apply_typed(&[]).is_none());
+    }
+}

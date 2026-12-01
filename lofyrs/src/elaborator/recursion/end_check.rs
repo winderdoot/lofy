@@ -119,4 +119,86 @@ mod tests {
         
         assert_eq!(terminates, expected)
     }
+
+    #[test]
+    fn empty_matrix_set_terminates() {
+        let col = MatrixCollector::new(0, vec![1, 2]);
+        assert!(check_termination(&col, SimpleSpan::from(0..0)).is_ok());
+    }
+
+    #[test]
+    fn swap_with_decrease_terminates_and_pure_swap_fails() {
+        use crate::errors::{lofy::LofyError, recursion::RecursionError};
+
+        let mut col_ok = MatrixCollector::new(0, vec![1, 2]);
+        col_ok.add_matrix(CallMtrx::from_vec(2, vec![rNone, Lt, Eq, rNone]));
+        assert!(check_termination(&col_ok, SimpleSpan::from(0..0)).is_ok());
+
+        let mut col_bad = MatrixCollector::new(0, vec![1, 2]);
+        col_bad.add_matrix(CallMtrx::from_vec(2, vec![rNone, Eq, Eq, rNone]));
+        let err = check_termination(&col_bad, SimpleSpan::from(0..0)).unwrap_err();
+        assert!(matches!(
+            err,
+            LofyError::Recursion(RecursionError::VerificationFail { .. })
+        ));
+    }
+
+    #[test]
+    fn lexicographic_3_arg_descent_terminates() {
+        let mut col = MatrixCollector::new(0, vec![1, 2, 3]);
+        // (a, b, c) -> (a', *, *) with a' < a
+        col.add_matrix(CallMtrx::from_vec(
+            3,
+            vec![
+                Lt, rNone, rNone,
+                rNone, rNone, rNone,
+                rNone, rNone, rNone,
+            ],
+        ));
+        // (a, b, c) -> (a, b', *) with b' < b
+        col.add_matrix(CallMtrx::from_vec(
+            3,
+            vec![
+                Eq, rNone, rNone,
+                rNone, Lt, rNone,
+                rNone, rNone, rNone,
+            ],
+        ));
+        // (a, b, c) -> (a, b, c') with c' < c
+        col.add_matrix(CallMtrx::from_vec(
+            3,
+            vec![
+                Eq, rNone, rNone,
+                rNone, Eq, rNone,
+                rNone, rNone, Lt,
+            ],
+        ));
+        assert!(check_termination(&col, SimpleSpan::from(0..0)).is_ok());
+    }
+
+    #[test]
+    fn iteration_limit_is_reported() {
+        use crate::errors::{lofy::LofyError, recursion::RecursionError};
+
+        // Disjoint cycles of lengths 3, 5, 7 have lcm = 105 > MAX_COMPOSITIONS (100)
+        // in only a 15x15 matrix.
+        let cycles = [3usize, 5, 7];
+        let order: usize = cycles.iter().sum();
+        let mut m = CallMtrx::new(order);
+        let mut offset = 0;
+        for len in cycles {
+            for i in 0..len {
+                m[(offset + i, offset + (i + 1) % len)] = Eq;
+            }
+            offset += len;
+        }
+        let mut col = MatrixCollector::new(0, vec![0; order]);
+        col.add_matrix(m);
+
+        let err = check_termination(&col, SimpleSpan::from(0..0)).unwrap_err();
+        assert!(matches!(
+            err,
+            LofyError::Recursion(RecursionError::IterationLimit { .. })
+        ));
+    }
 }

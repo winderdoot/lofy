@@ -76,8 +76,8 @@ impl SemanticError {
 
         let mut cycle = String::new();
         for s in &resolved {
-            cycle.push_str(" -> ");
             cycle.push_str(s);
+            cycle.push_str(" -> ");
         }
         if let Some(first) = resolved.first() {
             cycle.push_str(first);

@@ -93,3 +93,45 @@ impl Closure {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::elaborator::evaluation::value::ValMaker;
+
+    #[test]
+    fn closure_full_and_partial_application() {
+        // |x, y| { x } -> in body, x is Ind(1), y is Ind(0)
+        let captured = [Val::universe(UniId::new(9))];
+        let clos = Closure::wrap_expr(&captured, 2, Expr::Ind(1));
+        let a = Val::universe(UniId::ZERO);
+        let b = Val::universe(UniId::ONE);
+
+        // Full application
+        assert_eq!(clos.apply(&[a.clone(), b.clone()]), a);
+
+        // Partial application returns a 1-arg ValKind::Lambda
+        let partial = clos.apply(&[a.clone()]);
+        let ValKind::Lambda(rem) = partial.as_ref() else {
+            panic!("Expected partial application to return ValKind::Lambda");
+        };
+        assert_eq!(rem.arg_num, 1);
+        assert_eq!(rem.apply(&[b]), a);
+    }
+
+    #[test]
+    fn closure_bind_front_prepends_before_args() {
+        // Body references Ind(1) (the front-bound value) and Ind(0) (the argument)
+        let clos_front = Closure::wrap_expr(&[], 1, Expr::Ind(1));
+        let clos_arg = Closure::wrap_expr(&[], 1, Expr::Ind(0));
+        let self_val = Val::universe(UniId::ONE);
+        let arg_val = Val::universe(UniId::ZERO);
+
+        let bound_front = clos_front.bind_front(self_val.clone());
+        let bound_arg = clos_arg.bind_front(self_val.clone());
+
+        assert_eq!(clos_front.env.len(), 0);
+        assert_eq!(bound_front.apply(&[arg_val.clone()]), self_val);
+        assert_eq!(bound_arg.apply(&[arg_val.clone()]), arg_val);
+    }
+}

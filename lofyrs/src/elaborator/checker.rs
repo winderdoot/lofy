@@ -1140,4 +1140,40 @@ mod tests {
         assert!(ctx.sym_to_ind(nat_sym).is_none());
         assert!(ctx.sym_to_ind(z_sym).is_none());
     }
+
+    #[test]
+    fn calc_rel_handles_eq_subterms_constructor_preserving_and_unrelated() {
+        use crate::elaborator::evaluation::eval::Elim;
+        use crate::elaborator::recursion::arg_rel::ArgRel;
+
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            data NPair { npair(a: Nat, b: Nat) }
+            ",
+        )
+        .unwrap();
+
+        let nat_sym = ctx.interner.get_or_intern("Nat");
+        let s_sym = ctx.interner.get_or_intern("S");
+        let npair_sym = ctx.interner.get_or_intern("npair");
+        let nat = ctx.def(ctx.sym_to_ind(nat_sym).unwrap());
+        let s = ctx.def(ctx.sym_to_ind(s_sym).unwrap());
+        let npair = ctx.def(ctx.sym_to_ind(npair_sym).unwrap());
+
+        let k = ctx.define_neut_fresh(nat.clone());
+        let b = ctx.define_neut_fresh(nat);
+        let sk = s.elim_app(vec![k.clone()]);
+        let ssk = s.elim_app(vec![sk.clone()]);
+        let pair_k_b = npair.elim_app(vec![k.clone(), b.clone()]);
+        let pair_sk_b = npair.elim_app(vec![sk.clone(), b.clone()]);
+
+        assert_eq!(ctx.calc_rel(&k, &k), ArgRel::Eq);
+        assert_eq!(ctx.calc_rel(&k, &sk), ArgRel::Lt);
+        assert_eq!(ctx.calc_rel(&k, &ssk), ArgRel::Lt);
+        assert_eq!(ctx.calc_rel(&pair_k_b, &pair_sk_b), ArgRel::Lt);
+        assert_eq!(ctx.calc_rel(&sk, &k), ArgRel::None);
+        assert_eq!(ctx.calc_rel(&k, &b), ArgRel::None);
+    }
 }

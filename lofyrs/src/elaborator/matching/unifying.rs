@@ -222,3 +222,269 @@ pub fn unify(ctx: &mut Ctx, mut queue: VecDeque<UnificationEq>, span: SimpleSpan
 
     Ok(UnifyResult::Success)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        common::universe_id::UniId,
+        elaborator::evaluation::eval::Elim,
+    };
+
+    fn empty_span() -> SimpleSpan {
+        SimpleSpan::from(0..0)
+    }
+
+    fn setup_ctx() -> Ctx {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            data Bool { true, false }
+            data Two { c1(a: Nat), c2(a: Nat) }
+            ",
+        )
+        .unwrap();
+        ctx
+    }
+
+    fn lookup(ctx: &mut Ctx, name: &str) -> Val {
+        let sym = ctx.interner.get_or_intern(name);
+        let ind = ctx.sym_to_ind(sym).unwrap();
+        ctx.def(ind)
+    }
+
+    fn eq_queue(lhs: Val, rhs: Val, t: Type<Val>) -> VecDeque<UnificationEq> {
+        let mut q = VecDeque::new();
+        q.push_back(UnificationEq { lhs, rhs, t });
+        q
+    }
+
+    #[test]
+    fn unify_identical_skips_without_solving() {
+        let mut ctx = setup_ctx();
+        let nat = lookup(&mut ctx, "Nat");
+        let lvl = ctx.current_level();
+        let n = ctx.define_neut_fresh(nat.clone());
+
+        let res = unify(&mut ctx, eq_queue(n.clone(), n, Type::new(nat, UniId::ZERO)), empty_span()).unwrap();
+        assert!(matches!(res, UnifyResult::Success));
+        assert!(!ctx.is_solved(lvl));
+    }
+
+    #[test]
+    fn unify_level_with_level_always_solves_higher_to_lower() {
+        let mut ctx = setup_ctx();
+        let nat = lookup(&mut ctx, "Nat");
+        let low_lvl = ctx.current_level();
+        let low = ctx.define_neut_fresh(nat.clone());
+        let high_lvl = ctx.current_level();
+        let high = ctx.define_neut_fresh(nat.clone());
+
+        // Orientation 1: (high, low)
+        ctx.with_refinement(|ctx| {
+            let res = unify(ctx, eq_queue(high.clone(), low.clone(), Type::new(nat.clone(), UniId::ZERO)), empty_span()).unwrap();
+            assert!(matches!(res, UnifyResult::Success));
+            assert!(ctx.is_solved(high_lvl));
+            assert!(!ctx.is_solved(low_lvl));
+        });
+
+        // Orientation 2: (low, high)
+        ctx.with_refinement(|ctx| {
+            let res = unify(ctx, eq_queue(low.clone(), high.clone(), Type::new(nat.clone(), UniId::ZERO)), empty_span()).unwrap();
+            assert!(matches!(res, UnifyResult::Success));
+            assert!(ctx.is_solved(high_lvl));
+            assert!(!ctx.is_solved(low_lvl));
+        });
+    }
+
+    #[test]
+    fn unify_level_with_global_constructor_and_stuck_app() {
+        let mut ctx = setup_ctx();
+        let nat = lookup(&mut ctx, "Nat");
+        let z = lookup(&mut ctx, "Z");
+        let s = lookup(&mut ctx, "S");
+        ctx.load_str("let FType = Fun(Nat, Nat);").unwrap();
+        let f_type = lookup(&mut ctx, "FType");
+
+        let f = ctx.define_neut_fresh(f_type);
+        let y = ctx.define_neut_fresh(nat.clone());
+        let x_lvl = ctx.current_level();
+        let x = ctx.define_neut_fresh(nat.clone());
+        let nat_t = Type::new(nat.clone(), UniId::ZERO);
+
+        // x = Z and Z = x both solve x
+        ctx.with_refinement(|ctx| {
+            let res = unify(ctx, eq_queue(x.clone(), z.clone(), nat_t.clone()), empty_span()).unwrap();
+            assert!(matches!(res, UnifyResult::Success));
+            assert!(ctx.is_solved(x_lvl));
+        });
+        ctx.with_refinement(|ctx| {
+            let res = unify(ctx, eq_queue(z.clone(), x.clone(), nat_t.clone()), empty_span()).unwrap();
+            assert!(matches!(res, UnifyResult::Success));
+            assert!(ctx.is_solved(x_lvl));
+        });
+
+        // Rigid constructor cycle x = S(x) -> Impossible (both orientations)
+        let sx = s.elim_app(vec![x.clone()]);
+        ctx.with_refinement(|ctx| {
+            let res = unify(ctx, eq_queue(x.clone(), sx.clone(), nat_t.clone()), empty_span()).unwrap();
+            assert!(matches!(res, UnifyResult::Impossible));
+        });
+        ctx.with_refinement(|ctx| {
+            let res = unify(ctx, eq_queue(sx.clone(), x.clone(), nat_t.clone()), empty_span()).unwrap();
+            assert!(matches!(res, UnifyResult::Impossible));
+        });
+
+        // Stuck occurrence under constructor x = S(f(x)) -> CannotUnify
+        let sfx = s.elim_app(vec![f.elim_app(vec![x.clone()])]);
+        ctx.with_refinement(|ctx| {
+            let err = unify(ctx, eq_queue(x.clone(), sfx, nat_t.clone()), empty_span())
+                .err()
+                .expect("expected CannotUnify");
+            assert!(matches!(err, LofyError::Type(TypeError::CannotUnify { .. })));
+        });
+
+        // Stuck app without occurs x = f(y) -> solves x
+        let fy = f.elim_app(vec![y]);
+        ctx.with_refinement(|ctx| {
+            let res = unify(ctx, eq_queue(x.clone(), fy, nat_t.clone()), empty_span()).unwrap();
+            assert!(matches!(res, UnifyResult::Success));
+            assert!(ctx.is_solved(x_lvl));
+        });
+
+        // Stuck app with occurs x = f(x) -> CannotUnify
+        let fx = f.elim_app(vec![x.clone()]);
+        ctx.with_refinement(|ctx| {
+            let err = unify(ctx, eq_queue(x.clone(), fx, nat_t.clone()), empty_span())
+                .err()
+                .expect("expected CannotUnify");
+            assert!(matches!(err, LofyError::Type(TypeError::CannotUnify { .. })));
+        });
+    }
+
+    #[test]
+    fn unify_globals_and_constructor_apps() {
+        let mut ctx = setup_ctx();
+        let nat = lookup(&mut ctx, "Nat");
+        let bool_ty = lookup(&mut ctx, "Bool");
+        let two_ty = lookup(&mut ctx, "Two");
+        let z = lookup(&mut ctx, "Z");
+        let s = lookup(&mut ctx, "S");
+        let t_val = lookup(&mut ctx, "true");
+        let f_val = lookup(&mut ctx, "false");
+        let c1 = lookup(&mut ctx, "c1");
+        let c2 = lookup(&mut ctx, "c2");
+        ctx.load_str("let FType = Fun(Nat, Nat);").unwrap();
+        let f_type = lookup(&mut ctx, "FType");
+        let fun_neut = ctx.define_neut_fresh(f_type);
+        let x_lvl = ctx.current_level();
+        let x = ctx.define_neut_fresh(nat.clone());
+
+        let nat_t = Type::new(nat.clone(), UniId::ZERO);
+
+        // Global == Global vs Global != Global
+        assert!(matches!(
+            unify(&mut ctx, eq_queue(z.clone(), z.clone(), nat_t.clone()), empty_span()).unwrap(),
+            UnifyResult::Success
+        ));
+        assert!(matches!(
+            unify(&mut ctx, eq_queue(t_val, f_val, Type::new(bool_ty, UniId::ZERO)), empty_span()).unwrap(),
+            UnifyResult::Impossible
+        ));
+
+        // Global vs ConstructorApp (Z = S(x)) -> Impossible; Global vs StuckApp (Z = f(x)) -> CannotUnify
+        let sx = s.elim_app(vec![x.clone()]);
+        assert!(matches!(
+            unify(&mut ctx, eq_queue(z.clone(), sx.clone(), nat_t.clone()), empty_span()).unwrap(),
+            UnifyResult::Impossible
+        ));
+        let fx = fun_neut.elim_app(vec![x.clone()]);
+        let err = unify(&mut ctx, eq_queue(z.clone(), fx, nat_t.clone()), empty_span())
+            .err()
+            .expect("expected CannotUnify");
+        assert!(matches!(err, LofyError::Type(TypeError::CannotUnify { .. })));
+
+        // Same constructor app decomposes: S(x) = S(Z) solves x to Z
+        let sz = s.elim_app(vec![z.clone()]);
+        ctx.with_refinement(|ctx| {
+            let res = unify(ctx, eq_queue(sx, sz, nat_t.clone()), empty_span()).unwrap();
+            assert!(matches!(res, UnifyResult::Success));
+            assert!(ctx.is_solved(x_lvl));
+            assert_eq!(ctx.def(ctx.current_level() - x_lvl - 1), z);
+        });
+
+        // Different constructor apps: c1(Z) = c2(Z) -> Impossible
+        let c1z = c1.elim_app(vec![z.clone()]);
+        let c2z = c2.elim_app(vec![z]);
+        assert!(matches!(
+            unify(&mut ctx, eq_queue(c1z, c2z, Type::new(two_ty, UniId::ZERO)), empty_span()).unwrap(),
+            UnifyResult::Impossible
+        ));
+    }
+
+    #[test]
+    fn unify_universes_disjoint_kinds_and_not_implemented() {
+        let mut ctx = setup_ctx();
+        ctx.load_str(
+            "
+            let FnNN = Fun(Nat, Nat);
+            let FnBB = Fun(Bool, Bool);
+            let lam1 = |x: Nat| -> Nat { x };
+            let lam2 = |x: Nat| -> Nat { S(x) };
+            ",
+        )
+        .unwrap();
+
+        let nat = lookup(&mut ctx, "Nat");
+        let s = lookup(&mut ctx, "S");
+        let fn_nn = lookup(&mut ctx, "FnNN");
+        let fn_bb = lookup(&mut ctx, "FnBB");
+        let lam1 = lookup(&mut ctx, "lam1");
+        let lam2 = lookup(&mut ctx, "lam2");
+        let u0 = Val::universe(UniId::ZERO);
+        let u1 = Val::universe(UniId::ONE);
+        let u2_t = Type::new(Val::universe(UniId::new(2)), UniId::new(3));
+
+        // Universes
+        assert!(matches!(
+            unify(&mut ctx, eq_queue(u0.clone(), u0.clone(), u2_t.clone()), empty_span()).unwrap(),
+            UnifyResult::Success
+        ));
+        assert!(matches!(
+            unify(&mut ctx, eq_queue(u0.clone(), u1.clone(), u2_t.clone()), empty_span()).unwrap(),
+            UnifyResult::Impossible
+        ));
+
+        // Disjoint value kinds
+        assert!(matches!(
+            unify(&mut ctx, eq_queue(u0.clone(), fn_nn.clone(), u2_t.clone()), empty_span()).unwrap(),
+            UnifyResult::Impossible
+        ));
+        assert!(matches!(
+            unify(&mut ctx, eq_queue(nat.clone(), u0, u2_t.clone()), empty_span()).unwrap(),
+            UnifyResult::Impossible
+        ));
+        assert!(matches!(
+            unify(&mut ctx, eq_queue(nat, fn_nn.clone(), u2_t.clone()), empty_span()).unwrap(),
+            UnifyResult::Impossible
+        ));
+
+        // UnifyNotImplemented: PiType=PiType, Lambda=Lambda, Global=Lambda
+        let err = unify(&mut ctx, eq_queue(fn_nn.clone(), fn_bb, u2_t), empty_span())
+            .err()
+            .expect("expected UnifyNotImplemented for PiTypes");
+        assert!(matches!(err, LofyError::Type(TypeError::UnifyNotImplemented { .. })));
+
+        let fn_t = Type::new(fn_nn, UniId::ZERO);
+        let err = unify(&mut ctx, eq_queue(lam1.clone(), lam2, fn_t.clone()), empty_span())
+            .err()
+            .expect("expected UnifyNotImplemented for Lambdas");
+        assert!(matches!(err, LofyError::Type(TypeError::UnifyNotImplemented { .. })));
+
+        let err = unify(&mut ctx, eq_queue(s, lam1, fn_t), empty_span())
+            .err()
+            .expect("expected UnifyNotImplemented for Global vs Lambda");
+        assert!(matches!(err, LofyError::Type(TypeError::UnifyNotImplemented { .. })));
+    }
+}

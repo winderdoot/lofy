@@ -311,4 +311,172 @@ mod tests {
                 if matches!(errs.as_slice(), [LofyError::Semantic(SemanticError::GlobalShadowing { symbol, .. })] if symbol == "Nat")
         ));
     }
+
+    #[test]
+    fn read_back_neut_translates_level_global_and_rec_fun_at_nested_depths() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            fun id_rec(n: Nat) -> Nat { match n { Z => Z, S(k) => S(id_rec(k)) } }
+            ",
+        )
+        .unwrap();
+
+        let nat_sym = ctx.interner.get_or_intern("Nat");
+        let id_rec_sym = ctx.interner.get_or_intern("id_rec");
+        let nat_glob = ctx.globals.sym_to_global[&nat_sym];
+        let nat_val = ctx.def(ctx.sym_to_ind(nat_sym).unwrap());
+        let id_rec_val = ctx.def(ctx.sym_to_ind(id_rec_sym).unwrap());
+        let ValKind::RecLambda { rec, .. } = id_rec_val.as_ref() else {
+            panic!("Expected RecLambda for id_rec");
+        };
+
+        let lvl = ctx.current_level();
+        ctx.define_neut_fresh(nat_val.clone());
+
+        assert_eq!(Neut::level(lvl).read_back(&mut ctx), Expr::Ind(0));
+        assert_eq!(
+            Neut::global(nat_glob).read_back(&mut ctx),
+            Expr::Ind(ctx.global_to_ind(nat_glob).unwrap())
+        );
+        assert_eq!(
+            Neut::rec_fun(rec.clone()).read_back(&mut ctx),
+            Expr::Ind(ctx.current_level() - rec.def_level - 1)
+        );
+
+        ctx.with_scope(|ctx| {
+            ctx.define_neut_fresh(nat_val.clone());
+            // Outer level shifts by +1 in the nested scope
+            assert_eq!(Neut::level(lvl).read_back(ctx), Expr::Ind(1));
+            assert_eq!(
+                Neut::rec_fun(rec.clone()).read_back(ctx),
+                Expr::Ind(ctx.current_level() - rec.def_level - 1)
+            );
+        });
+    }
+
+    #[test]
+    fn read_back_eta_curries_multi_arg_lambda_and_expands_neutral_fun() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            let fst_nat = |x: Nat, y: Nat| -> Nat { x };
+            ",
+        )
+        .unwrap();
+
+        let fst_sym = ctx.interner.get_or_intern("fst_nat");
+        let fst_ind = ctx.sym_to_ind(fst_sym).unwrap();
+        let fst_val = ctx.def(fst_ind);
+        let fst_typ = ctx.typ(fst_ind);
+
+        // Non-eta preserves 2-arg Lambda
+        let normal = read_back_inner(&fst_val, &mut ctx, &fst_typ, false);
+        assert_eq!(
+            normal,
+            Expr::Lambda {
+                num_args: 2,
+                body: Box::new(Expr::Ind(1)),
+            }
+        );
+
+        // Eta curries into nested 1-arg Lambdas
+        let eta = read_back_inner(&fst_val, &mut ctx, &fst_typ, true);
+        assert_eq!(
+            eta,
+            Expr::Lambda {
+                num_args: 1,
+                body: Box::new(Expr::Lambda {
+                    num_args: 1,
+                    body: Box::new(Expr::Ind(1)),
+                }),
+            }
+        );
+
+        // Neutral function `S : Fun(Nat, Nat)`: normal stays Ind, eta expands to |@0| { S(@0) }
+        let s_sym = ctx.interner.get_or_intern("S");
+        let s_ind = ctx.sym_to_ind(s_sym).unwrap();
+        let s_val = ctx.def(s_ind);
+        let s_typ = ctx.typ(s_ind);
+        assert_eq!(read_back_inner(&s_val, &mut ctx, &s_typ, false), Expr::Ind(s_ind));
+        assert_eq!(
+            read_back_inner(&s_val, &mut ctx, &s_typ, true),
+            Expr::Lambda {
+                num_args: 1,
+                body: Box::new(Expr::App {
+                    exp: Box::new(Expr::Ind(s_ind + 1)),
+                    args: vec![Expr::Ind(0)],
+                }),
+            }
+        );
+    }
+
+    #[test]
+    fn read_back_rec_lambda_unapplied_vs_partially_applied() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            fun add(n: Nat, m: Nat) -> Nat {
+                match n { Z => m, S(k) => S(add(k, m)) }
+            }
+            let add_one = add(S(Z));
+            ",
+        )
+        .unwrap();
+
+        let add_sym = ctx.interner.get_or_intern("add");
+        let add_ind = ctx.sym_to_ind(add_sym).unwrap();
+        let add_val = ctx.def(add_ind);
+        let add_typ = ctx.typ(add_ind);
+        let add_expr = add_val.read_back(&mut ctx, &add_typ);
+        assert!(matches!(add_expr, Expr::RecLambda { num_args: 2, .. }));
+
+        let add_one_sym = ctx.interner.get_or_intern("add_one");
+        let add_one_ind = ctx.sym_to_ind(add_one_sym).unwrap();
+        let add_one_val = ctx.def(add_one_ind);
+        let add_one_typ = ctx.typ(add_one_ind);
+        let add_one_expr = add_one_val.read_back(&mut ctx, &add_one_typ);
+        assert!(matches!(add_one_expr, Expr::Lambda { num_args: 1, .. }));
+    }
+
+    #[test]
+    fn read_back_branches_preserves_dependent_fields_and_never_branches() {
+        let mut ctx = Ctx::default();
+        ctx.load_str(
+            "
+            data Nat { Z, S(n: Nat) }
+            data Vec(E: Type)[Nat] {
+                vnil -> Vec(E, Z),
+                vcons(E, n: Nat, Vec(E, n)) -> Vec(E, S(n))
+            }
+            fun vhead(E: Type, n: Nat, v: Vec(E, S(n))) -> E {
+                match v {
+                    vnil => never!,
+                    vcons(e, k, vk) => e
+                }
+            }
+            ",
+        )
+        .unwrap();
+
+        let vh_sym = ctx.interner.get_or_intern("vhead");
+        let vh_ind = ctx.sym_to_ind(vh_sym).unwrap();
+        let vh_val = ctx.def(vh_ind);
+        let vh_typ = ctx.typ(vh_ind);
+        let vh_expr = vh_val.read_back(&mut ctx, &vh_typ);
+        let Expr::Lambda { body, .. } = vh_expr else {
+            panic!("Expected Lambda for vhead");
+        };
+        let Expr::Match { branches, .. } = *body else {
+            panic!("Expected Match in vhead body");
+        };
+        assert_eq!(branches.len(), 2);
+        assert!(branches[0].body.is_none());
+        assert_eq!(branches[0].field_types.len(), 0);
+        assert!(branches[1].body.is_some());
+        assert_eq!(branches[1].field_types.len(), 3);
+    }
 }
