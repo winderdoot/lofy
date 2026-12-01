@@ -149,6 +149,21 @@ pub fn program_fails(prog: &str, expected: impl Into<LofyError>) {
     "pair(Nat, |@0| { Vec(Nat, @0) }, 2, vcons(Nat, 1, 1, vcons(Nat, 2, 0, vnil(Nat)))): Pair(Nat, |@0| { Vec(Nat, @0) })"
     ; "checked_pair_returned_from_fun"
 )]
+#[test_case(
+    "(1, true)",
+    "pair(Nat, |@0| { Bool }, 1, true): Pair(Nat, |@0| { Bool })"
+    ; "synth_non_dependent_pair"
+)]
+#[test_case(
+    "(true, vec![1, 2])",
+    "pair(Bool, |@0| { Vec(Nat, 2) }, true, vcons(Nat, 1, 1, vcons(Nat, 2, 0, vnil(Nat)))): Pair(Bool, |@0| { Vec(Nat, 2) })"
+    ; "synth_pair_with_vec"
+)]
+#[test_case(
+    "(1, (true, 2))",
+    "pair(Nat, |@0| { Pair(Bool, |@1| { Nat }) }, 1, pair(Bool, |@0| { Nat }, true, 2)): Pair(Nat, |@0| { Pair(Bool, |@1| { Nat }) })"
+    ; "synth_nested_pair"
+)]
 pub fn pair_program_output_matches(prog: &str, expected: &str) {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/data.lofy").unwrap();
@@ -204,4 +219,26 @@ pub fn pair_program_fails(prog: &str, expected: TypeError) {
         .eval_str(prog)
         .expect_err("Expected pair program to fail");
     assert_error_variant(err, expected);
+}
+
+#[test_case("1 + 2 * 3", "7: Nat" ; "mul_precedence_right")]
+#[test_case("2 * 3 + 1", "7: Nat" ; "mul_precedence_left")]
+#[test_case("(1 + 2) * 3", "9: Nat" ; "parens_override_precedence")]
+#[test_case("1 + 2 + 3", "6: Nat" ; "chained_add")]
+#[test_case("2 * 3 * 4", "24: Nat" ; "chained_mul")]
+#[test_case(
+    "let v: Vec(Nat, 1 + 2) = vec![10, 20, 30]; v",
+    "vcons(Nat, 10, 2, vcons(Nat, 20, 1, vcons(Nat, 30, 0, vnil(Nat)))): Vec(Nat, 3)"
+    ; "add_in_vec_length_type"
+)]
+#[test_case(
+    "let v: Vec(Nat, 2 * 2) = vec![1, 2, 3, 4]; v",
+    "vcons(Nat, 1, 3, vcons(Nat, 2, 2, vcons(Nat, 3, 1, vcons(Nat, 4, 0, vnil(Nat))))): Vec(Nat, 4)"
+    ; "mul_in_vec_length_type"
+)]
+pub fn binop_sugar_output_matches(prog: &str, expected: &str) {
+    let mut ctx = Ctx::default();
+    ctx.load_file("lofy_lib/peano.lofy").unwrap();
+    let outputs = ctx.eval_str(prog).unwrap();
+    assert_eq!(outputs, vec![expected]);
 }

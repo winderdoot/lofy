@@ -2,7 +2,7 @@ mod common;
 
 use common::{assert_error_variant, empty_span};
 use lofyrs::elaborator::context::Ctx;
-use lofyrs::errors::r#type::TypeError;
+use lofyrs::errors::{lofy::LofyError, r#type::TypeError, value::ValueError};
 use test_case::test_case;
 
 fn setup_ctx() -> Ctx {
@@ -68,6 +68,193 @@ fn test_match_eq_nat_is_impossible() {
 
 #[test_case(
     "
+    fun f(n: Nat) -> Nat {
+        match n {
+            Z => 0
+        }
+    }
+    ",
+    TypeError::MissingFamilyConstructor { span: empty_span(), ctr: String::new(), fam: String::new() }
+    ; "missing_nat_constructor"
+)]
+#[test_case(
+    "
+    fun f(b: Bool) -> Nat {
+        match b {
+            true => 1
+        }
+    }
+    ",
+    TypeError::MissingFamilyConstructor { span: empty_span(), ctr: String::new(), fam: String::new() }
+    ; "missing_bool_constructor"
+)]
+#[test_case(
+    "
+    fun f(n: Nat) -> Nat {
+        match n {
+            Z => 0,
+            Z => 1,
+            S(k) => k
+        }
+    }
+    ",
+    TypeError::duplicate_branch(empty_span(), empty_span())
+    ; "duplicate_branch"
+)]
+#[test_case(
+    "
+    fun f(n: Nat) -> Nat {
+        match n {
+            true => 0,
+            S(k) => k
+        }
+    }
+    ",
+    TypeError::ConstructorNotInFamily { span: empty_span(), ctr: String::new(), fam: String::new() }
+    ; "constructor_from_wrong_family"
+)]
+#[test_case(
+    "
+    fun f(n: Nat) -> Nat {
+        match n {
+            Nat => 0,
+            S(k) => k
+        }
+    }
+    ",
+    TypeError::ConstructorNotInFamily { span: empty_span(), ctr: String::new(), fam: String::new() }
+    ; "family_name_used_as_branch_constructor"
+)]
+#[test_case(
+    "
+    data Never {}
+    fun f(e: Never) -> Nat {
+        match e {
+            Z => 0
+        }
+    }
+    ",
+    TypeError::ConstructorNotInFamily { span: empty_span(), ctr: String::new(), fam: String::new() }
+    ; "empty_type_with_bogus_branch"
+)]
+#[test_case(
+    "
+    let not_a_ctor = 0;
+    fun f(n: Nat) -> Nat {
+        match n {
+            not_a_ctor => 0,
+            S(k) => k
+        }
+    }
+    ",
+    TypeError::ExpectedConstructor { span: empty_span(), sym: String::new() }
+    ; "non_constructor_symbol_in_branch"
+)]
+#[test_case(
+    "
+    fun f(n: Nat) -> Nat {
+        match n {
+            Z => 0,
+            S => 1
+        }
+    }
+    ",
+    TypeError::invalid_branch_fields(empty_span(), 0, 0)
+    ; "too_few_fields_in_branch"
+)]
+#[test_case(
+    "
+    fun f(n: Nat) -> Nat {
+        match n {
+            Z => 0,
+            S(a, b) => a
+        }
+    }
+    ",
+    TypeError::invalid_branch_fields(empty_span(), 0, 0)
+    ; "too_many_fields_in_branch"
+)]
+#[test_case(
+    "
+    fun f(n: Nat) -> Nat {
+        match n {
+            Z => 0,
+            S(k: Bool) => 1
+        }
+    }
+    ",
+    TypeError::WrongAnnotation { span: empty_span(), expected: String::new() }
+    ; "wrong_branch_field_annotation"
+)]
+#[test_case(
+    "
+    fun f(n: Nat) -> Nat {
+        match n {
+            Z => never!,
+            S(k) => k
+        }
+    }
+    ",
+    TypeError::MissingBranchBody { span: empty_span(), name: String::new() }
+    ; "never_on_possible_branch"
+)]
+#[test_case(
+    "
+    fun f(n: Nat, v: Vec(Nat, S(n))) -> Nat {
+        match v {
+            vnil => 0,
+            vcons(e, k, vk) => e
+        }
+    }
+    ",
+    TypeError::BranchImpossible { span: empty_span(), name: String::new() }
+    ; "body_on_impossible_branch"
+)]
+#[test_case(
+    "match Z { Z => 0, S(k) => k }",
+    TypeError::missing_type_hint(empty_span())
+    ; "top_level_unannotated_match"
+)]
+#[test_case(
+    "let x = match Z { Z => 0, S(k) => k }; x",
+    TypeError::missing_type_hint(empty_span())
+    ; "let_unannotated_match"
+)]
+#[test_case(
+    "
+    fun f(x: Type) -> Nat {
+        match x {
+            Z => 0
+        }
+    }
+    ",
+    ValueError::ExpectedStr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "match_on_universe_target"
+)]
+#[test_case(
+    "
+    fun f(g: Fun(Nat, Nat)) -> Nat {
+        match g {
+            Z => 0
+        }
+    }
+    ",
+    ValueError::ExpectedStr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "match_on_pi_target"
+)]
+#[test_case(
+    "
+    fun f(A: Type, x: A) -> Nat {
+        match x {
+            Z => 0
+        }
+    }
+    ",
+    ValueError::ExpectedStr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "match_on_type_param_target"
+)]
+#[test_case(
+    "
     data EqNat[Nat, Nat] {
         eq_nat_constr(n: Nat) -> EqNat(n, n)
     }
@@ -104,7 +291,7 @@ fn test_match_eq_nat_is_impossible() {
     TypeError::too_many_arguments(empty_span(), 0)
     ; "rec_fun_too_many_args"
 )]
-fn match_program_fails(program: &str, expected: TypeError) {
+fn match_program_fails(program: &str, expected: impl Into<LofyError>) {
     let mut ctx = Ctx::default();
     ctx.load_file("lofy_lib/peano.lofy").unwrap();
     let err = ctx
@@ -187,5 +374,125 @@ fn test_occurs_in_multi_arg_rec_fun_unify() {
     assert_eq!(
         outputs,
         vec!["vcons(Nat, 10, 1, vcons(Nat, 20, 0, vnil(Nat))): Vec(Nat, 2)"]
+    );
+}
+
+#[test]
+fn test_match_out_of_order_four_constructors() {
+    let mut ctx = Ctx::default();
+    ctx.load_file("lofy_lib/peano.lofy").unwrap();
+    ctx.load_str("
+        data Quad {
+            q0,
+            q1(a: Nat),
+            q2(a: Nat, b: Nat),
+            q3(b: Bool)
+        }
+        fun eval_quad(q: Quad) -> Nat {
+            match q {
+                q2(a, b) => a + b,
+                q0 => 100,
+                q3(b) => match b { false => 20, true => 10 },
+                q1(a) => S(a)
+            }
+        }
+    ").unwrap();
+    let outputs = ctx.eval_str("
+        eval_quad(q0)
+        eval_quad(q1(5))
+        eval_quad(q2(3, 4))
+        eval_quad(q3(true))
+        eval_quad(q3(false))
+    ").unwrap();
+    assert_eq!(
+        outputs,
+        vec!["100: Nat", "6: Nat", "7: Nat", "10: Nat", "20: Nat"]
+    );
+}
+
+#[test]
+fn test_match_empty_type() {
+    let mut ctx = setup_ctx();
+    ctx.load_str("
+        data Never {}
+        fun absurd(T: Type, e: Never) -> T {
+            match e {}
+        }
+    ").unwrap();
+}
+
+#[test]
+fn test_match_universe_and_disjoint_kind_unification() {
+    let mut ctx = setup_ctx();
+    ctx.load_str("
+        data EqT[Type(2), Type(2)] {
+            refl_t(A: Type(2)) -> EqT(A, A)
+        }
+        fun uni_ne(p: EqT(Type, Type(1))) -> Bool {
+            match p { refl_t(A) => never! }
+        }
+        fun disjoint_uni_pi(p: EqT(Type, Fun(Nat, Nat))) -> Bool {
+            match p { refl_t(A) => never! }
+        }
+        fun disjoint_data_pi(p: EqT(Nat, Fun(Nat, Nat))) -> Bool {
+            match p { refl_t(A) => never! }
+        }
+        fun disjoint_data_uni(p: EqT(Nat, Type)) -> Bool {
+            match p { refl_t(A) => never! }
+        }
+    ").unwrap();
+}
+
+#[test]
+fn test_match_dependent_constructor_injectivity() {
+    let mut ctx = setup_ctx();
+    ctx.load_file("lofy_lib/eq.lofy").unwrap();
+    ctx.load_str("
+        fun vec_inj_head(
+            n: Nat, x: Nat, y: Nat,
+            xs: Vec(Nat, n), ys: Vec(Nat, n),
+            e: Eq(Vec(Nat, S(n)), vcons(Nat, x, n, xs), vcons(Nat, y, n, ys))
+        ) -> Eq(Nat, x, y) {
+            match e {
+                same(v) => same(Nat, x)
+            }
+        }
+        fun vec_inj_tail(
+            n: Nat, x: Nat, y: Nat,
+            xs: Vec(Nat, n), ys: Vec(Nat, n),
+            e: Eq(Vec(Nat, S(n)), vcons(Nat, x, n, xs), vcons(Nat, y, n, ys))
+        ) -> Eq(Vec(Nat, n), xs, ys) {
+            match e {
+                same(v) => same(Vec(Nat, n), xs)
+            }
+        }
+        let NatVecFamily = |k: Nat| { Vec(Nat, k) };
+        fun pair_inj_fst(
+            n: Nat, m: Nat,
+            v: Vec(Nat, n), w: Vec(Nat, m),
+            e: Eq(
+                Pair(Nat, NatVecFamily),
+                pair(Nat, NatVecFamily, n, v),
+                pair(Nat, NatVecFamily, m, w)
+            )
+        ) -> Eq(Nat, n, m) {
+            match e {
+                same(p) => same(Nat, n)
+            }
+        }
+    ").unwrap();
+
+    let outputs = ctx.eval_str("
+        vec_inj_head(1, 5, 5, vec![1], vec![1], same(Vec(Nat, 2), vec![5, 1]))
+        vec_inj_tail(1, 5, 5, vec![1], vec![1], same(Vec(Nat, 2), vec![5, 1]))
+        pair_inj_fst(1, 1, vec![9], vec![9], same(Pair(Nat, NatVecFamily), pair(Nat, NatVecFamily, 1, vec![9])))
+    ").unwrap();
+    assert_eq!(
+        outputs,
+        vec![
+            "same(Nat, 5): Eq(Nat, 5, 5)",
+            "same(Vec(Nat, 1), vcons(Nat, 1, 0, vnil(Nat))): Eq(Vec(Nat, 1), vcons(Nat, 1, 0, vnil(Nat)), vcons(Nat, 1, 0, vnil(Nat)))",
+            "same(Nat, 1): Eq(Nat, 1, 1)",
+        ]
     );
 }

@@ -1,5 +1,6 @@
+use crate::common::{assert_error_variant, empty_span};
+use lofyrs::{elaborator::context::Ctx, errors::r#type::TypeError};
 use test_case::test_case;
-use lofyrs::elaborator::context::Ctx;
 
 fn eval_vec(prog: &str) -> String {
     let mut ctx = Ctx::default();
@@ -77,4 +78,66 @@ fn test_vrepeat(prog: &str, expected: &str) {
 #[test_case("vfold(Nat, 3, vec![2, 3, 4], mul, 1)", "24: Nat" ; "prod_2_3_4")]
 fn test_vfold(prog: &str, expected: &str) {
     assert_eq!(eval_vec(prog), expected);
+}
+
+#[test_case("eq_vec_nat(0, vnil(Nat), vnil(Nat))", "true: Bool" ; "both_empty")]
+#[test_case("eq_vec_nat(3, vec![1, 2, 3], vec![1, 2, 3])", "true: Bool" ; "equal_non_empty")]
+#[test_case("eq_vec_nat(3, vec![1, 2, 3], vec![1, 4, 3])", "false: Bool" ; "different_middle")]
+#[test_case("eq_vec_nat(2, vec![1, 2], vec![2, 2])", "false: Bool" ; "different_head")]
+fn test_eq_vec_nat(prog: &str, expected: &str) {
+    assert_eq!(eval_vec(prog), expected);
+}
+
+#[test_case("vsnoc(Nat, 0, vnil(Nat), 5)", "vcons(Nat, 5, 0, vnil(Nat)): Vec(Nat, 1)" ; "into_empty")]
+#[test_case("vsnoc(Nat, 2, vec![1, 2], 3)", "vcons(Nat, 1, 2, vcons(Nat, 2, 1, vcons(Nat, 3, 0, vnil(Nat)))): Vec(Nat, 3)" ; "into_len_2")]
+fn test_vsnoc(prog: &str, expected: &str) {
+    assert_eq!(eval_vec(prog), expected);
+}
+
+#[test_case("vrev(Nat, 0, vnil(Nat))", "vnil(Nat): Vec(Nat, 0)" ; "empty")]
+#[test_case("vrev(Nat, 1, vec![7])", "vcons(Nat, 7, 0, vnil(Nat)): Vec(Nat, 1)" ; "single")]
+#[test_case("vrev(Nat, 3, vec![1, 2, 3])", "vcons(Nat, 3, 2, vcons(Nat, 2, 1, vcons(Nat, 1, 0, vnil(Nat)))): Vec(Nat, 3)" ; "three_elems")]
+fn test_vrev(prog: &str, expected: &str) {
+    assert_eq!(eval_vec(prog), expected);
+}
+
+#[test_case("vtake(Nat, 0, 2, vec![10, 20])", "vnil(Nat): Vec(Nat, 0)" ; "take_zero")]
+#[test_case("vtake(Nat, 2, 1, vec![10, 20, 30])", "vcons(Nat, 10, 1, vcons(Nat, 20, 0, vnil(Nat))): Vec(Nat, 2)" ; "take_prefix")]
+#[test_case("vtake(Nat, 2, 0, vec![10, 20])", "vcons(Nat, 10, 1, vcons(Nat, 20, 0, vnil(Nat))): Vec(Nat, 2)" ; "take_all")]
+fn test_vtake(prog: &str, expected: &str) {
+    assert_eq!(eval_vec(prog), expected);
+}
+
+#[test_case(
+    "vhead(Nat, 0, vnil(Nat))",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "vhead_empty_rejected"
+)]
+#[test_case(
+    "vtail(Nat, 0, vnil(Nat))",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "vtail_empty_rejected"
+)]
+#[test_case(
+    "vlast(Nat, 0, vnil(Nat))",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "vlast_empty_rejected"
+)]
+#[test_case(
+    "vinit(Nat, 0, vnil(Nat))",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "vinit_empty_rejected"
+)]
+#[test_case(
+    "vzip(Nat, Bool, 2, vec![1, 2], vec![true])",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "vzip_length_mismatch_rejected"
+)]
+fn vec_lib_fails(prog: &str, expected: TypeError) {
+    let mut ctx = Ctx::default();
+    ctx.load_file("lofy_lib/vec.lofy").unwrap();
+    let err = ctx
+        .eval_str(prog)
+        .expect_err("Expected vec library call to fail");
+    assert_error_variant(err, expected);
 }
