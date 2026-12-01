@@ -64,7 +64,7 @@ pub struct Ctx {
     used_fresh: usize,
     /// A vector of scopes. Each scope is a map: Symbol -> SymInfo
     maps: Vec<HashMap<Symbol, SymInfo>>,
-    builtin_to_sym: HashMap<LofyBuiltin, Symbol>,
+    pub builtin_to_sym: HashMap<LofyBuiltin, Symbol>,
     /// Stored information about global symbols
     pub globals: Globals,
     /// Interner
