@@ -1,7 +1,9 @@
-use std::assert_matches;
+mod common;
 
+use common::{assert_error_variant, empty_span};
 use lofyrs::elaborator::context::Ctx;
-use lofyrs::errors::{lofy::LofyError, r#type::TypeError};
+use lofyrs::errors::r#type::TypeError;
+use test_case::test_case;
 
 fn setup_ctx() -> Ctx {
     let mut ctx = Ctx::default();
@@ -49,22 +51,6 @@ fn test_match_bare_constructor_with_indices() {
 }
 
 #[test]
-fn test_match_stuck_occurs_under_constructor_errors() {
-    let mut ctx = setup_ctx();
-    let program = "
-    data EqNat[Nat, Nat] {
-        eq_nat(n: Nat) -> EqNat(n, n)
-    }
-    fun bad(f: Fun(Nat, Nat), n: Nat, p: EqNat(n, S(f(n)))) -> Bool {
-        match p {
-            eq_nat(k) => never!
-        }
-    }
-    ";
-    assert!(ctx.load_str(program).is_err());
-}
-
-#[test]
 fn test_match_eq_nat_is_impossible() {
     let mut ctx = setup_ctx();
     let program = "
@@ -80,11 +66,22 @@ fn test_match_eq_nat_is_impossible() {
     assert!(ctx.load_str(program).is_ok());
 }
 
-#[test]
-fn test_match_stuck_rec_fun_cannot_unify() {
-    let mut ctx = Ctx::default();
-    ctx.load_file("lofy_lib/peano.lofy").unwrap();
-    let program = "
+#[test_case(
+    "
+    data EqNat[Nat, Nat] {
+        eq_nat_constr(n: Nat) -> EqNat(n, n)
+    }
+    fun bad(f: Fun(Nat, Nat), n: Nat, p: EqNat(n, S(f(n)))) -> Bool {
+        match p {
+            eq_nat_constr(k) => never!
+        }
+    }
+    ",
+    TypeError::CannotUnify { span: empty_span(), lhs: String::new(), rhs: String::new() }
+    ; "stuck_occurs_under_constructor"
+)]
+#[test_case(
+    "
     data EqNat[Nat, Nat] {
         eq_nat_constr(n: Nat) -> EqNat(n, n)
     }
@@ -93,25 +90,27 @@ fn test_match_stuck_rec_fun_cannot_unify() {
             eq_nat_constr(k) => never!
         }
     }
-    ";
-    let res = ctx.load_str(program);
-    let Err(LofyError::Many(errs)) = res else {
-        panic!();
-    };
-    assert_eq!(errs.len(), 1);
-    assert_matches!(&errs[0], LofyError::Type(TypeError::CannotUnify { .. }));
-}
-
-#[test]
-fn test_rec_fun_too_many_args_error() {
-    let mut ctx = setup_ctx();
-    let program = "
+    ",
+    TypeError::CannotUnify { span: empty_span(), lhs: String::new(), rhs: String::new() }
+    ; "stuck_rec_fun_cannot_unify"
+)]
+#[test_case(
+    "
     fun f(n: Nat) -> Fun(Nat, Nat) {
         |m: Nat| { n }
     }
     f(Z, Z)
-    ";
-    assert!(ctx.eval_str(program).is_err());
+    ",
+    TypeError::too_many_arguments(empty_span(), 0)
+    ; "rec_fun_too_many_args"
+)]
+fn match_program_fails(program: &str, expected: TypeError) {
+    let mut ctx = Ctx::default();
+    ctx.load_file("lofy_lib/peano.lofy").unwrap();
+    let err = ctx
+        .eval_str(program)
+        .expect_err("Expected program to fail");
+    assert_error_variant(err, expected);
 }
 
 #[test]
