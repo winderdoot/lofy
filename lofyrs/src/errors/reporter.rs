@@ -107,7 +107,8 @@ fn get_spans_from_semantic(err: &SemanticError) -> Option<Vec<SimpleSpan>> {
 
 fn get_span_from_type(err: &TypeError) -> Vec<SimpleSpan> {
     match err {
-        TypeError::ExpectedExpr { span, .. }
+        TypeError::DoEscape { span, .. }
+        | TypeError::ExpectedExpr { span, .. }
         | TypeError::DataConstructorReturnTypeMissing { span, .. }
         | TypeError::ExpectedType { span, .. }
         | TypeError::TooManyArguments { span, .. }

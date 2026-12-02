@@ -8,7 +8,6 @@ use crate::elaborator::data_types::{Constructor, Family};
 use crate::elaborator::evaluation::eval::{Elim, Eval};
 use crate::elaborator::evaluation::neut::NeutKind;
 use crate::elaborator::evaluation::value::{Val, ValKind};
-use crate::elaborator::io::io_handler::IoHandler;
 use crate::elaborator::positivity::check_family_positivity;
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
@@ -177,7 +176,7 @@ impl Ctx {
             })
             .filter(|x| {
                 if let Ok(string) = x 
-                && string == "" {
+                && string.is_empty() {
                     false
                 } else {
                     true
@@ -294,10 +293,12 @@ impl Ctx {
                 let unit_ind = self.sym_to_ind(self.builtin_to_sym[&LofyBuiltin::UnitConstructor]).unwrap();
                 return Ok(self.def(unit_ind))
             } else if g == &read {
+                let read_typ = args[0].inner.clone();
                 let none_val = self.def(self.sym_to_ind(self.builtin_to_sym(&LofyBuiltin::NoneConstructor)).unwrap());
-                let none = none_val.elim_app(vec![args[0].inner.clone()]);
+                let none = none_val.elim_app(vec![read_typ.clone()]);
 
-                let Some(line) = self.io_handler.read_line() else {
+                let stringified_typ = read_typ.read_back_type(self).to_string(self);
+                let Some(line) = self.io_handler.read_line(&format!("{}>> ", stringified_typ)) else {
                     return Ok(none)
                 };
                 let Ok(ast) = RawAst::from_source(&line, self) else {
@@ -311,7 +312,9 @@ impl Ctx {
                 let RawItem::Expr(raw_expr) = ast.items[0].inner.clone() else {
                     return Ok(none)
                 };
-                let checked = self.check(&Spanned { inner: raw_expr, span }, &args[0].inner)?;
+                let Ok(checked) = self.check(&Spanned { inner: raw_expr, span }, &args[0].inner) else {
+                    return Ok(none)
+                };
                 let res_val = checked.eval(self.as_env());
                 let some_val = self.def(self.sym_to_ind(self.builtin_to_sym(&LofyBuiltin::SomeConstructor)).unwrap());
                 return Ok(some_val.elim_app(vec![args[0].inner.clone(), res_val]))
@@ -322,7 +325,7 @@ impl Ctx {
         }
     }
 
-    fn extract_io_type(&self, typ: &Val) -> Option<Val> {
+    pub fn extract_io_type(&self, typ: &Val) -> Option<Val> {
         if let ValKind::Neut { neut, .. } = typ.as_ref()
         && let NeutKind::App { fun, args } = neut.as_ref()
         && let NeutKind::Global(g) = fun.as_ref() {
