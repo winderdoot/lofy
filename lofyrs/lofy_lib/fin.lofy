@@ -1,4 +1,5 @@
 import "vec.lofy";
+import "lt.lofy";
 
 // Finite natural number. Fin(n) has n values.
 data Fin[Nat] {
@@ -53,4 +54,32 @@ fun vat(E: Type, n: Nat, v: Vec(E, n), i: Fin(n)) -> E {
 
 // Todo: nat_to_fin -> Option, fin_to_nat -> Nat, nat_to_fin(Lt(n, S(m))) -> Fin(m)
 
-// Then proove the pigeonhole principle
+// Tries to create a Fin(f) out of n
+fun nat_to_fin_opt(n: Nat, i: Nat) -> Option(Fin(i)) {
+    match i {
+        // Fin(0) doesn't exist
+        Z => none(Fin(i)),
+        S(ki) => match n {
+            // Base case - create a zero
+            Z => some(Fin(i), FZ(ki)),
+            S(k) => match nat_to_fin_opt(k, ki) {
+                none => none(Fin(i)),
+                some(inner) => some(Fin(i), FS(ki, inner))
+            }
+        }
+    }
+}
+
+fun fin_to_nat(n: Nat, i: Fin(n)) -> Nat {
+    match i {
+        FZ(ni) => Z,
+        FS(ni, ik) => S(fin_to_nat(ni, ik))
+    }
+}
+
+fun nat_to_fin(n: Nat, m: Nat, p: Lt(n, m)) -> Fin(m) {
+    match p {
+        lt_z(rhs) => FZ(rhs),
+        lt_s(lhs, rhs, ind) => FS(rhs, nat_to_fin(lhs, rhs, ind))
+    }
+}

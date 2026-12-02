@@ -2,13 +2,12 @@ import "eq.lofy";
 import "never.lofy";
 import "pair.lofy";
 import "fin.lofy";
-
-// TODO
-data Lt[Nat, Nat] {}
+import "lt.lofy";
 
 let And = |A: Type, B: Type| { NPair(A, B) };
 let Not = |A: Type| { Fun(A, Never) };
 
+// Formulation
 let PigeonHole = Fun(
     n: Nat, m: Nat,
     Lt(n, m),
@@ -31,3 +30,60 @@ let PigeonHole = Fun(
         }
     )
 );
+
+//n=0,m=S(m'),i=FZ(0)
+
+fun ph_j_lambda(n: Nat, m: Nat, f: Fun(Fin(m), Fin(n)), i: Fin(m)) -> Fun(Fin(m), Type) {
+    |j: Fin(m)| { 
+        And(
+            Not(Eq(Fin(m), i, j)),
+            Eq(Fin(n), f(i), f(j))
+        )
+    }
+}
+fun ph_i_lambda(n: Nat, m: Nat, f: Fun(Fin(m), Fin(n))) -> Fun(Fin(m), Type) {
+    |i: Fin(m)| {
+        Pair(Fin(m), ph_j_lambda(n, m, f, i))
+    }
+}
+
+// S(km) => match km {
+//             Z => pair(
+//                 Fin(1), // X
+//                 ph_i_lambda(0, 1, f), // f: Fun(X, Y)
+//                 FZ(0) // x: X,
+//                 pair( // y: f(x)
+//                     Fin(S(m))
+//                 )
+//             )
+//         }
+
+fun pigeon_zero_case(
+    m: Nat, f: Fun(Fin(S(m)), Fin(0))
+) -> Pair(Fin(S(m)), ph_i_lambda(0, S(m), f)) {
+    match f(FZ(m)) {
+        FZ(k) => never!,    // S(k) == 0
+        FS(k, ik) => never! // S(k) == 0
+    }
+}
+
+// fun transform(n: Nat, m: Nat, f: Fin(Fin(S(m)), Fin(S(n)))) -> Fun
+
+fun pigeon_hole(
+    n: Nat, m: Nat, lt: Lt(n, m),
+    f: Fun(Fin(m), Fin(n))
+) -> Pair(Fin(m), ph_i_lambda(n, m, f)) {
+    match lt {
+        lt_z(rhs) => pigeon_zero_case(rhs, f),
+        lt_s(lhs, rhs, ind) => {
+            // let f_pred = 
+            let inner = pigeon_hole(lhs, rhs, ind, f);
+            
+        }
+    }
+    // pair(
+    //     Fin(m),
+    //     i_lambda,
+    //     // Tutaj wskazać i: Fin(m)
+    // )
+}

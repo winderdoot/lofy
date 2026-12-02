@@ -1,0 +1,9 @@
+import "peano.lofy";
+
+// n < m
+data Lt[Nat, Nat] {
+    lt_z(m: Nat) -> Lt(Z, S(m)),
+    lt_s(n: Nat, m: Nat, Lt(n, m)) -> Lt(S(n), S(m))
+}
+
+// TODO: Lemmas?
