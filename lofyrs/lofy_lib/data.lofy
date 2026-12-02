@@ -29,11 +29,11 @@ data Option(A: Type) {
 }
 
 data IO[Type] {
-    // Pure computation with no side effect ('return' in Haskell)
+    // Pure computation with no side effect
     pure(A: Type, val: A) -> IO(A),
-    // Chains two computations ('>>=' in Haskell)
+    // Chains two computations
     bind(A: Type, B: Type, act: IO(A), cont: Fun(A, IO(B))) -> IO(B),
-    // Printing returns no value and only cares about the side effect
+    // Printing returns no value
     print(T: Type, val: T) -> IO(Unit),
     // Reading could fail to convert a string to 'T'. Then it returns 'none'
     read(T: Type) -> IO(Option(T))

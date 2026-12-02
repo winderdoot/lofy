@@ -7,7 +7,7 @@ use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::data_types::{Constructor, Family};
 use crate::elaborator::evaluation::eval::{Elim, Eval};
 use crate::elaborator::evaluation::neut::NeutKind;
-use crate::elaborator::evaluation::value::{Val, ValKind, ValMaker};
+use crate::elaborator::evaluation::value::{Val, ValKind};
 use crate::elaborator::io::io_handler::IoHandler;
 use crate::elaborator::positivity::check_family_positivity;
 use crate::elaborator::read_back::ReadBackType;
@@ -147,18 +147,40 @@ impl Ctx {
 
                 match self.synth(&cloned) {
                     Ok(Typed { typ, inner: exp }) => {
-
                         let typ_val = typ.eval(self.as_env());
-                        let typ_out = typ_val.read_back_type(self);
                         let exp_val = exp.eval(self.as_env());
-                        let exp_out = exp_val.read_back(self, &typ_val);
+                        let typ_out;
+                        let exp_out;
                         
-
+                        if let Some(io_type) = self.extract_io_type(&typ_val) {
+                            let res_val = self.exec_io(&exp_val)?;
+                            let g_unit = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::UnitFamily]];
+                            if let ValKind::Neut { neut, .. } = io_type.as_ref()
+                            && let NeutKind::Global(g) = neut.as_ref()
+                            && g == &g_unit 
+                            { 
+                                return Ok("".to_string()); 
+                            } else {
+                                exp_out = res_val.read_back(self, &io_type);
+                                typ_out = io_type.read_back_type(self);
+                            }
+                        } else {
+                            typ_out = typ_val.read_back_type(self);
+                            exp_out = exp_val.read_back(self, &typ_val);
+                        }
 
                         let output_str = format!("{}: {}", exp_out.to_string(self), typ_out.to_string(self));
                         Ok(output_str)
                     },
                     Err(err) => Err(err),
+                }
+            })
+            .filter(|x| {
+                if let Ok(string) = x 
+                && string == "" {
+                    false
+                } else {
+                    true
                 }
             })
             .partition(|r| r.is_ok());
@@ -251,12 +273,13 @@ impl Ctx {
         self.eval_program(ast)
     }
 
-    fn exec_io(&mut self, mut val: Val, io_handler: &mut impl IoHandler) -> Result<Val, LofyError> {
+    fn exec_io(&mut self, val: &Val) -> Result<Val, LofyError> {
         let bind = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::IoBind]];
         let pure = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::IoPure]];
         let print = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::IoPrint]];
         let read = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::IoRead]];
-
+        
+        let mut val = val.clone();
         loop {
             let ValKind::Neut { neut, .. } = val.as_ref() else { panic!() };
             let NeutKind::App { fun, args } = neut.as_ref() else { panic!() };
@@ -267,30 +290,34 @@ impl Ctx {
                 let stringified = args[1].inner.clone()
                     .read_back(self, &args[0].inner)
                     .to_string(self);
-                io_handler.write_line(&stringified);
+                self.io_handler.write_line(&stringified);
                 let unit_ind = self.sym_to_ind(self.builtin_to_sym[&LofyBuiltin::UnitConstructor]).unwrap();
                 return Ok(self.def(unit_ind))
             } else if g == &read {
-                
+                let none_val = self.def(self.sym_to_ind(self.builtin_to_sym(&LofyBuiltin::NoneConstructor)).unwrap());
+                let none = none_val.elim_app(vec![args[0].inner.clone()]);
 
-                let Some(line) = io_handler.read_line() else {
-                    panic!("TODO: handle this")
+                let Some(line) = self.io_handler.read_line() else {
+                    return Ok(none)
                 };
-                let ast = RawAst::from_source(&line, self)?;
+                let Ok(ast) = RawAst::from_source(&line, self) else {
+                    return Ok(none)
+                };
                 if ast.items.len() != 1 {
-                    panic!("TODO: handle this")
+                    return Ok(none)
                 }
 
                 let span = ast.items[0].span;
                 let RawItem::Expr(raw_expr) = ast.items[0].inner.clone() else {
-                    panic!()
+                    return Ok(none)
                 };
                 let checked = self.check(&Spanned { inner: raw_expr, span }, &args[0].inner)?;
                 let res_val = checked.eval(self.as_env());
                 let some_val = self.def(self.sym_to_ind(self.builtin_to_sym(&LofyBuiltin::SomeConstructor)).unwrap());
                 return Ok(some_val.elim_app(vec![args[0].inner.clone(), res_val]))
             } else if g == &bind {
-
+                let res = self.exec_io(&args[2].inner.clone())?;
+                val = args[3].inner.elim_app(vec![res]);
             }
         }
     }

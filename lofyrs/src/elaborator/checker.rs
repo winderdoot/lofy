@@ -202,7 +202,8 @@ impl TypeChecker for Ctx {
             }
             RawExpr::Vec { items } => self.synth_vec(items),
             RawExpr::List { items } => self.synth_list(items),
-            RawExpr::Do { .. } | RawExpr::Print(_) => todo!(),
+            RawExpr::Do { .. } => todo!(), 
+            RawExpr::Print(e) => self.synth_print(e),
         }
     }
 
@@ -305,6 +306,27 @@ impl TypeChecker for Ctx {
 }
 
 impl Ctx {
+    fn synth_print(&mut self, e: &Spanned<RawExpr>) -> Result<Typed<Expr>, LofyError> {
+        let to_print = self.synth(&e)?;
+        let to_print_typ = to_print.typ.inner.clone();
+        let print_ind = self.sym_to_ind(self.builtin_to_sym(&LofyBuiltin::IoPrint)).unwrap();
+        let io_family_ind = self.sym_to_ind(self.builtin_to_sym(&LofyBuiltin::IoFamily)).unwrap();
+        let unit_family_ind = self.sym_to_ind(self.builtin_to_sym(&LofyBuiltin::UnitFamily)).unwrap();
+
+        let typ = Expr::App { 
+            exp: Box::new(Expr::Ind(io_family_ind)), 
+            args: vec![Expr::Ind(unit_family_ind)] 
+        };
+        let typ = typ.eval(self.as_env()).read_back_type(self);
+
+        let inner = Expr::App { 
+            exp: Box::new(Expr::Ind(print_ind)), 
+            args: vec![to_print_typ, to_print.inner] 
+        };
+
+        Ok(Typed { inner, typ })
+    }
+
     fn synth_vec(&mut self, items: &[Spanned<RawExpr>]) -> Result<Typed<Expr>, LofyError> {
         if items.is_empty() {
             panic!("Parser should not accept empty vector")
