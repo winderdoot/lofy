@@ -5,7 +5,7 @@ pub trait IoHandler {
     fn write_line(&mut self, line: &str);
 }
 
-struct StdIoHandler {}
+pub struct StdIoHandler {}
 
 impl IoHandler for StdIoHandler {
     fn read_line(&mut self) -> Option<String> {
