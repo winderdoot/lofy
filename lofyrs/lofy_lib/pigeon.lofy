@@ -1,0 +1,33 @@
+import "eq.lofy";
+import "never.lofy";
+import "pair.lofy";
+import "fin.lofy";
+
+// TODO
+data Lt[Nat, Nat] {}
+
+let And = |A: Type, B: Type| { NPair(A, B) };
+let Not = |A: Type| { Fun(A, Never) };
+
+let PigeonHole = Fun(
+    n: Nat, m: Nat,
+    Lt(n, m),
+    f: Fun(Fin(m), Fin(n)),
+    // There exists i: Fin(m) such that...
+    Pair(
+        Fin(m),
+        |i: Fin(m)| {
+            // There exists j: Fin(m) such that...
+            Pair(
+                Fin(m),
+                |j: Fin(m)| {
+                    // i != j AND f(i) = f(j)
+                    And(
+                        Not(Eq(Fin(m), i, j)),
+                        Eq(Fin(n), f(i), f(j))
+                    )
+                }
+            )
+        }
+    )
+);

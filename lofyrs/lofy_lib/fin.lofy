@@ -1,0 +1,56 @@
+import "vec.lofy";
+
+// Finite natural number. Fin(n) has n values.
+data Fin[Nat] {
+    // Create zero for each rank of Fin.
+    // Fin(0) has no numbers.
+    FZ(n: Nat) -> Fin(S(n)),
+    // Take a number in rank n and increment it, upgrading it to rank S(n)
+    FS(n: Nat, Fin(n)) -> Fin(S(n))
+}
+
+// Helper indices for demonstrations: fn_i -> index i out of n
+let f1_0 = FZ(0);
+
+let f2_0 = FZ(1);
+let f2_1 = FS(1, f1_0);
+
+let f3_0 = FZ(2);
+let f3_1 = FS(2, f2_0);
+let f3_2 = FS(2, f2_1);
+
+let f4_0 = FZ(3);
+let f4_1 = FS(3, f3_0);
+let f4_2 = FS(3, f3_1);
+let f4_3 = FS(3, f3_2);
+
+// Index a Vec with Nats - can fail
+fun vget(E: Type, n: Nat, v: Vec(E, n), i: Nat) -> Option(E) {
+    match v {
+        vnil => none(E),
+        vcons(e, k, vk) => match i {
+            Z => some(E, e),
+            S(ki) => vget(E, k, vk, ki)
+        }
+    }
+}
+
+// Index a Vec with Fin - never fails
+fun vat(E: Type, n: Nat, v: Vec(E, n), i: Fin(n)) -> E {
+    match i {
+        // We learn that n is at least S(..)
+        FZ(ni) => match v {
+            vnil => never!,
+            vcons(e, k, vk) => e
+        },
+        // We learn that n is at least S(..)
+        FS(ni, ik) => match v {
+            vnil => never!,
+            vcons(e, k, vk) => vat(E, k, vk, ik)
+        }
+    }
+}
+
+// Todo: nat_to_fin -> Option, fin_to_nat -> Nat, nat_to_fin(Lt(n, S(m))) -> Fin(m)
+
+// Then proove the pigeonhole principle
