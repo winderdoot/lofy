@@ -465,6 +465,10 @@ impl Globals {
         self.globals
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.globals != 0
+    }
+
     /// Roll back any uncommitted global symbol IDs allocated since `len`.
     pub fn truncate(&mut self, len: usize) {
         debug_assert!(len <= self.globals);

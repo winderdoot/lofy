@@ -6,11 +6,7 @@ use clap::Parser;
 use lofyrs::{
     elaborator::context::Ctx, errors::reporter::ErrorReporter, io_setup::setup_rusty_line
 };
-use rustyline::{
-    Cmd, Completer, Editor, EventHandler, Helper, Hinter, KeyCode, KeyEvent, Modifiers, Validator,
-    error::ReadlineError, highlight::Highlighter, history::DefaultHistory,
-};
-use std::borrow::Cow::{self, Owned};
+use rustyline::{error::ReadlineError};
 
 /// Lofy language interpreter
 #[derive(Parser, Debug)]

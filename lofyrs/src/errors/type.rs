@@ -92,6 +92,11 @@ pub enum TypeError {
     NonStrictlyPositive {
         span: SimpleSpan,
         family: String,
+    },
+    #[error("Return type of 'do' block can't depend on bound variable '{name}'")]
+    DoEscape {
+        span: SimpleSpan,
+        name: String
     }
 }
 
@@ -202,6 +207,13 @@ impl TypeError {
         Self::NonStrictlyPositive {
             span,
             family: ctx.resolve_global(family),
+        }
+    }
+
+    pub fn do_escape(ctx: &mut Ctx, span: SimpleSpan, name: Option<Symbol>) -> Self {
+        Self::DoEscape { 
+            span, 
+            name: if let Some(name) = name { ctx.resolve(&name) } else { "@0".to_string() }
         }
     }
 }
