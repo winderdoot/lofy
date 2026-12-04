@@ -256,7 +256,7 @@ fn acyclic_family_dependencies_propagate_field_universes() {
 #[test]
 fn normalized_aliases_and_applications_determine_field_universe() {
     let mut ctx = load_ctx(
-        "let U = Type(2);\
+        "let U = Type(2);
          data ViaAlias { via_alias(A: U) }",
     );
     assert_family_universe(&mut ctx, "ViaAlias", UniId::new(3));

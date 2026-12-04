@@ -100,6 +100,11 @@ impl Default for Ctx {
 
 /// Basic context operations and translating De Brujin indices
 impl Ctx {
+    pub fn with_io_handler(io: Box<dyn IoHandler>) -> Self {
+        let ctx = Ctx::default();
+        Self { io_handler: io, ..ctx }
+    }
+
     fn insert_builtins(&mut self) {
         let pair_fam = self.interner.get_or_intern("Pair");
         let pair_ctr = self.interner.get_or_intern("pair");
