@@ -290,11 +290,11 @@ impl Ctx {
                     .read_back(self, &args[0].inner)
                     .to_string(self);
                 self.io_handler.write_line(&stringified);
-                let unit_ind = self.sym_to_ind(self.builtin_to_sym[&LofyBuiltin::UnitConstructor]).unwrap();
+                let unit_ind = self.builtin_to_ind(&LofyBuiltin::UnitConstructor).unwrap();
                 return Ok(self.def(unit_ind))
             } else if g == &read {
                 let read_typ = args[0].inner.clone();
-                let none_val = self.def(self.sym_to_ind(self.builtin_to_sym(&LofyBuiltin::NoneConstructor)).unwrap());
+                let none_val = self.def(self.builtin_to_ind(&LofyBuiltin::NoneConstructor).unwrap());
                 let none = none_val.elim_app(vec![read_typ.clone()]);
 
                 let stringified_typ = read_typ.read_back_type(self).to_string(self);
@@ -316,7 +316,7 @@ impl Ctx {
                     return Ok(none)
                 };
                 let res_val = checked.eval(self.as_env());
-                let some_val = self.def(self.sym_to_ind(self.builtin_to_sym(&LofyBuiltin::SomeConstructor)).unwrap());
+                let some_val = self.def(self.builtin_to_ind(&LofyBuiltin::SomeConstructor).unwrap());
                 return Ok(some_val.elim_app(vec![args[0].inner.clone(), res_val]))
             } else if g == &bind {
                 let res = self.exec_io(&args[2].inner.clone())?;
