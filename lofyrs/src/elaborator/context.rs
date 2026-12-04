@@ -155,6 +155,10 @@ impl Ctx {
         self.builtin_to_sym[builtin]
     }
 
+    pub fn builtin_to_ind(&self, builtin: &LofyBuiltin) -> Option<usize> {
+        self.sym_to_ind(self.builtin_to_sym(builtin))
+    }
+
     pub fn current_level(&self) -> usize {
         self.defs.len()
     }
