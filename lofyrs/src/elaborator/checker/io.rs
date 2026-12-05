@@ -4,10 +4,10 @@ use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker
 
 impl Ctx {
     pub(super) fn synth_do(&mut self, stmts: &[Spanned<DoStmt>], ret: &Option<Box<Spanned<RawExpr>>>) -> Result<Typed<Expr>, LofyError> {
-        let unit_family_ind = self.builtin_to_ind(&LofyBuiltin::UnitFamily).unwrap();
-        let unit_ctr_int = self.builtin_to_ind(&LofyBuiltin::UnitConstructor).unwrap();
-        let pure = self.builtin_to_ind(&LofyBuiltin::IoPure).unwrap();
-        let io_family = self.builtin_to_ind(&LofyBuiltin::IoFamily).unwrap();
+        let unit_family_ind = self.builtin_to_ind(LofyBuiltin::UnitFamily)?;
+        let unit_ctr_int = self.builtin_to_ind(LofyBuiltin::UnitConstructor)?;
+        let pure = self.builtin_to_ind(LofyBuiltin::IoPure)?;
+        let io_family = self.builtin_to_ind(LofyBuiltin::IoFamily)?;
 
         if stmts.is_empty() && ret.is_none() {
             let inner = Expr::App { 
@@ -115,7 +115,7 @@ impl Ctx {
 
         let res_type = Expr::App { exp: Box::new(Expr::Ind(io_family)), args: vec![b_expr.clone()] };
         let res_type = res_type.eval(self.as_env()).read_back_type(self);
-        let bind = self.builtin_to_ind(&LofyBuiltin::IoBind).unwrap();
+        let bind = self.builtin_to_ind(LofyBuiltin::IoBind)?;
         Ok(Typed { 
             inner: Expr::App { 
                 exp: Box::new(Expr::Ind(bind)), 
@@ -128,9 +128,9 @@ impl Ctx {
     pub(super) fn synth_print(&mut self, e: &Spanned<RawExpr>) -> Result<Typed<Expr>, LofyError> {
         let to_print = self.synth(e)?;
         let to_print_typ = to_print.typ.inner.clone();
-        let print_ind = self.builtin_to_ind(&LofyBuiltin::IoPrint).unwrap();
-        let io_family_ind = self.builtin_to_ind(&LofyBuiltin::IoFamily).unwrap();
-        let unit_family_ind = self.builtin_to_ind(&LofyBuiltin::UnitFamily).unwrap();
+        let print_ind = self.builtin_to_ind(LofyBuiltin::IoPrint)?;
+        let io_family_ind = self.builtin_to_ind(LofyBuiltin::IoFamily)?;
+        let unit_family_ind = self.builtin_to_ind(LofyBuiltin::UnitFamily)?;
 
         if to_print.typ.uni != UniId::ZERO {
             return Err(TypeError::ExpectedExpr { 

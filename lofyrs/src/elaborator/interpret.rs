@@ -154,7 +154,7 @@ impl Ctx {
                         
                         if let Some(io_type) = self.extract_io_type(&typ_val) {
                             let res_val = self.exec_io(&exp_val)?;
-                            let g_unit = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::UnitFamily]];
+                            let g_unit = self.builtin_to_global(LofyBuiltin::UnitFamily)?;
                             if let ValKind::Neut { neut, .. } = io_type.as_ref()
                             && let NeutKind::Global(g) = neut.as_ref()
                             && g == &g_unit 
@@ -274,10 +274,10 @@ impl Ctx {
     }
 
     fn exec_io(&mut self, val: &Val) -> Result<Val, LofyError> {
-        let bind = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::IoBind]];
-        let pure = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::IoPure]];
-        let print = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::IoPrint]];
-        let read = self.globals.sym_to_global[&self.builtin_to_sym[&LofyBuiltin::IoRead]];
+        let bind = self.builtin_to_global(LofyBuiltin::IoBind)?;
+        let pure = self.builtin_to_global(LofyBuiltin::IoPure)?;
+        let print = self.builtin_to_global(LofyBuiltin::IoPrint)?;
+        let read = self.builtin_to_global(LofyBuiltin::IoRead)?;
         
         let mut val = val.clone();
         loop {
@@ -291,11 +291,11 @@ impl Ctx {
                     .read_back(self, &args[0].inner)
                     .to_string(self);
                 self.io_handler.write_line(&stringified);
-                let unit_ind = self.builtin_to_ind(&LofyBuiltin::UnitConstructor).unwrap();
+                let unit_ind = self.builtin_to_ind(LofyBuiltin::UnitConstructor)?;
                 return Ok(self.def(unit_ind))
             } else if g == &read {
                 let read_typ = args[0].inner.clone();
-                let none_val = self.def(self.builtin_to_ind(&LofyBuiltin::NoneConstructor).unwrap());
+                let none_val = self.def(self.builtin_to_ind(LofyBuiltin::NoneConstructor)?);
                 let none = none_val.elim_app(vec![read_typ.clone()]);
 
                 let stringified_typ = read_typ.read_back_type(self).to_string(self);
@@ -317,7 +317,7 @@ impl Ctx {
                     return Ok(none)
                 };
                 let res_val = checked.eval(self.as_env());
-                let some_val = self.def(self.builtin_to_ind(&LofyBuiltin::SomeConstructor).unwrap());
+                let some_val = self.def(self.builtin_to_ind(LofyBuiltin::SomeConstructor)?);
                 return Ok(some_val.elim_app(vec![args[0].inner.clone(), res_val]))
             } else if g == &bind {
                 let res = self.exec_io(&args[2].inner.clone())?;
@@ -330,9 +330,8 @@ impl Ctx {
         if let ValKind::Neut { neut, .. } = typ.as_ref()
         && let NeutKind::App { fun, args } = neut.as_ref()
         && let NeutKind::Global(g) = fun.as_ref() {
-            let io_sym = self.builtin_to_sym.get(&LofyBuiltin::IoFamily)?;
-            let io_glob = self.globals.sym_to_global.get(io_sym)?;
-            if g == io_glob && args.len() == 1 {
+            let io_glob = self.builtin_to_global(LofyBuiltin::IoFamily).ok()?;
+            if *g == io_glob && args.len() == 1 {
                  Some(args[0].inner.clone())
             } else {
                 None

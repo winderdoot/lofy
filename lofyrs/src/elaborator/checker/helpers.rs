@@ -40,18 +40,14 @@ impl Ctx {
         }
         checked_items.push(fst_inner);
 
-        let vnil_sym = self.builtin_to_sym(&LofyBuiltin::Vnil);
-        let vnil_ind = self.sym_to_ind(vnil_sym).unwrap();
+        let vnil_ind = self.builtin_to_ind(LofyBuiltin::Vnil)?;
         let mut res_vec = Expr::App { exp: Box::new(Expr::Ind(vnil_ind)), args: vec![fst_typ.inner.clone()] };
         
-        let succ_sym = self.builtin_to_sym(&LofyBuiltin::Succ);
-        let succ_ind = self.sym_to_ind(succ_sym).unwrap();
-        let z_sym = self.builtin_to_sym(&LofyBuiltin::Zero);
-        let z_ind = self.sym_to_ind(z_sym).unwrap();
+        let succ_ind = self.builtin_to_ind(LofyBuiltin::Succ)?;
+        let z_ind = self.builtin_to_ind(LofyBuiltin::Zero)?;
         let mut len_expr = Expr::Ind(z_ind);
 
-        let vcons_sym = self.builtin_to_sym(&LofyBuiltin::Vcons);
-        let vcons_ind = self.sym_to_ind(vcons_sym).unwrap();
+        let vcons_ind = self.builtin_to_ind(LofyBuiltin::Vcons)?;
 
         for item in checked_items {
             res_vec = Expr::App { 
@@ -66,8 +62,7 @@ impl Ctx {
             len_expr = Expr::App { exp: Box::new(Expr::Ind(succ_ind)), args: vec![len_expr] }
         }
 
-        let fam_sym = self.builtin_to_sym(&LofyBuiltin::VecFamily);
-        let fam_ind = self.sym_to_ind(fam_sym).unwrap();  
+        let fam_ind = self.builtin_to_ind(LofyBuiltin::VecFamily)?;
         let vec_type = Expr::App { 
             exp: Box::new(Expr::Ind(fam_ind)), 
             args: vec![fst_typ.inner, len_expr] 
@@ -93,12 +88,10 @@ impl Ctx {
         }
         checked_items.push(fst_inner);
 
-        let nil_sym = self.builtin_to_sym(&LofyBuiltin::Nil);
-        let nil_ind = self.sym_to_ind(nil_sym).unwrap();
+        let nil_ind = self.builtin_to_ind(LofyBuiltin::Nil)?;
         let mut res_list = Expr::App { exp: Box::new(Expr::Ind(nil_ind)), args: vec![fst_typ.inner.clone()] };
         
-        let cons_sym = self.builtin_to_sym(&LofyBuiltin::Cons);
-        let cons_ind = self.sym_to_ind(cons_sym).unwrap();
+        let cons_ind = self.builtin_to_ind(LofyBuiltin::Cons)?;
 
         for item in checked_items {
             res_list = Expr::App { 
@@ -111,8 +104,7 @@ impl Ctx {
             };
         }
 
-        let fam_sym = self.builtin_to_sym(&LofyBuiltin::ListFamily);
-        let fam_ind = self.sym_to_ind(fam_sym).unwrap();  
+        let fam_ind = self.builtin_to_ind(LofyBuiltin::ListFamily)?;
         let list_type = Expr::App { 
             exp: Box::new(Expr::Ind(fam_ind)), 
             args: vec![fst_typ.inner] 
@@ -132,8 +124,7 @@ impl Ctx {
             unreachable!();
         };
 
-        let fam_sym = self.builtin_to_sym(&LofyBuiltin::PairFamily);
-        let fam_glob = self.globals.sym_to_global.get(&fam_sym).copied();
+        let fam_glob = self.builtin_to_global(LofyBuiltin::PairFamily)?;
 
         /* Match on the type and verify that it is an application of 'Pair'.
          * Extract X and f out of Pair(X, f). */
@@ -142,7 +133,7 @@ impl Ctx {
                 NeutKind::App { fun, args }
                     if matches!(
                         fun.as_ref(), 
-                        NeutKind::Global(g) if Some(*g) == fam_glob
+                        NeutKind::Global(g) if *g == fam_glob
                     ) && args.len() == 2 => {
                     Some((&args[0], &args[1]))
                 }
@@ -172,8 +163,7 @@ impl Ctx {
         let x_expr = x_val.read_back_type(self).inner;
         let f_expr = f_val.read_back(self, &f_typed.typ.inner);
 
-        let ctr_sym = self.builtin_to_sym(&LofyBuiltin::PairConstructor);
-        let ctr_ind = self.sym_to_ind(ctr_sym).unwrap();
+        let ctr_ind = self.builtin_to_ind(LofyBuiltin::PairConstructor)?;
 
         Ok(Expr::App {
             exp: Box::new(Expr::Ind(ctr_ind)),
@@ -205,8 +195,7 @@ impl Ctx {
         ));
         let lam_expr = lam.read_back(self, &lam_type_val);
 
-        let fam_sym = self.builtin_to_sym(&LofyBuiltin::PairFamily);
-        let fam_ind = self.sym_to_ind(fam_sym).unwrap();
+        let fam_ind = self.builtin_to_ind(LofyBuiltin::PairFamily)?;
         let pair_type_app = Expr::App { 
             exp: Box::new(Expr::Ind(fam_ind)), 
             args: vec![
@@ -215,8 +204,7 @@ impl Ctx {
             ] 
         };
         let pair_type = pair_type_app.eval(self.as_env()).read_back_type(self);
-        let ctr_sym = self.builtin_to_sym(&LofyBuiltin::PairConstructor);
-        let ctr_ind = self.sym_to_ind(ctr_sym).unwrap();
+        let ctr_ind = self.builtin_to_ind(LofyBuiltin::PairConstructor)?;
 
         Ok(Typed::with_type(
             Expr::App { 

@@ -323,8 +323,7 @@ impl ExprToString for Expr {
 }
 
 fn exp_to_num(ctx: &Ctx, e: &Expr, locals_len: usize) -> Option<String> {
-    let z_sym = ctx.builtin_to_sym(&LofyBuiltin::Zero);
-    let z_ind = ctx.sym_to_ind(z_sym)? + locals_len;
+    let z_ind = ctx.builtin_to_ind(LofyBuiltin::Zero).ok()? + locals_len;
     match e {
         Expr::Ind(i) => {
             if z_ind == *i {
@@ -334,8 +333,7 @@ fn exp_to_num(ctx: &Ctx, e: &Expr, locals_len: usize) -> Option<String> {
             }
         },
         Expr::App { exp, args } => {
-            let s_sym = ctx.builtin_to_sym(&LofyBuiltin::Succ);
-            let s_ind = ctx.sym_to_ind(s_sym)? + locals_len;
+            let s_ind = ctx.builtin_to_ind(LofyBuiltin::Succ).ok()? + locals_len;
 
             if let Expr::Ind(rator_ind) = exp.as_ref() && *rator_ind == s_ind  {
                 let mut num = 1;
