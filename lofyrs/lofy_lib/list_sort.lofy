@@ -1,0 +1,63 @@
+import "list.lofy";
+
+// https://www.literateprograms.org/merge-sort-haskell.html
+
+// Split a list by taking every other element. If length is odd, then fst will be one element longer
+fun split(E: Type, l: List(E)) -> NPair(List(E), List(E)) {
+    let fB = |x: List(E)| { List(E) };
+    match l {
+        nil => (nil(E), nil(E)),
+        cons(x, xs) => match xs {
+            nil => (l, nil(E)),
+            cons(y, ys) => {
+                let rest = split(E, ys);
+                let first = fst(List(E), fB, rest);
+                let second = snd(List(E), fB, rest);
+
+                (cons(E, x, first), cons(E, y, second))
+            }
+        }
+    }
+}
+
+// Merge two sorted lists into a bigger sorted list.
+// comp(a, b) returns true if a comes before b
+fun merge(E: Type, comp: Fun(E, E, Bool), left: List(E), right: List(E)) -> List(E) {
+    match left {
+        nil => right,
+        cons(l, ls) => match right {
+            nil => left,
+            cons(r, rs) => match comp(l, r) {
+                true => cons(E, l, merge(E, comp, ls, right)),
+                false => cons(E, r, merge(E, comp, left, rs))
+            }
+        }
+    }
+}
+
+fun merge_sort_limited(E: Type, comp: Fun(E, E, Bool), l: List(E), limit: Nat) -> List(E) {
+    let fB = |x: List(E)| { List(E) };
+    match limit {
+        Z => l,
+        S(k) => match l {
+            nil => nil(E),
+            cons(x, xs) => match xs {
+                nil => list![x],
+                cons(y, ys) => {
+                    let halfs = split(E, l);
+                    let as = fst(List(E), fB, halfs);
+                    let bs = snd(List(E), fB, halfs);
+
+                    let a_sorted = merge_sort_limited(E, comp, as, k);
+                    let b_sorted = merge_sort_limited(E, comp, bs, k);
+
+                    merge(E, comp, a_sorted, b_sorted)
+                }
+            }
+        }
+    }
+}
+
+fun merge_sort(E: Type, comp: Fun(E, E, Bool), l: List(E)) -> List(E) {
+    merge_sort_limited(E, comp, l, length(E, l))
+}

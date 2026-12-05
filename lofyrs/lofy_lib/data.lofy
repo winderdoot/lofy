@@ -20,3 +20,21 @@ data Pair(X: Type, f: Fun(X, Type)) {
 
 // Non dependent pair type
 let NPair = |A: Type, B: Type| { Pair(A, |a: A| {B}) };
+
+data Unit { unit }
+
+data Option(A: Type) {
+    none,
+    some(val: A)
+}
+
+data IO[Type] {
+    // Pure computation with no side effect
+    pure(A: Type, val: A) -> IO(A),
+    // Chains two computations
+    bind(A: Type, B: Type, act: IO(A), cont: Fun(A, IO(B))) -> IO(B),
+    // Printing returns no value
+    print(T: Type, val: T) -> IO(Unit),
+    // Reading could fail to convert a string to 'T'. Then it returns 'none'
+    read(T: Type) -> IO(Option(T))
+}

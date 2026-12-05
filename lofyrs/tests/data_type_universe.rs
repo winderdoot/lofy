@@ -1,7 +1,5 @@
 use lofyrs::{
-    common::universe_id::UniId,
-    elaborator::{checker::TypeChecker, context::Ctx},
-    parsing::ast::{with_empty_span, RawAst, RawItem},
+    common::universe_id::UniId, elaborator::{checker::type_checker::{Type, TypeChecker}, context::Ctx}, parsing::ast::{RawAst, RawItem, with_empty_span},
 };
 
 fn load_ctx(source: &str) -> Ctx {
@@ -79,7 +77,7 @@ fn assert_constructor_type(ctx: &mut Ctx, constructor: &str, family_type: &str) 
 fn checked_type(
     ctx: &mut Ctx,
     source: &str,
-) -> lofyrs::elaborator::checker::Type<lofyrs::elaborator::core_ast::Expr> {
+) -> Type<lofyrs::elaborator::core_ast::Expr> {
     let ast = RawAst::from_source(source, ctx)
         .unwrap_or_else(|error| panic!("failed to parse type `{source}`: {error}"));
     let [item] = ast.items.as_slice() else {
@@ -256,7 +254,7 @@ fn acyclic_family_dependencies_propagate_field_universes() {
 #[test]
 fn normalized_aliases_and_applications_determine_field_universe() {
     let mut ctx = load_ctx(
-        "let U = Type(2);\
+        "let U = Type(2);
          data ViaAlias { via_alias(A: U) }",
     );
     assert_family_universe(&mut ctx, "ViaAlias", UniId::new(3));

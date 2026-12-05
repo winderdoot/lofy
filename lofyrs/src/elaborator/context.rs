@@ -8,6 +8,7 @@ use crate::common::interner::*;
 use crate::elaborator::data_types::{GlobalId, Globals};
 use crate::elaborator::evaluation::eval::Eval;
 use crate::elaborator::evaluation::neut::{Neut, NeutKind, NeutMaker};
+use crate::elaborator::io::io_handler::{IoHandler, StdIoHandler};
 use crate::elaborator::read_back::{ReadBackType, ReadBackVal};
 use crate::elaborator::recursion::collector::MatrixCollector;
 use crate::errors::lofy::LofyError;
@@ -16,7 +17,7 @@ use crate::parsing::{ast::*};
 use crate::elaborator::evaluation::{value::*};
 use crate::lofy_modules::module_loader::ModuleLoader;
 
-#[derive(Clone, PartialEq, Eq, Debug, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum LofyBuiltin {
     PairFamily,
     PairConstructor,
@@ -28,7 +29,75 @@ pub enum LofyBuiltin {
     Cons,
     Succ,
     Zero,
-    NatFamily
+    NatFamily,
+    UnitFamily,
+    UnitConstructor,
+    OptionFamily,
+    NoneConstructor,
+    SomeConstructor,
+    IoFamily,
+    IoPure,
+    IoBind,
+    IoPrint,
+    IoRead,
+}
+
+impl LofyBuiltin {
+    pub const ALL: [LofyBuiltin; 21] = [
+        LofyBuiltin::PairFamily,
+        LofyBuiltin::PairConstructor,
+        LofyBuiltin::VecFamily,
+        LofyBuiltin::Vnil,
+        LofyBuiltin::Vcons,
+        LofyBuiltin::ListFamily,
+        LofyBuiltin::Nil,
+        LofyBuiltin::Cons,
+        LofyBuiltin::Succ,
+        LofyBuiltin::Zero,
+        LofyBuiltin::NatFamily,
+        LofyBuiltin::UnitFamily,
+        LofyBuiltin::UnitConstructor,
+        LofyBuiltin::OptionFamily,
+        LofyBuiltin::NoneConstructor,
+        LofyBuiltin::SomeConstructor,
+        LofyBuiltin::IoFamily,
+        LofyBuiltin::IoPure,
+        LofyBuiltin::IoBind,
+        LofyBuiltin::IoPrint,
+        LofyBuiltin::IoRead,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            LofyBuiltin::PairFamily => "Pair",
+            LofyBuiltin::PairConstructor => "pair",
+            LofyBuiltin::VecFamily => "Vec",
+            LofyBuiltin::Vnil => "vnil",
+            LofyBuiltin::Vcons => "vcons",
+            LofyBuiltin::ListFamily => "List",
+            LofyBuiltin::Nil => "nil",
+            LofyBuiltin::Cons => "cons",
+            LofyBuiltin::Succ => SUCC,
+            LofyBuiltin::Zero => ZERO,
+            LofyBuiltin::NatFamily => "Nat",
+            LofyBuiltin::UnitFamily => "Unit",
+            LofyBuiltin::UnitConstructor => "unit",
+            LofyBuiltin::OptionFamily => "Option",
+            LofyBuiltin::NoneConstructor => "none",
+            LofyBuiltin::SomeConstructor => "some",
+            LofyBuiltin::IoFamily => "IO",
+            LofyBuiltin::IoPure => "pure",
+            LofyBuiltin::IoBind => "bind",
+            LofyBuiltin::IoPrint => "print",
+            LofyBuiltin::IoRead => "read",
+        }
+    }
+}
+
+impl std::fmt::Display for LofyBuiltin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -61,7 +130,8 @@ pub struct Ctx {
     pub interner: Interner,
     /// Tracks loaded modules
     pub module_loader: ModuleLoader,
-    pub collector: Option<MatrixCollector>
+    pub collector: Option<MatrixCollector>,
+    pub io_handler: Box<dyn IoHandler>
 }
 
 impl Default for Ctx {
@@ -77,6 +147,7 @@ impl Default for Ctx {
             used_fresh: 0,
             module_loader: ModuleLoader::default(),
             collector: None,
+            io_handler: Box::new(StdIoHandler {})
         };
 
         ctx.insert_builtins();
@@ -87,34 +158,33 @@ impl Default for Ctx {
 
 /// Basic context operations and translating De Brujin indices
 impl Ctx {
-    fn insert_builtins(&mut self) {
-        let pair_fam = self.interner.get_or_intern("Pair");
-        let pair_ctr = self.interner.get_or_intern("pair");
-        let vec_fam = self.interner.get_or_intern("Vec");
-        let vnil = self.interner.get_or_intern("vnil");
-        let vcons = self.interner.get_or_intern("vcons");
-        let list_fam = self.interner.get_or_intern("List");
-        let nil = self.interner.get_or_intern("nil");
-        let cons = self.interner.get_or_intern("cons");
-        let nat_fam = self.interner.get_or_intern("Nat");
-        let zero = self.interner.get_or_intern(ZERO);
-        let succ = self.interner.get_or_intern(SUCC);
-
-        self.builtin_to_sym.insert(LofyBuiltin::PairFamily, pair_fam);
-        self.builtin_to_sym.insert(LofyBuiltin::PairConstructor, pair_ctr);
-        self.builtin_to_sym.insert(LofyBuiltin::VecFamily, vec_fam);
-        self.builtin_to_sym.insert(LofyBuiltin::Vnil, vnil);
-        self.builtin_to_sym.insert(LofyBuiltin::Vcons, vcons);
-        self.builtin_to_sym.insert(LofyBuiltin::ListFamily, list_fam);
-        self.builtin_to_sym.insert(LofyBuiltin::Nil, nil);
-        self.builtin_to_sym.insert(LofyBuiltin::Cons, cons);
-        self.builtin_to_sym.insert(LofyBuiltin::NatFamily, nat_fam);
-        self.builtin_to_sym.insert(LofyBuiltin::Zero, zero);
-        self.builtin_to_sym.insert(LofyBuiltin::Succ, succ);
+    pub fn with_io_handler(io: Box<dyn IoHandler>) -> Self {
+        let ctx = Ctx::default();
+        Self { io_handler: io, ..ctx }
     }
 
-    pub fn builtin_to_sym(&self, builtin: &LofyBuiltin) -> Symbol {
-        self.builtin_to_sym[builtin]
+    fn insert_builtins(&mut self) {
+        for builtin in LofyBuiltin::ALL {
+            let sym = self.interner.get_or_intern(builtin.name());
+            self.builtin_to_sym.insert(builtin, sym);
+        }
+    }
+
+    /// Looks up a builtin symbol and resolves it to a De Bruijn index in the context.
+    pub fn builtin_to_ind(&self, builtin: LofyBuiltin) -> Result<usize, LofyError> {
+        let sym = self.builtin_to_sym[&builtin];
+        self.sym_to_ind(sym)
+            .ok_or(LofyError::BuiltinErr { builtin })
+    }
+
+    /// Looks up a builtin symbol and resolves it to its registered `GlobalId`.
+    pub fn builtin_to_global(&self, builtin: LofyBuiltin) -> Result<GlobalId, LofyError> {
+        let sym = self.builtin_to_sym[&builtin];
+        self.globals
+            .sym_to_global
+            .get(&sym)
+            .copied()
+            .ok_or(LofyError::BuiltinErr { builtin })
     }
 
     pub fn current_level(&self) -> usize {
@@ -548,5 +618,44 @@ mod tests {
         assert!(!ctx.is_solved(n_level));
         let v_ind = ctx.sym_to_ind(v_sym.inner).unwrap();
         assert_eq!(ctx.typ(v_ind), vec_nat_n);
+    }
+
+    #[test]
+    fn builtin_lookups_fail_when_unloaded_and_succeed_after_loading() {
+        let mut ctx = Ctx::default();
+
+        // Every builtin in `ALL` is interned, but none are defined until loaded.
+        for builtin in LofyBuiltin::ALL {
+            let err = ctx.builtin_to_ind(builtin).unwrap_err();
+            assert!(matches!(err, LofyError::BuiltinErr { builtin: b } if b == builtin));
+            assert!(err.to_string().contains(builtin.name()));
+
+            let err = ctx.builtin_to_global(builtin).unwrap_err();
+            assert!(matches!(err, LofyError::BuiltinErr { builtin: b } if b == builtin));
+        }
+
+        ctx.load_str("data Nat { Z, S(n: Nat) }").unwrap();
+
+        let nat_sym = ctx.interner.get_or_intern("Nat");
+        let z_sym = ctx.interner.get_or_intern(ZERO);
+        let s_sym = ctx.interner.get_or_intern(SUCC);
+
+        assert_eq!(ctx.builtin_to_ind(LofyBuiltin::NatFamily).unwrap(), ctx.sym_to_ind(nat_sym).unwrap());
+        assert_eq!(ctx.builtin_to_ind(LofyBuiltin::Zero).unwrap(), ctx.sym_to_ind(z_sym).unwrap());
+        assert_eq!(ctx.builtin_to_ind(LofyBuiltin::Succ).unwrap(), ctx.sym_to_ind(s_sym).unwrap());
+
+        assert_eq!(ctx.builtin_to_global(LofyBuiltin::NatFamily).unwrap(), ctx.globals.sym_to_global[&nat_sym]);
+        assert_eq!(ctx.builtin_to_global(LofyBuiltin::Zero).unwrap(), ctx.globals.sym_to_global[&z_sym]);
+        assert_eq!(ctx.builtin_to_global(LofyBuiltin::Succ).unwrap(), ctx.globals.sym_to_global[&s_sym]);
+
+        // Unloaded builtins still report BuiltinErr
+        assert!(matches!(
+            ctx.builtin_to_ind(LofyBuiltin::VecFamily),
+            Err(LofyError::BuiltinErr { builtin: LofyBuiltin::VecFamily })
+        ));
+        assert!(matches!(
+            ctx.builtin_to_global(LofyBuiltin::PairFamily),
+            Err(LofyError::BuiltinErr { builtin: LofyBuiltin::PairFamily })
+        ));
     }
 }

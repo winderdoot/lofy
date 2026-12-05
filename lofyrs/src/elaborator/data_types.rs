@@ -3,21 +3,13 @@ use std::{collections::HashMap, rc::Rc};
 use chumsky::span::{Spanned};
 
 use crate::{
-    common::{interner::Symbol, universe_id::UniId},
-    elaborator::{
-        checker::{Type, TypeChecker, Typed},
-        context::Ctx,
-        core_ast::Expr,
-        evaluation::{
+    common::{interner::Symbol, universe_id::UniId}, elaborator::{
+        checker::type_checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr, evaluation::{
             eval::Eval,
             neut::{Neut, NeutKind, NeutMaker},
             value::{Val, ValKind, ValMaker},
-        },
-        positivity::ParamUniformity,
-        read_back::ReadBackType,
-    },
-    errors::{lofy::LofyError, semantic::SemanticError, r#type::TypeError, value::ValueError},
-    parsing::ast::{DataDecl, DataMaker, RawExpr},
+        }, positivity::ParamUniformity, read_back::ReadBackType,
+    }, errors::{lofy::LofyError, semantic::SemanticError, r#type::TypeError, value::ValueError}, parsing::ast::{DataDecl, DataMaker, RawExpr},
 };
 use crate::parsing::ast::{FullArg, AnonArg};
 
@@ -463,6 +455,10 @@ impl Globals {
     /// Return the number of allocated global symbols.
     pub fn len(&self) -> usize {
         self.globals
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.globals != 0
     }
 
     /// Roll back any uncommitted global symbol IDs allocated since `len`.

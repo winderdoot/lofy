@@ -2,6 +2,7 @@ use std::io;
 
 use thiserror::Error;
 
+use crate::elaborator::context::LofyBuiltin;
 use crate::errors::{
     module::ModuleError,
     parsing::ParsingError,
@@ -34,6 +35,10 @@ pub enum LofyError {
     },
     #[error("Recursion error: {0}")]
     Recursion(#[from] RecursionError),
+    #[error("Builtin error: required library component '{builtin}' was not imported")]
+    BuiltinErr {
+        builtin: LofyBuiltin,
+    },
 }
 
 impl LofyError {

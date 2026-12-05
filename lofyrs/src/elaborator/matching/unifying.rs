@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use chumsky::span::SimpleSpan;
 
-use crate::{elaborator::{checker::Type, context::Ctx, evaluation::{neut::{Neut, NeutKind, NeutMaker}, value::{Val, ValKind, ValMaker}}, matching::occuring::{Occurrence, occurs_in}}, errors::{lofy::LofyError, r#type::TypeError}};
+use crate::{elaborator::{checker::type_checker::Type, context::Ctx, evaluation::{neut::{Neut, NeutKind, NeutMaker}, value::{Val, ValKind, ValMaker}}, matching::occuring::{Occurrence, occurs_in}}, errors::{lofy::LofyError, r#type::TypeError}};
 
 
 pub struct UnificationEq {

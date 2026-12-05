@@ -12,10 +12,10 @@ vec_lit       = "vec!" , "[" , expr_list , "]" .
 list_lit      = "list!" , "[" , expr_list , "]" .
 pair_lit      = "(" , expr , "," , expr , ")" .
 
-factor        = item , { "(" , arg_list , ")" } | pi_type | universe | vec_list | list_lit | pair_lit .
+item          = ident | "(" , expr , ")" | match_expr | lambda_expr | nat_lit .
+factor        = item , { "(" , arg_list , ")" } | pi_type | universe | vec_lit | list_lit | pair_lit | do_expr | print_lit .
 term          = factor { , "*" , factor } .
 expr          = term { , "+" , term } .
-item          = ident | "(" , expr , ")" | match_expr | lambda_expr | nat_lit.
 expr_list     = expr , { "," , expr } .
 
 universe      = "Type" [ , "(" , num_lit , ")" ]
@@ -50,7 +50,13 @@ never         = "never!"
 
 lambda_expr   = "|" , full_args , "|" , [ "->" , expr , ] , let_expr .
 
+do_expr       = "do" , "{" , { do_stmt } , [ expr ] , "}" .
+do_stmt       = do_bind | let_bind | ( expr , ";" ) .
+do_bind       = "let" , bind_ident , [ ":" , expr ] , "<-" , expr , ";" .
+print_lit     = "print!" , "(" , expr , ")" .
+
 import_decl   = "import" , "\"" , path , "\"" , ";" .
+
 decl          = import_decl | let_bind | data_decl | fun_decl | expr .
 program       = { decl } .
 
@@ -94,11 +100,11 @@ fn filler<'src, 'b>() -> impl Parser<'src, &'src str, (), MyExtra<'src, 'b>> + C
     .ignored()
 }
 
-const KEYWORDS: [&str; 6] = ["let", "data", "fun", "Fun", "match", "import"];
+const KEYWORDS: [&str; 7] = ["let", "data", "fun", "Fun", "match", "import", "do"];
 
 /* Regular keywords in place of an identifier cause a parser error.
  * 'Type' does not cause an error but instead rejects the 'indet()' pattern and redirects to 'universe()'.
- * 'never!' does not need to be filtered because it contains '!' which is illegal anyway */
+ * 'never!' and simmilar keywords do not need to be filtered because they contain '!' which is illegal anyway */
 fn ident<'src, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> {
     let letter = any().filter(|c: &char| c.is_ascii_alphabetic() || *c == '_');
     let digit = any().filter(|c: &char| c.is_ascii_digit());
@@ -313,7 +319,9 @@ fn expr<'src: 'b, 'b>() -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtr
             universe(),
             pair_expr(exp.clone()),
             vec_lit(exp.clone()),
-            list_lit(exp.clone())
+            list_lit(exp.clone()),
+            print_lit(exp.clone()),
+            do_expr(exp.clone()),
         ))
         .boxed();
 
@@ -652,6 +660,67 @@ where
         .then(let_expr(exp.clone()))
         .map(|((args, target), body)| {
             RawExpr::Lambda { args, range: target.map(Box::new), body: Box::new(body) }
+        })
+        .map_with(spanned)
+}
+
+fn print_lit<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>>
+where
+    P: Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + Clone
+{
+    just("print!")
+        .ignore_then(
+            exp.padded_by(filler())
+                .delimited_by(just("("), just(")"))
+        )
+        .map(|e| RawExpr::Print(Box::new(e)))
+        .map_with(spanned)
+}
+
+fn do_expr<'src, 'b, P>(exp: P) -> impl Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>>
+where
+    P: Parser<'src, &'src str, Spanned<RawExpr>, MyExtra<'src, 'b>> + Clone
+{
+    let do_bind = just("let")
+        .ignore_then(to_symbol(ident()).padded_by(filler()))
+        .then(
+            just(":")
+                .padded_by(filler())
+                .ignore_then(exp.clone().padded_by(filler()))
+                .or_not()
+        )
+        .then_ignore(just("<-").padded_by(filler()))
+        .then(exp.clone().padded_by(filler()))
+        .then_ignore(just(";"))
+        .map(|((name, typ), expr)| DoStmt::Bind { name, typ, expr })
+        .map_with(spanned);
+
+    let do_let = let_bind(exp.clone())
+        .map(|decl| Spanned { inner: DoStmt::Let(decl.inner), span: decl.span });
+
+    let do_action = exp
+        .clone()
+        .padded_by(filler())
+        .then_ignore(just(";"))
+        .map(DoStmt::Action)
+        .map_with(spanned);
+
+    let do_stmt = choice((do_bind, do_let, do_action));
+
+    just("do")
+        .ignore_then(filler())
+        .ignore_then(
+            do_stmt
+                .padded_by(filler())
+                .repeated()
+                .collect::<Vec<_>>()
+                .then(exp.padded_by(filler()).or_not())
+                .padded_by(filler())
+                .delimited_by(just("{"), just("}"))
+        )
+        .map(|(stmts, ret)| RawExpr::Do {
+            stmts,
+            ret: ret.map(Box::new),
         })
         .map_with(spanned)
 }

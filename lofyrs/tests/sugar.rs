@@ -3,7 +3,7 @@ mod common;
 use common::{assert_error_variant, empty_span};
 use test_case::test_case;
 use lofyrs::{
-    elaborator::context::Ctx,
+    elaborator::context::{Ctx, LofyBuiltin},
     errors::{lofy::LofyError, parsing::ParsingError, r#type::TypeError},
 };
 
@@ -241,4 +241,17 @@ pub fn binop_sugar_output_matches(prog: &str, expected: &str) {
     ctx.load_file("lofy_lib/peano.lofy").unwrap();
     let outputs = ctx.eval_str(prog).unwrap();
     assert_eq!(outputs, vec![expected]);
+}
+
+#[test_case("vec![Type]", LofyBuiltin::Vnil ; "vec_without_stdlib")]
+#[test_case("list![Type]", LofyBuiltin::Nil ; "list_without_stdlib")]
+#[test_case("(Type, Type)", LofyBuiltin::PairFamily ; "synth_pair_without_stdlib")]
+#[test_case("let p : Type = (Type, Type); p", LofyBuiltin::PairFamily ; "check_pair_without_stdlib")]
+#[test_case("do {}", LofyBuiltin::UnitFamily ; "do_without_stdlib")]
+pub fn builtin_syntax_without_stdlib_returns_builtin_err(prog: &str, expected_builtin: LofyBuiltin) {
+    let mut ctx = Ctx::default();
+    let err = ctx
+        .eval_str(prog)
+        .expect_err("Expected missing builtin error");
+    assert_error_variant(err, LofyError::BuiltinErr { builtin: expected_builtin });
 }

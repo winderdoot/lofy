@@ -2,16 +2,11 @@ use std::slice;
 
 use crate::{
     elaborator::{
-        checker::Typed,
-        context::Ctx,
-        data_types::{Constructor, Family, GlobalId},
-        evaluation::{
+        checker::type_checker::Typed, context::Ctx, data_types::{Constructor, Family, GlobalId}, evaluation::{
             neut::{Neut, NeutKind},
             value::{RecFun, Val, ValKind},
         },
-    },
-    errors::{lofy::LofyError, r#type::TypeError},
-    parsing::ast::DataDecl,
+    }, errors::{lofy::LofyError, r#type::TypeError}, parsing::ast::DataDecl,
 };
 
 /// Whether all recursive occurrences of a family preserve its declared parameters unchanged.

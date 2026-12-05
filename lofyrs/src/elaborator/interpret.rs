@@ -2,14 +2,17 @@ use std::path::Path;
 
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::universe_id::UniId;
-use crate::elaborator::context::Ctx;
+use crate::elaborator::checker::type_checker::{TypeChecker, Typed};
+use crate::elaborator::context::{Ctx, LofyBuiltin};
 use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::data_types::{Constructor, Family};
-use crate::elaborator::evaluation::eval::Eval;
+use crate::elaborator::evaluation::eval::{Elim, Eval};
+use crate::elaborator::evaluation::neut::NeutKind;
+use crate::elaborator::evaluation::value::{Val, ValKind};
 use crate::elaborator::positivity::check_family_positivity;
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
-use crate::elaborator::{checker::*, read_back::{ReadBackVal}};
+use crate::elaborator::{read_back::{ReadBackVal}};
 use crate::errors::lofy::LofyError;
 use crate::errors::semantic::SemanticError;
 use crate::lofy_modules::module_loader::ModuleLoader;
@@ -140,20 +143,44 @@ impl Ctx {
         let (output, errs): (Vec<_>, Vec<_>) = expressions
             .into_iter()
             .map(|e| {
-                /* This is sad. Fix this? (;_;) */
                 let cloned = Spanned { inner: e.inner.clone(), span: e.span };
 
                 match self.synth(&cloned) {
                     Ok(Typed { typ, inner: exp }) => {
-
                         let typ_val = typ.eval(self.as_env());
-                        let typ_out = typ_val.read_back_type(self);
-                        let exp_out = exp.eval(self.as_env()).read_back(self, &typ_val);
+                        let exp_val = exp.eval(self.as_env());
+                        let typ_out;
+                        let exp_out;
+                        
+                        if let Some(io_type) = self.extract_io_type(&typ_val) {
+                            let res_val = self.exec_io(&exp_val)?;
+                            let g_unit = self.builtin_to_global(LofyBuiltin::UnitFamily)?;
+                            if let ValKind::Neut { neut, .. } = io_type.as_ref()
+                            && let NeutKind::Global(g) = neut.as_ref()
+                            && g == &g_unit 
+                            { 
+                                return Ok("".to_string()); 
+                            } else {
+                                exp_out = res_val.read_back(self, &io_type);
+                                typ_out = io_type.read_back_type(self);
+                            }
+                        } else {
+                            typ_out = typ_val.read_back_type(self);
+                            exp_out = exp_val.read_back(self, &typ_val);
+                        }
 
                         let output_str = format!("{}: {}", exp_out.to_string(self), typ_out.to_string(self));
                         Ok(output_str)
                     },
                     Err(err) => Err(err),
+                }
+            })
+            .filter(|x| {
+                if let Ok(string) = x 
+                && string.is_empty() {
+                    false
+                } else {
+                    true
                 }
             })
             .partition(|r| r.is_ok());
@@ -244,5 +271,73 @@ impl Ctx {
     pub fn eval_str(&mut self, src: &str) -> Result<Vec<String>, LofyError> {
         let ast = RawAst::from_source(src, self)?;
         self.eval_program(ast)
+    }
+
+    fn exec_io(&mut self, val: &Val) -> Result<Val, LofyError> {
+        let bind = self.builtin_to_global(LofyBuiltin::IoBind)?;
+        let pure = self.builtin_to_global(LofyBuiltin::IoPure)?;
+        let print = self.builtin_to_global(LofyBuiltin::IoPrint)?;
+        let read = self.builtin_to_global(LofyBuiltin::IoRead)?;
+        
+        let mut val = val.clone();
+        loop {
+            let ValKind::Neut { neut, .. } = val.as_ref() else { panic!() };
+            let NeutKind::App { fun, args } = neut.as_ref() else { panic!() };
+            let NeutKind::Global(g) = fun.as_ref() else { panic!() };
+            if g == &pure {
+                return Ok(args[1].inner.clone())
+            } else if g == &print {
+                let stringified = args[1].inner.clone()
+                    .read_back(self, &args[0].inner)
+                    .to_string(self);
+                self.io_handler.write_line(&stringified);
+                let unit_ind = self.builtin_to_ind(LofyBuiltin::UnitConstructor)?;
+                return Ok(self.def(unit_ind))
+            } else if g == &read {
+                let read_typ = args[0].inner.clone();
+                let none_val = self.def(self.builtin_to_ind(LofyBuiltin::NoneConstructor)?);
+                let none = none_val.elim_app(vec![read_typ.clone()]);
+
+                let stringified_typ = read_typ.read_back_type(self).to_string(self);
+                let Some(line) = self.io_handler.read_line(&format!("{}>> ", stringified_typ)) else {
+                    return Ok(none)
+                };
+                let Ok(ast) = RawAst::from_source(&line, self) else {
+                    return Ok(none)
+                };
+                if ast.items.len() != 1 {
+                    return Ok(none)
+                }
+
+                let span = ast.items[0].span;
+                let RawItem::Expr(raw_expr) = ast.items[0].inner.clone() else {
+                    return Ok(none)
+                };
+                let Ok(checked) = self.check(&Spanned { inner: raw_expr, span }, &args[0].inner) else {
+                    return Ok(none)
+                };
+                let res_val = checked.eval(self.as_env());
+                let some_val = self.def(self.builtin_to_ind(LofyBuiltin::SomeConstructor)?);
+                return Ok(some_val.elim_app(vec![args[0].inner.clone(), res_val]))
+            } else if g == &bind {
+                let res = self.exec_io(&args[2].inner.clone())?;
+                val = args[3].inner.elim_app(vec![res]);
+            }
+        }
+    }
+
+    pub fn extract_io_type(&self, typ: &Val) -> Option<Val> {
+        if let ValKind::Neut { neut, .. } = typ.as_ref()
+        && let NeutKind::App { fun, args } = neut.as_ref()
+        && let NeutKind::Global(g) = fun.as_ref() {
+            let io_glob = self.builtin_to_global(LofyBuiltin::IoFamily).ok()?;
+            if *g == io_glob && args.len() == 1 {
+                 Some(args[0].inner.clone())
+            } else {
+                None
+            }
+        } else {
+            None
+        }
     }
 }
