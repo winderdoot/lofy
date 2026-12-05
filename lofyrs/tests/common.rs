@@ -28,6 +28,7 @@ pub fn same_error_variant(actual: &LofyError, expected: &LofyError) -> bool {
         (LofyError::Type(a), LofyError::Type(b)) => discriminant(a) == discriminant(b),
         (LofyError::Value(a), LofyError::Value(b)) => discriminant(a) == discriminant(b),
         (LofyError::Recursion(a), LofyError::Recursion(b)) => discriminant(a) == discriminant(b),
+        (LofyError::BuiltinErr { .. }, LofyError::BuiltinErr { .. }) => true,
         _ => false,
     }
 }

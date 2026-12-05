@@ -150,6 +150,7 @@ fn get_spans_from_err(err: &LofyError) -> Option<Vec<SimpleSpan>> {
         LofyError::Value(value_error) => Some(get_span_from_value(value_error)),
         LofyError::Module(_) => None,
         LofyError::Recursion(rec_error) => Some(get_span_from_rec(rec_error)),
+        LofyError::BuiltinErr { .. } => None,
         _ => unreachable!("This error is not handled in 'get_spans_from_errs'"),
     }
 }
@@ -157,6 +158,7 @@ fn get_spans_from_err(err: &LofyError) -> Option<Vec<SimpleSpan>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::elaborator::context::LofyBuiltin;
     use crate::errors::module::ModuleError;
 
     #[test]
@@ -228,6 +230,12 @@ mod tests {
             get_spans_from_err(&LofyError::Module(ModuleError::CyclicalDependency {
                 file_cycle: vec!["a.lofy".into()],
             })),
+            None
+        );
+        assert_eq!(
+            get_spans_from_err(&LofyError::BuiltinErr {
+                builtin: LofyBuiltin::VecFamily,
+            }),
             None
         );
     }
