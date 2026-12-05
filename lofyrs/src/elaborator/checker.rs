@@ -1157,7 +1157,7 @@ fn expr_uses_idx(expr: &Expr, target: usize) -> bool {
 mod tests {
     use crate::{
         common::universe_id::UniId, elaborator::{
-            checker::{Type, TypeChecker, Typed}, context::Ctx, core_ast::Expr::{self, Universe}, data_types::{Constructor, Family}, evaluation::value::{Val, ValMaker},
+            checker::{Type, TypeChecker, Typed, expr_uses_idx}, context::Ctx, core_ast::{Branch, Expr::{self, Universe}}, data_types::{Constructor, Family}, evaluation::value::{Val, ValMaker},
         }, errors::{lofy::LofyError, semantic::SemanticError, r#type::TypeError}, parsing::ast::{DataDecl, DataMaker, RawAst, RawExpr, RawItem, with_empty_span},
     };
 
@@ -1363,5 +1363,167 @@ mod tests {
         assert_eq!(ctx.calc_rel(&pair_k_b, &pair_sk_b), ArgRel::Lt);
         assert_eq!(ctx.calc_rel(&sk, &k), ArgRel::None);
         assert_eq!(ctx.calc_rel(&k, &b), ArgRel::None);
+    }
+
+    #[test]
+    fn expr_uses_idx_ind() {
+        assert!(expr_uses_idx(&Expr::Ind(0), 0));
+        assert!(!expr_uses_idx(&Expr::Ind(1), 0));
+    }
+
+    #[test]
+    fn expr_uses_idx_universe() {
+        assert!(!expr_uses_idx(&Expr::Universe(UniId::ZERO), 0));
+        assert!(!expr_uses_idx(&Expr::Universe(UniId::ONE), 0));
+        assert!(!expr_uses_idx(&Expr::Universe(UniId::new(16)), 0));
+    }
+
+    fn new_type(e: Expr) -> Type<Expr> {
+        Type::new(e, UniId::ZERO)
+    }
+
+    #[test]
+    fn expr_uses_idx_pi_types() {
+        let pi_domain = Expr::PiType {
+            domain: Box::new(new_type(Expr::Ind(0))),
+            range: Box::new(new_type(Expr::Ind(0))),
+        };
+        let pi_range_miss = Expr::PiType {
+            domain: Box::new(new_type(Expr::Ind(2))),
+            range: Box::new(new_type(Expr::Ind(0))),
+        };
+        let pi_range_hit = Expr::PiType {
+            domain: Box::new(new_type(Expr::Ind(2))),
+            range: Box::new(new_type(Expr::Ind(1))),
+        };
+        assert!(expr_uses_idx(&pi_domain, 0));
+        assert!(!expr_uses_idx(&pi_range_miss, 0));
+        assert!(expr_uses_idx(&pi_range_hit, 0));
+    }
+
+    #[test]
+    fn expr_uses_idx_lambda() {
+        let lam_1_miss = Expr::Lambda { num_args: 1, body: Box::new(Expr::Ind(0)) };
+        let lam_1_hit = Expr::Lambda { num_args: 1, body: Box::new(Expr::Ind(1)) };
+        let lam_2_miss = Expr::Lambda { num_args: 2, body: Box::new(Expr::Ind(1)) };
+        let lam_2_hit = Expr::Lambda { num_args: 2, body: Box::new(Expr::Ind(2)) };
+        assert!(!expr_uses_idx(&lam_1_miss, 0));
+        assert!(expr_uses_idx(&lam_1_hit, 0));
+        assert!(!expr_uses_idx(&lam_2_miss, 0));
+        assert!(expr_uses_idx(&lam_2_hit, 0));
+
+        let rec_typ_hit = Expr::RecLambda {
+            num_args: 1,
+            def_level: 0,
+            typ: Box::new(Expr::Ind(0)),
+            body: Box::new(Expr::Ind(0)),
+        };
+        let rec_body_miss = Expr::RecLambda {
+            num_args: 1,
+            def_level: 0,
+            typ: Box::new(Expr::Ind(5)),
+            body: Box::new(Expr::Ind(1)),
+        };
+        let rec_body_hit = Expr::RecLambda {
+            num_args: 1,
+            def_level: 0,
+            typ: Box::new(Expr::Ind(5)),
+            body: Box::new(Expr::Ind(2)),
+        };
+        assert!(expr_uses_idx(&rec_typ_hit, 0));
+        assert!(!expr_uses_idx(&rec_body_miss, 0));
+        assert!(expr_uses_idx(&rec_body_hit, 0));
+    }
+
+    #[test]
+    fn expr_uses_idx_lets() {
+        let let_bind_hit = Expr::Let { bind: Box::new(Expr::Ind(0)), body: Box::new(Expr::Ind(0)) };
+        let let_body_miss = Expr::Let { bind: Box::new(Expr::Ind(2)), body: Box::new(Expr::Ind(0)) };
+        let let_body_hit = Expr::Let { bind: Box::new(Expr::Ind(2)), body: Box::new(Expr::Ind(1)) };
+        assert!(expr_uses_idx(&let_bind_hit, 0));
+        assert!(!expr_uses_idx(&let_body_miss, 0));
+        assert!(expr_uses_idx(&let_body_hit, 0));
+    }
+
+    use test_case::test_case;
+
+    #[test_case(
+        Expr::Ind(0), 
+        Expr::Ind(5), 
+        vec![],
+        true
+        ; "target_hit"
+    )]
+    #[test_case(
+        Expr::Ind(5), 
+        Expr::Ind(0), 
+        vec![],
+        true
+        ; "type_hit"
+    )]
+    #[test_case(
+        Expr::Ind(5), 
+        Expr::Ind(5), 
+        vec![Branch {
+            constructor: 0,
+            field_types: vec![new_type(Expr::Ind(5)), new_type(Expr::Ind(0))],
+            body: None,
+        }],
+        false
+        ; "never branch"
+    )]
+    #[test_case(
+        Expr::Ind(5), 
+        Expr::Ind(5), 
+        vec![Branch {
+            constructor: 0,
+            field_types: vec![new_type(Expr::Ind(5)), new_type(Expr::Ind(1))],
+            body: None,
+        }],
+        true
+        ; "field type hit"
+    )]
+    #[test_case(
+        Expr::Ind(5), 
+        Expr::Ind(5), 
+        vec![Branch {
+            constructor: 0,
+            field_types: vec![new_type(Expr::Ind(5)), new_type(Expr::Ind(5))],
+            body: Some(Typed::with_type(Expr::Ind(1), new_type(Expr::Ind(0)))),
+        }],
+        false
+        ; "body miss"
+    )]
+    #[test_case(
+        Expr::Ind(5), 
+        Expr::Ind(5), 
+        vec![Branch {
+            constructor: 0,
+            field_types: vec![new_type(Expr::Ind(5)), new_type(Expr::Ind(5))],
+            body: Some(Typed::with_type(Expr::Ind(2), new_type(Expr::Ind(0)))),
+        }],
+        true
+        ; "body hit"
+    )]
+    #[test_case(
+        Expr::Ind(5), 
+        Expr::Ind(5), 
+        vec![Branch {
+            constructor: 0,
+            field_types: vec![new_type(Expr::Ind(5)), new_type(Expr::Ind(5))],
+            body: Some(Typed::with_type(Expr::Ind(0), new_type(Expr::Ind(2)))),
+        }],
+        true
+        ; "body type hit"
+    )]
+    fn expr_uses_idx_match(target: Expr, match_typ: Expr, branches: Vec<Branch>, result: bool) {
+        let mk_match = |target: Expr, match_typ: Expr, branches: Vec<Branch>| Expr::Match {
+            target: Box::new(target),
+            num_params: 0,
+            typ: Box::new(new_type(match_typ)),
+            branches,
+        };
+
+        assert_eq!(expr_uses_idx(&mk_match(target, match_typ, branches), 0), result)
     }
 }
