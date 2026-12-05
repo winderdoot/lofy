@@ -2,6 +2,7 @@ use std::path::Path;
 
 use chumsky::span::{SimpleSpan, Spanned};
 use crate::common::universe_id::UniId;
+use crate::elaborator::checker::type_checker::{TypeChecker, Typed};
 use crate::elaborator::context::{Ctx, LofyBuiltin};
 use crate::elaborator::core_ast::ExprToString;
 use crate::elaborator::data_types::{Constructor, Family};
@@ -11,7 +12,7 @@ use crate::elaborator::evaluation::value::{Val, ValKind};
 use crate::elaborator::positivity::check_family_positivity;
 use crate::elaborator::read_back::ReadBackType;
 use crate::elaborator::symbol_order::{Definition, SymbolTable};
-use crate::elaborator::{checker::*, read_back::{ReadBackVal}};
+use crate::elaborator::{read_back::{ReadBackVal}};
 use crate::errors::lofy::LofyError;
 use crate::errors::semantic::SemanticError;
 use crate::lofy_modules::module_loader::ModuleLoader;

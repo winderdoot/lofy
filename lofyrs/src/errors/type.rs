@@ -3,8 +3,7 @@ use thiserror::Error;
 
 use crate::{
     common::interner::Symbol, elaborator::{
-        checker::Type, context::Ctx, core_ast::{Expr, ExprToString}, data_types::GlobalId,
-        evaluation::value::Val, read_back::ReadBackVal
+        checker::type_checker::Type, context::Ctx, core_ast::{Expr, ExprToString}, data_types::GlobalId, evaluation::value::Val, read_back::ReadBackVal
     }
 };
 

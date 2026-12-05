@@ -1,6 +1,6 @@
 use std::{cell::Cell, rc::Rc, slice};
 
-use crate::{common::universe_id::UniId, elaborator::{checker::{Type, Typed}, context::Env, core_ast::Expr, evaluation::{branch_closure::BranchClosure, closure::Closure, neut::{Neut, NeutKind, NeutMaker}, value::{RecFun, Val, ValKind, ValMaker}}}};
+use crate::{common::universe_id::UniId, elaborator::{checker::type_checker::{Type, Typed}, context::Env, core_ast::Expr, evaluation::{branch_closure::BranchClosure, closure::Closure, neut::{Neut, NeutKind, NeutMaker}, value::{RecFun, Val, ValKind, ValMaker}}}};
 
 pub type StuckFlag = Cell<bool>;
 

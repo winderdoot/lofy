@@ -1,9 +1,10 @@
 //! The core expression tree that is produced by elaboration.
 //! It is type checked and all parser symbols are replaced by De Brujin indices
 
+use crate::elaborator::checker::type_checker::{Type, Typed};
 use crate::elaborator::context::{Ctx, LofyBuiltin};
 use crate::elaborator::data_types::GlobalId;
-use crate::{common::universe_id::UniId, elaborator::{checker::{Type, Typed}}};
+use crate::{common::universe_id::UniId};
 
 #[derive(Clone, Eq, Debug)]
 pub enum Expr {

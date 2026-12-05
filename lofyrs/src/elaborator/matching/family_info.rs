@@ -1,6 +1,6 @@
 use chumsky::span::SimpleSpan;
 
-use crate::{elaborator::{checker::Typed, context::Ctx, data_types::GlobalId, evaluation::{neut::NeutKind, value::{Val, ValKind}}, read_back::ReadBackType}, errors::{lofy::LofyError, value::ValueError}};
+use crate::{elaborator::{checker::type_checker::Typed, context::Ctx, data_types::GlobalId, evaluation::{neut::NeutKind, value::{Val, ValKind}}, read_back::ReadBackType}, errors::{lofy::LofyError, value::ValueError}};
 
 pub struct FamilyInfo {
     pub global: GlobalId,
