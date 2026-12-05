@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use crate::elaborator::{checker::{Type, Typed}, data_types::GlobalId, evaluation::{branch_closure::BranchClosure, value::{RecFun, Val}}};
+use crate::elaborator::{checker::type_checker::{Type, Typed}, data_types::GlobalId, evaluation::{branch_closure::BranchClosure, value::{RecFun, Val}}};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 /// Represents all forms of neutrals.

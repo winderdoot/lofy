@@ -1,6 +1,6 @@
 use std::{collections::HashSet, slice};
 
-use crate::elaborator::{checker::TypeChecker, context::Ctx, evaluation::{neut::{Neut, NeutKind}, value::{RecFun, Val, ValKind, ValMaker}}};
+use crate::elaborator::{checker::type_checker::TypeChecker, context::Ctx, evaluation::{neut::{Neut, NeutKind}, value::{RecFun, Val, ValKind, ValMaker}}};
 
 /// Describes how a neutral binder (level) can occur inside
 /// another value
@@ -225,7 +225,7 @@ fn occurs_in_neut(ctx: &mut Ctx, level: usize, neut: &Neut, path: Path, visited:
 #[cfg(test)]
 mod tests {
     use chumsky::span::Spanned;
-    use crate::{elaborator::{checker::TypeChecker, context::Ctx, evaluation::{eval::Eval, value::Val}, matching::occuring::{Occurrence, occurs_in}}, parsing::ast::{RawAst, RawItem, with_empty_span}};
+    use crate::{elaborator::{checker::type_checker::TypeChecker, context::Ctx, evaluation::{eval::Eval, value::Val}, matching::occuring::{Occurrence, occurs_in}}, parsing::ast::{RawAst, RawItem, with_empty_span}};
 
     fn setup_ctx() -> Ctx {
         let mut ctx = Ctx::default();

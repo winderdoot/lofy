@@ -3,7 +3,7 @@
 
 use std::{rc::Rc};
 
-use crate::{common::universe_id::UniId, elaborator::{checker::ExtractUni, evaluation::{closure::Closure, neut::Neut}}};
+use crate::{common::universe_id::UniId, elaborator::{checker::type_checker::ExtractUni, evaluation::{closure::Closure, neut::Neut}}};
 
 #[derive(Clone, Debug)]
 /// Recursive function definition used by both [`ValKind::RecLambda`]

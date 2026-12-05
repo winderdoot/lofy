@@ -1,13 +1,8 @@
 use std::rc::Rc;
 
-use crate::{
-    elaborator::{
-        checker::{Type, Typed},
-        core_ast::Branch,
-        data_types::GlobalId,
-        evaluation::{eval::{Eval, StuckFlag}, value::Val}
-    },
-};
+use crate::elaborator::{
+        checker::type_checker::{Type, Typed}, core_ast::Branch, data_types::GlobalId, evaluation::{eval::{Eval, StuckFlag}, value::Val}
+    };
 
 /// Captures the environment at the point of entering a `match` expression.
 /// Stores everything needed to:

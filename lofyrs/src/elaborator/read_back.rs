@@ -1,12 +1,6 @@
 use crate::{
     common::universe_id::UniId, elaborator::{
-        checker::{ExtractUni, Type, Typed},
-        context::Ctx, core_ast::{Branch, Expr},
-        evaluation::{branch_closure::BranchClosure,
-        closure::Closure,
-        neut::{Neut, NeutKind},
-        eval::Elim,
-        value::{Val, ValKind, ValMaker}}
+        checker::type_checker::{ExtractUni, Type, Typed}, context::Ctx, core_ast::{Branch, Expr}, evaluation::{branch_closure::BranchClosure, closure::Closure, eval::Elim, neut::{Neut, NeutKind}, value::{Val, ValKind, ValMaker}}
     }
 };
 

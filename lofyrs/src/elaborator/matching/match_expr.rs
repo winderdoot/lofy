@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use chumsky::span::{SimpleSpan, Spanned};
 
-use crate::elaborator::checker::{Type, TypeChecker, Typed};
+use crate::elaborator::checker::type_checker::{Type, TypeChecker, Typed};
 use crate::elaborator::core_ast::{Branch};
 use crate::elaborator::data_types::GlobalId;
 use crate::elaborator::evaluation::neut::{Neut, NeutKind, NeutMaker};
