@@ -1,6 +1,6 @@
-use chumsky::span::Spanned;
+use chumsky::{span::{SimpleSpan, Spanned}};
 
-use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker::type_checker::{TypeChecker, Typed}, context::{Ctx, LofyBuiltin}, core_ast::{Expr, ExprToString}, evaluation::eval::Eval, read_back::ReadBackType}, errors::{lofy::LofyError, r#type::TypeError}, parsing::ast::{DoStmt, RawExpr}};
+use crate::{common::{interner::Symbol, universe_id::UniId}, elaborator::{checker::type_checker::{TypeChecker, Typed}, context::{Ctx, LofyBuiltin}, core_ast::{Expr, ExprToString}, evaluation::{eval::Eval, neut::{NeutKind}, value::{Val, ValKind}}, read_back::ReadBackType}, errors::{lofy::LofyError, r#type::TypeError}, parsing::ast::{DoStmt, RawExpr}};
 
 impl Ctx {
     pub(super) fn synth_do(&mut self, stmts: &[Spanned<DoStmt>], ret: &Option<Box<Spanned<RawExpr>>>) -> Result<Typed<Expr>, LofyError> {
@@ -153,6 +153,132 @@ impl Ctx {
 
         Ok(Typed { inner, typ })
     }
+
+    pub(super) fn check_do(&mut self, e: &Spanned<RawExpr>, t: &Val) -> Result<Expr, LofyError> {
+        let RawExpr::Do { stmts, ret } = &e.inner else { panic!() };
+        
+        let Some(_) = self.extract_io_type(t) else {
+            return Err(TypeError::ExpectedExpr { 
+                span: e.span, 
+                expected: t.read_back_type(self).to_string(self),
+                got: "IO(_)".to_string()
+            }.into())
+        };
+
+        self.check_do_inner(stmts, ret, t, e.span)
+    }
+
+    fn check_do_inner(
+        &mut self, 
+        stmts: &[Spanned<DoStmt>], 
+        ret: &Option<Box<Spanned<RawExpr>>>, 
+        t: &Val,
+        span: SimpleSpan
+    ) -> Result<Expr, LofyError> {
+        
+        if ret.is_none() {
+            let unit_family = self.builtin_to_global(LofyBuiltin::UnitFamily)?;
+            let extracted_type = self.extract_io_type(t).unwrap();
+            if let ValKind::Neut { neut, .. } = extracted_type.as_ref()
+            && let NeutKind::Global(g) = neut.as_ref() 
+            && g == &unit_family {} else {
+                return Err(TypeError::ExpectedExpr { 
+                    span: span, 
+                    expected: t.read_back_type(self).to_string(self),
+                    got: "IO(Unit)".to_string()
+                }.into())
+            }
+
+            let synthed = self.synth_do(stmts, ret)?;
+            if !self.is_subtype(&synthed.typ.eval(self.as_env()), &t) {
+                return Err(TypeError::ExpectedExpr { 
+                    span: span, 
+                    expected: t.read_back_type(self).to_string(self),
+                    got: synthed.typ.to_string(self) 
+                }.into())
+            }
+
+            Ok(synthed.inner)
+        } else if stmts.is_empty() {
+            let ret = ret.as_deref().unwrap();
+            self.check(&*ret, t)
+        } else {
+            let span = stmts[0].span;
+            match &*stmts[0]  {
+                DoStmt::Bind { name, typ, expr } => {
+                    self.bind_action_check(expr, Some(name), typ, stmts, ret, t)
+                },
+                DoStmt::Let(let_decl) => {
+                    let Typed { inner: def_out, typ: def_typ } = self.synth_let_decl(let_decl, span)?;
+                    let bind_val = def_out.eval(self.as_env());
+                    let bind_typ = def_typ.eval(self.as_env());
+
+                    let rest_body = self.with_scope(|ctx| -> Result<_, LofyError> {
+                        ctx.define(&let_decl.name, bind_val, bind_typ)?;
+                        let inner = ctx.check_do_inner(&stmts[1..], ret, t, span)?;
+                        Ok(inner)
+                    })?;
+
+                    Ok(Expr::Let { bind: Box::new(def_out), body: Box::new(rest_body)})
+                },
+                DoStmt::Action(spanned) => {
+                    self.bind_action_check(spanned, None, &None, stmts, ret, t)
+                },
+            }
+        }
+    }
+    
+    fn bind_action_check(
+        &mut self,
+        expr: &Spanned<RawExpr>, 
+        name: Option<&Spanned<Symbol>>, 
+        hint: &Option<Spanned<RawExpr>>,
+        stmts: &[Spanned<DoStmt>],
+        ret: &Option<Box<Spanned<RawExpr>>>,
+        t: &Val,
+    ) -> Result<Expr, LofyError> {
+        let span = stmts[0].span;
+        let Typed { inner: synthed, typ } = self.synth(expr)?;
+        let Some(a_val) = self.extract_io_type(&typ.inner.eval(self.as_env())) else {
+            return Err(TypeError::ExpectedExpr { 
+                span: expr.span, 
+                expected: "IO(_)".to_string(), 
+                got: typ.to_string(self) 
+            }.into())
+        };
+        let a_expr = a_val.read_back_type(self).inner;
+        if let Some(ann) = hint {
+            let ann = self.check_type(ann)?;
+            let val_ann = ann.inner.eval(self.as_env());
+            if !self.is_subtype(&a_val, &val_ann) {
+                return Err(TypeError::ExpectedExpr { 
+                    span, 
+                    expected: val_ann.read_back_type(self).to_string(self), 
+                    got: a_val.read_back_type(self).to_string(self)
+                }.into())
+            }
+        }
+
+        let rest_body = self.with_scope(|ctx| -> Result<_, LofyError> {
+            if let Some(name) = name {
+                ctx.define_neut(name, a_val)?;
+            } else {
+                ctx.define_neut_fresh(a_val);
+            }
+            
+            let rest_body = ctx.check_do_inner(&stmts[1..], ret, t, span)?;
+            Ok(rest_body)
+        })?;
+
+        let extracted = self.extract_io_type(t).unwrap();
+
+        let bind = self.builtin_to_ind(LofyBuiltin::IoBind)?;
+        Ok(Expr::App { 
+                exp: Box::new(Expr::Ind(bind)), 
+                args: vec![a_expr, extracted.read_back_type(self).inner, synthed, Expr::Lambda { num_args: 1, body: Box::new(rest_body) }] 
+        })
+    }
+
 }
 
 pub(super) fn expr_uses_idx(expr: &Expr, target: usize) -> bool {

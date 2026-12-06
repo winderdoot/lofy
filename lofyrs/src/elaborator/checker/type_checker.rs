@@ -215,6 +215,7 @@ impl TypeChecker for Ctx {
             RawExpr::Pair { .. } => return self.check_pair(e, t),
             /* This branch ensures that the body of the let expression is also checked */
             RawExpr::Let { .. } => return self.check_let_expr(e, t),
+            RawExpr::Do { .. } => return self.check_do(e, t),
             _ => {}
         }
 

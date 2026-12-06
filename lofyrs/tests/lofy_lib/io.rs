@@ -419,6 +419,34 @@ pub fn read_io_test(
     vec!["|@0| { zeros(@0) }: Fun(@0: Nat, Vec(Nat, @0))"]
     ; "shadowed_binder_in_return_pi_type_does_not_escape"
 )]
+#[test_case(
+    "let main : IO(Unit) = do {
+        let input <- read(Nat);
+        match input {
+            none => print!(false),
+            some(n) => print!(n)
+        }
+    };
+    main",
+    vec![Some("42")],
+    vec!["Nat>> ", "42"],
+    vec![]
+    ; "do_check_some_branch"
+)]
+#[test_case(
+    "let main : IO(Unit) = do {
+        let input <- read(Nat);
+        match input {
+            none => print!(false),
+            some(n) => print!(n)
+        }
+    };
+    main",
+    vec![Some("sdjflksdjflksd")],
+    vec!["Nat>> ", "false"],
+    vec![]
+    ; "do_check_none_branch"
+)]
 pub fn do_notation_test(
     prog: &str,
     input_res: Vec<Option<&str>>,
@@ -539,6 +567,16 @@ pub fn do_notation_test(
     "do { let Z <- pure(Nat, 0); pure(Nat, Z) }",
     SemanticError::GlobalShadowing { symbol: String::new(), shadowed_at: None }
     ; "shadowing_global_in_do_bind"
+)]
+#[test_case(
+    "let x: Nat = do { 42 };",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "do_check_needs_io"
+)]
+#[test_case(
+    "let x: Nat = do { print(Nat, 42); };",
+    TypeError::ExpectedExpr { span: empty_span(), expected: String::new(), got: String::new() }
+    ; "do_check_wrong_io_type"
 )]
 pub fn io_fails_test(prog: &str, expected: impl Into<LofyError>) {
     let (mut ctx, _) = setup_ctx(vec![]);
