@@ -176,6 +176,8 @@ impl Ctx {
         span: SimpleSpan
     ) -> Result<Expr, LofyError> {
         
+        // This means that the do block ends with ";". The returned value is assumed to be pure(Unit, uni).
+        // Nothing can be checked, so we synth instead.
         if ret.is_none() {
             let unit_family = self.builtin_to_global(LofyBuiltin::UnitFamily)?;
             let extracted_type = self.extract_io_type(t).unwrap();
@@ -199,10 +201,14 @@ impl Ctx {
             }
 
             Ok(synthed.inner)
-        } else if stmts.is_empty() {
+        }
+        // No statements: "do { exp }". Check "exp".
+        else if stmts.is_empty() {
             let ret = ret.as_deref().unwrap();
             self.check(&*ret, t)
-        } else {
+        }
+        // Process statements and check the body
+        else {
             let span = stmts[0].span;
             match &*stmts[0]  {
                 DoStmt::Bind { name, typ, expr } => {
