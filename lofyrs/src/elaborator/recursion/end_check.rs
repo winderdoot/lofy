@@ -9,15 +9,16 @@ const MAX_COMPOSITIONS: usize = 100;
 
 /// Generates all possible unique combinations that can be achieved by composing any matrices from
 /// 'mtrxs' with repeats of any matrix.
-fn gen_possible_compositions(mtrxs: &Vec<CallMtrx>) -> Option<HashSet<CallMtrx>> {
-    let mut unique = mtrxs.iter().unique().cloned().collect::<HashSet<CallMtrx>>();
+fn gen_possible_compositions(mtrxs: &[CallMtrx]) -> Option<HashSet<CallMtrx>> {
+    let mtrxs = mtrxs.iter().unique().cloned().collect::<Vec<CallMtrx>>();
     let mut to_check = mtrxs.clone();
+    let mut unique = mtrxs.iter().cloned().collect::<HashSet<CallMtrx>>();
     
     let mut counter = 0;
     while !to_check.is_empty() && counter < MAX_COMPOSITIONS {
         let mut new = Vec::new();
         for m in &to_check {
-            for n in mtrxs {
+            for n in &mtrxs {
                 let composed = CallMtrx::compose(m, n);
                 if unique.contains(&composed) {
                     continue;

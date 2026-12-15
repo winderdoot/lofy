@@ -185,16 +185,16 @@ impl Ctx {
             && let NeutKind::Global(g) = neut.as_ref() 
             && g == &unit_family {} else {
                 return Err(TypeError::ExpectedExpr { 
-                    span: span, 
+                    span, 
                     expected: t.read_back_type(self).to_string(self),
                     got: "IO(Unit)".to_string()
                 }.into())
             }
 
             let synthed = self.synth_do(stmts, ret)?;
-            if !self.is_subtype(&synthed.typ.eval(self.as_env()), &t) {
+            if !self.is_subtype(&synthed.typ.eval(self.as_env()), t) {
                 return Err(TypeError::ExpectedExpr { 
-                    span: span, 
+                    span, 
                     expected: t.read_back_type(self).to_string(self),
                     got: synthed.typ.to_string(self) 
                 }.into())
@@ -205,7 +205,7 @@ impl Ctx {
         // No statements: "do { exp }". Check "exp".
         else if stmts.is_empty() {
             let ret = ret.as_deref().unwrap();
-            self.check(&*ret, t)
+            self.check(ret, t)
         }
         // Process statements and check the body
         else {
