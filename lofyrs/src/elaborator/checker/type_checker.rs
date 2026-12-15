@@ -143,7 +143,7 @@ impl TypeChecker for Ctx {
                     match rator_type.as_ref() {
                         ValKind::PiType { domain, domain_uni: _ , range } => {
                             evaled_args_types.push(domain.clone());
-                            let elab_arg = self.check(arg, &domain)?;
+                            let elab_arg = self.check(arg, domain)?;
                             elab_args.push(elab_arg.clone());
                             let eval_arg = elab_arg.eval(self.as_env());
                             rator_type = range.apply(slice::from_ref(&eval_arg));
